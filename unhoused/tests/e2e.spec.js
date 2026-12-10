@@ -1,4 +1,5 @@
 import { test, expect } from '../../tests/e2e-base.js';
+import { expectMapWindow } from '../../tests/map-window.js';
 
 const DISTRICTS = ['northern', 'mission', 'tenderloin', 'central'];
 const url = (d) => `/unhoused/index.html#${d}`;
@@ -168,18 +169,17 @@ test('clicking a block cell pins its popup, deep-links the URL (replaceState, no
 
 test('time scrubber: presets render, default is Since Lurie, switching reclassifies the map', async ({ page }) => {
   const errors = trackErrors(page);
+  const map = { dashboard: 'unhoused', signal: 'encampment', district: 'Mission' };
   await page.goto(url('mission'), { waitUntil: 'networkidle' });
-  await page.waitForTimeout(500);
   await expect(page.locator('#scrubber-presets .seg')).toHaveCount(4);
   await expect(page.locator('#scrubber-presets .seg.is-active')).toHaveText('Since Lurie');
   await expect(page.locator('#citywide-card .chip')).toHaveCount(3);
   await expect(page.locator('.scard').first().locator('.chip')).toHaveCount(3);
   await expect(page.locator('#chart svg .chart-window')).toBeVisible();
-  const before = (await page.locator('.legend-count').allTextContents()).join(',');
+  await expectMapWindow(page, { ...map, preset: 'lurie' });
   await page.locator('#scrubber-presets button[data-preset="3mo"]').click();
-  await page.waitForTimeout(600);
   await expect(page.locator('#scrubber-presets .seg.is-active')).toHaveText('Last 3 mo');
-  expect((await page.locator('.legend-count').allTextContents()).join(',')).not.toBe(before);
+  await expectMapWindow(page, { ...map, preset: '3mo' });
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
