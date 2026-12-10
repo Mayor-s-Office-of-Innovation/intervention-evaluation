@@ -1,4 +1,5 @@
 import { test, expect } from '../../tests/e2e-base.js';
+import { expectMapWindow } from '../../tests/map-window.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -76,15 +77,15 @@ test('V7 · the rendered headline number equals aggregates.json (data↔UI)', as
 });
 
 test('scrubbing the window reclassifies the map', async ({ page }) => {
-  trackErrors(page);
+  const errors = trackErrors(page);
+  const map = { dashboard: 'drug', signal: 'cfs_drug', district: 'Tenderloin' };
   await page.goto(url('tenderloin'), { waitUntil: 'networkidle' });
-  await page.waitForTimeout(500);
-  const before = (await page.locator('.legend-count').allTextContents()).join(',');
+  await expect(page.locator('#scrubber-presets .seg.is-active')).toHaveText('Since Lurie');
+  await expectMapWindow(page, { ...map, preset: 'lurie' });
   await page.locator('#scrubber-presets button[data-preset="3mo"]').click();
-  await page.waitForTimeout(600);
   await expect(page.locator('#scrubber-presets .seg.is-active')).toHaveText('Last 3 mo');
-  const after = (await page.locator('.legend-count').allTextContents()).join(',');
-  expect(after).not.toBe(before);                                             // map recolored for the new window
+  await expectMapWindow(page, { ...map, preset: '3mo' });
+  expect(errors, errors.join('\n')).toEqual([]);
 });
 
 test('composition panel sits BELOW the map; methodology has runnable queries', async ({ page }) => {
