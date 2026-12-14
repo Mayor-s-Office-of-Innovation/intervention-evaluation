@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07",
+  "generated": "2026-12-14",
   "lurie_inauguration": "2025-01-08",
   "pre_window": [
     "2023-01",
@@ -1568,7 +1568,7 @@
         "persistent": 12,
         "cooled": 20
       },
-      "cells": 463,
+      "cells": 464,
       "classified_fixed_preset": 89
     }
   }
