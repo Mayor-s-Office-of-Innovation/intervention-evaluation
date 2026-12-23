@@ -238,6 +238,13 @@ test('the coverage footnote opens padded footer rows and preserves the selected 
   await expect(dealer).toContainText('booked or taken to jail');
   await expect(disclosure.getByText('Each incident counts once', { exact: true })).toHaveCount(1);
   await metrics.last().locator('summary').click();
+  await expect(metrics.last().getByText('Each police report counts once per measure.')).toBeVisible();
+  await expect(metrics.last()).toContainText('supplemental report');
+  await expect(dealer).not.toContainText('supplemental report');
+  for (const href of await metrics.last().locator('li a').filter({ hasText: 'Total before location checks' })
+    .evaluateAll(links => links.map(link => link.href))) {
+    expect(new URL(href).searchParams.get('$query')).toContain('count(distinct incident_id)');
+  }
   await expect(metrics.last().locator('ul')).toHaveCount(3);
   await expect(metrics.last().locator('li')).toHaveCount(6);
   const firstPeriod = metrics.last().locator('li').first();

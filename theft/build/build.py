@@ -58,11 +58,14 @@ def reporting_lag(resolution, district="Northern"):
     numbers. Splitting by resolution matters: a mixed stat is dominated by the slow arrest tail and
     over-states how long *reported* theft takes to settle (plan-property-crime-expansion.md Workstream F)."""
     lo, hi = first_of_month(24), first_of_month(12)
+    # The reference sample pools both measures. One report can qualify for both.
+    seen = set()
     lags = []
     for key in ('shoplifting', 'commercial'):
         for r in records[key][district]:
-            if (r.get('reported') and r['resolution'] == resolution
+            if (r['id'] not in seen and r.get('reported') and r['resolution'] == resolution
                     and lo.isoformat() <= r['date'] < hi.isoformat()):
+                seen.add(r['id'])
                 days = (datetime.date.fromisoformat(r['reported'][:10])
                         - datetime.date.fromisoformat(r['date'])).days
                 if days >= 0:
@@ -88,7 +91,7 @@ def reporting_lag(resolution, district="Northern"):
         # are computed from — the reader can eyeball the lag themselves. The completeness % is derived
         # from this curve (no single query returns it), so we link the raw data, not a fake exact-match.
         "lag_query_url": query_url(
-            f"SELECT {DATE_COL}, report_datetime, latitude, longitude, point "
+            f"SELECT DISTINCT incident_id, {DATE_COL}, report_datetime, latitude, longitude, point "
             f"WHERE ({MERCHANT_WHERE}) AND resolution='{resolution}' "
             f"AND {DATE_COL} >= '{lo}' AND {DATE_COL} < '{hi}' ORDER BY {DATE_COL} LIMIT 50000"),
     }
@@ -164,9 +167,9 @@ def vehicle_detail(sig, district):
     corners = Counter()
     rows = records['vehicle'][district]
     for r in rows:
-        kind = detail['types'].get(r.get('description'))
-        if kind:
-            buckets[kind] += 1
+        kinds = {detail['types'][d] for d in r['descriptions'] if d in detail['types']}
+        if len(kinds) == 1:
+            buckets[kinds.pop()] += 1
         hours[r['hour']] += 1
         if r.get('intersection'):
             corners[r['intersection']] += 1
@@ -209,10 +212,16 @@ def series(months, lookup):
 
 if __name__ == "__main__":
     specs = registry('theft', SIGNALS, HISTORY_START)
-    if sys.argv[1:] != ['--cached']:
+    if sys.argv[1:] == ['--cached']:
+        # Keep the original publication date and reporting ages on an offline rebuild.
+        ends = {json.loads((Path(HERE)/'cache'/f'{key}_source.json').read_text())['end'] for key in specs}
+        if len(ends) != 1:
+            raise ValueError('Theft snapshots have different cutoffs')
+        TODAY = datetime.date.fromisoformat(ends.pop()) - datetime.timedelta(days=1)
+    else:
         pull('theft', specs)
     assign('theft', specs)
-    coverage = publish_coverage('theft', specs)
+    coverage = publish_coverage('theft', specs, as_of=TODAY)
     records = {k: load_records(k) for k in SIGNALS}
     cur_ym = f"{TODAY.year:04d}-{TODAY.month:02d}"
     months = month_axis(HISTORY_START[:7], cur_ym)
@@ -300,6 +309,7 @@ if __name__ == "__main__":
             f"The average of those daily percentages applies to every district. "
             f"For the {agg['settling_arrests']['n']:,} reports involving citations or arrests, "
             f"about 90% were filed within {agg['settling_arrests']['p90_days']} days. "
+            f"A report that lists both shoplifting and a commercial burglary or robbery counts once in this estimate. "
             f"The source links include all districts. The estimate uses only locations in Northern. "
             f"<a href=\"{agg['settling']['lag_query_url']}\" target=\"_blank\" rel=\"noopener\">"
             f"Open reports ↗</a> · "
@@ -354,14 +364,15 @@ if __name__ == "__main__":
 
         agg["signals"][key] = node
 
+        metric = coverage['metrics'][key]
         provenance['signals'][key] = dict(label=sig['label'], why=sig['why'], filter=sig['where'],
             dataset_id=DATASET, citywide_query_url=monthly_query(specs[key], HISTORY_START,
-                                                               coverage['metrics'][key]['where']))
+                                                               metric['where'], cutoff=metric['end']))
         if sig.get('detail'):
             provenance['signals'][key]['detail_start'] = sig['detail']['start']
 
     for e in EXCLUDED:
-        eq = (f"SELECT incident_year, count(*) AS n WHERE ({e['where']}) "
+        eq = (f"SELECT incident_year, count(distinct incident_id) AS n WHERE ({e['where']}) "
               f"GROUP BY incident_year ORDER BY incident_year")
         provenance["excluded"].append({**e, "query_url": query_url(eq)})
 

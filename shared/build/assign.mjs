@@ -32,6 +32,10 @@ function assign(key) {
     if (dt.slice(0,10) < spec.start.slice(0,10) || dt.slice(0,10) >= spec.end)
       throw Error('Record outside extract window: '+key);
     const point = {district:null,lat:null,lng:null,...placement(r,reference)};
+    const time = dash === 'theft' ? r.incident_datetime : dt;
+    const hour = Number(time.slice(11,13));
+    if (point.reason === 'overlap' || point.reason === 'conflict')
+      throw Error('Review ' + point.reason + ' in ' + key + ' ' + id);
     if (dispatch && !['N','HSOC'].includes(r.onview_flag))
       throw Error('Missing or unknown dispatch source: '+key+' '+id);
     const prior = rows.get(id);
@@ -39,25 +43,31 @@ function assign(key) {
       if (dispatch && prior.origin !== r.onview_flag) throw Error('Conflicting dispatch sources: '+key+' '+id);
       if (!spec.distinct || prior.recorded !== (r.police_district?.toUpperCase() || null) ||
           prior.date !== dt.slice(0,10) || prior.district !== point.district ||
-          prior.lat !== point.lat || prior.lng !== point.lng || prior.hour !== Number(dt.slice(11,13)))
+          prior.lat !== point.lat || prior.lng !== point.lng || prior.hour !== hour)
         throw Error('Inconsistent repeated ID: '+key+' '+id);
+      if (dash === 'theft') {
+        if (prior.resolution !== r.resolution || prior.reported !== r.report_datetime ||
+            prior.occurred !== time || prior.intersection !== r.intersection)
+          throw Error('Conflicting fields on one SFPD report: '+key+' '+id);
+        // Keep all vehicle descriptions so type assignment never depends on row order.
+        if (key === 'vehicle') prior.descriptions.push(r.incident_description);
+      }
       continue;
     }
     const details = Object.fromEntries(spec.detail.map(c => [c,r[c]]));
-    const rec = {id, date:dt.slice(0,10), ym:dt.slice(0,7), hour:Number(dt.slice(11,13)),
+    const rec = {id, date:dt.slice(0,10), ym:dt.slice(0,7), hour,
       ...point, recorded:r.police_district?.toUpperCase() || null};
     rec.recovered = rec.method === 'address' || rec.method === 'intersection';
     if (dispatch) rec.origin = r.onview_flag;
     if (spec.detail.length) rec.detail = details;
     if (dash === 'theft') {
-      Object.assign(rec, {resolution:r.resolution, description:r.incident_description,
-        intersection:r.intersection, reported:r.report_datetime, hour:Number(r.incident_datetime.slice(11,13))});
+      Object.assign(rec, {resolution:r.resolution, occurred:time,
+        intersection:r.intersection, reported:r.report_datetime});
+      if (key === 'vehicle') rec.descriptions = [r.incident_description];
     }
     if (!Number.isInteger(rec.hour) || rec.hour < 0 || rec.hour > 23) throw Error('Invalid hour: '+key);
     if (key === 'encampment') rec.component = r.service_name === 'General Request' ? 'unhoused_individual' : 'encampment_only';
     rows.set(id,rec);
-    if (rec.reason === 'overlap' || rec.reason === 'conflict')
-      throw Error('Review ' + rec.reason + ' in ' + key + ' ' + id);
     if (key === 'encampment' && !rec.recovered && rec.district) {
       const inferred = recover(r.address, reference);
       if (inferred.district) {

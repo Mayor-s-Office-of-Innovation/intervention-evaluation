@@ -81,8 +81,6 @@ SIGNALS = {
 EXCLUDED = [{
     "code": "Theft from Merchant or Library",
     "where": "incident_description = 'Theft from Merchant or Library'",
-    "reason": "Police use this code less often than they used to. A drop in its use could reflect "
-              "a change in how police classify thefts.",
-    "why": "The yearly counts show how often police used this code. They don’t show how many "
-           "of those cases police would classify as shoplifting today.",
+    "reason": "A report must list shoplifting, commercial burglary or commercial robbery to count toward either goal.",
+    "why": "The linked query counts each report with this code once per year. The code alone does not qualify a report for either goal.",
 }]

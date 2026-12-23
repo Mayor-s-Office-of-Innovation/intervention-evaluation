@@ -31,10 +31,13 @@ def registry(dash, signals, start):
             cols = 'service_request_id, requested_datetime, lat, long, address, point, point_geom'
             if key == 'encampment':
                 cols += ', service_name, service_subtype, status_description, agency_responsible, source'
+        # Each matching SFPD report can have multiple offense rows. Keep its ID
+        # separate from the case number shared by initial and follow-up reports.
+        unit = 'incident_id' if ds == 'wg3w-h783' else s['id_col']
         specs[key] = dict(dataset=ds, start=first, date=s.get('date_col','incident_date'),
-                          id=s.get('id_col','row_id'), select=cols+', police_district', where=s['where'],
+                          id=unit, select=cols+', police_district', where=s['where'],
                           detail=[c for c, label in s.get('detail', [])] if dash != 'theft' else [],
-                          distinct=ds != 'wg3w-h783' or dash == 'drug')
+                          distinct=True)
     return specs
 
 
@@ -89,17 +92,18 @@ def assign(dash, keys):
     subprocess.run(['node', str(ROOT/'shared/build/assign.mjs'), dash, *keys], check=True)
 
 
-def publish_coverage(dash, specs):
+def publish_coverage(dash, specs, as_of=TODAY):
     """Publish date-bucketed reconciliation counts, never the recovery lookup or raw records."""
     cache = ROOT / dash / 'build/cache'
     reference = json.loads((ROOT/'shared/build/reference/manifest.json').read_text())
     checksum = hashlib.sha256(json.dumps(reference, separators=(',', ':')).encode()).hexdigest()
+    cutoff = (as_of + datetime.timedelta(days=1)).isoformat()
     result = dict(reference=reference, districts=['Northern','Central','Mission','Tenderloin','Southern',
-                  'Bayview','Park','Richmond','Ingleside','Taraval'], metrics={}, generated=TODAY.isoformat())
+                  'Bayview','Park','Richmond','Ingleside','Taraval'], metrics={}, generated=as_of.isoformat())
     for key, spec in specs.items():
         coverage = json.loads((cache/f'{key}_coverage.json').read_text())
         meta = coverage['spec']
-        if (meta['end'] != CUTOFF or coverage['reference'] != checksum or meta != json.loads((cache/f'{key}_source.json').read_text())
+        if (meta['end'] != cutoff or coverage['reference'] != checksum or meta != json.loads((cache/f'{key}_source.json').read_text())
                 or any(meta[k] != v for k, v in spec.items())):
             raise ValueError(f'{key}: stale inputs, re-run pull and assignment')
         for metric, record in coverage['metrics'].items():
@@ -116,9 +120,9 @@ def publish_coverage(dash, specs):
     return result
 
 
-def monthly_query(spec, start, predicate=None):
+def monthly_query(spec, start, predicate=None, cutoff=CUTOFF):
     date = spec['date']
     count = f"count(distinct {spec['id']})" if spec['distinct'] else "count(*)"
     where = predicate or spec['where']
     return query(spec['dataset'], f"SELECT date_trunc_ym({date}) AS month, {count} AS reports "
-                 f"WHERE ({where}) AND {date} >= '{start}' AND {date} < '{CUTOFF}' GROUP BY month ORDER BY month")
+                 f"WHERE ({where}) AND {date} >= '{start}' AND {date} < '{cutoff}' GROUP BY month ORDER BY month")

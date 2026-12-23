@@ -1,5 +1,24 @@
 # Dashboard design principles
 
+## Police incident reports
+
+**Count each SFPD incident report once per headline measure, even when it lists
+several qualifying offenses.** Explain that rule in a footnote beside the measure.
+For example, a report listing both commercial burglary and commercial robbery adds
+one to the combined total. A report can count once in each of two distinct measures.
+Adding those measures can count the same report twice.
+
+Use the report ID (`incident_id`) to count reports. Several offense rows can share
+that ID. A supplemental report has its own ID and can share a case number
+(`incident_number`) with the original. Explain which reports qualify and whether
+supplements count. The [Theft measures](theft-report-counts.md) include qualifying
+supplements. [Dealer arrests](drug-enforcement-breakdown.md#dealer-arrests-footnote-d2)
+uses initial reports only.
+
+When reviewing a change, add another qualifying offense to a report and verify that
+the headline, comparisons and rating stay the same on both the homepage and the
+dashboard. Check a supplemental report separately against the measure’s definition.
+
 ## Drug Activity
 
 **An increase in paraphernalia enforcement alone must never raise a headline count,

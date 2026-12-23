@@ -43,6 +43,11 @@ function check(dash) {
   const bySignal = {};
   for (const [key,metric] of Object.entries(data.metrics)) {
     const {history,years} = metric;
+    if (theft) {
+      assert.equal(metric.count, 'count(distinct incident_id)', key+' report unit');
+      const url = prov.signals[key]?.citywide_query_url;
+      if (url) assert.match(new URL(url).searchParams.get('$query'), /count\(distinct incident_id\)/i);
+    }
     const dispatch = ['cfs_sitlie','cfs_homeless','cfs_drug'].includes(key);
     assert.ok(history.length && metric.snapshot && metric.retrieved && metric.where);
     const annual = {}, buckets = new Map();
@@ -102,6 +107,7 @@ function check(dash) {
         const detail = agg.signals.vehicle.detail[d];
         const total = reconcile(data,key,d,['2018-01-01',metric.end]).count;
         assert.equal(total,detail.type_mix.total);
+        assert.equal(total,detail.type_mix.untyped + sum(Object.values(detail.type_mix.buckets)));
         assert.equal(total,sum(detail.hours));
       }
       if (!node) continue;

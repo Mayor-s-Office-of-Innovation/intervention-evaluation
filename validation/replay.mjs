@@ -116,13 +116,17 @@ function replay(dash,key,data) {
   }));
   const theft = dash==='theft';
   for (const row of JSON.parse(bytes)) {
-    const id = row[spec.id], day = row[spec.date].slice(0,10);
+    // Check the report unit independently of the extract configuration. A case can
+    // have several reports, each of which can contain several offense rows.
+    const id = theft ? row.incident_id : row[spec.id], day = row[spec.date].slice(0,10);
+    assert(id, key+' missing source identifier');
     const hour = Number(row[spec.date].slice(11,13));
     const bucket = theft ? 'all' : ['overnight','morning','afternoon','early','late','overnight'][
       [6,12,18,20,22,24].findIndex(h => hour<h)];
     const result = outcome(row,dash==='unhoused' && key.startsWith('encampment'));
     const stamp = day+' '+bucket;
-    const tag = JSON.stringify([stamp,result]);
+    const tag = JSON.stringify(theft ? [stamp,result,row.incident_datetime,row.report_datetime,
+      row.resolution,row.intersection] : [stamp,result]);
     if (ids.has(id)) {
       assert(spec.distinct && ids.get(id)===tag);
       continue;

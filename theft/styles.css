@@ -390,6 +390,8 @@ body {
 .methodology code, .fn-filter { font-size: .82em; background: var(--wa-color-surface-lowered, #f4f5f7); padding: .05rem .3rem; border-radius: .25rem; }
 
 .fnref { text-decoration: underline; text-underline-offset: .15em; }
+.report-count-link { display: inline-block; margin-top: .65rem; font-size: .8rem; color: var(--wa-color-text-quiet, #4b4f58); }
+#fn-counting.location-coverage { font-size: .85rem; }
 .footnotes { font-size: .82rem; color: var(--wa-color-text-quiet, #4b4f58); padding-left: 1.3rem; }
 .footnotes li { margin: .65rem 0; scroll-margin-top: 1rem; }
 .footnotes li:target { background: var(--wa-color-surface-lowered, #f4f5f7); border-radius: .4rem; padding: .3rem .5rem; }

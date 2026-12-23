@@ -231,6 +231,24 @@ test('shows the excluded-category footnote (D9)', async ({ page }) => {
   await expect(page.locator('#exclusion-note')).toContainText('Theft from Merchant or Library');
 });
 
+test('counting footnote opens without losing the district and explains separate follow-ups', async ({ page }) => {
+  await page.goto('/theft/#mission');
+  const note = page.locator('#fn-counting');
+  await expect(note).toHaveJSProperty('open', false);
+  await page.getByRole('link', { name: 'How police reports are counted' }).press('Enter');
+  await expect(note.locator('summary')).toBeFocused();
+  await expect(note.locator('summary')).toBeInViewport();
+  await expect(note.getByText('Each police report counts once per measure.')).toBeVisible();
+  await expect(note).toContainText('supplemental report');
+  await expect(note).toContainText('counts separately');
+  await expect(page).toHaveURL(/#mission$/);
+  await expect(page.locator('#district-measure')).toContainText('Street robbery');
+  for (const id of ['shoplifting', 'commercial', 'vehicle', 'excluded']) {
+    const href = await page.locator(`#fn-${id} a`).getAttribute('href');
+    expect(new URL(href).searchParams.get('$query')).toContain('count(distinct incident_id)');
+  }
+});
+
 test('source footnotes render with rationale and runnable query links', async ({ page }) => {
   await page.goto('/theft/index.html', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#footnotes li');

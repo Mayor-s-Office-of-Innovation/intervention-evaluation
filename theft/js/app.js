@@ -1,5 +1,6 @@
 import { DISTRICT_KR3, withYearRanges, yearNote, yearRanges, yearTags } from '../../shared/report-changes.js';
-import { loadLocations, coverage, comparisons, period, method } from '../../shared/locations.js';
+import { loadLocations, coverage, comparisons, period, method, wireFootnotes } from '../../shared/locations.js';
+import { theftReportNote } from '../../shared/measure-notes.js';
 let locations;
 // Orchestration: render a per-signal card whose PRIMARY stat is theft reported by
 // businesses (latest full month + three reference comparisons + a 12-mo-trend badge),
@@ -329,8 +330,8 @@ function detailSection(key, sig, d, prov) {
       <div class="dt-panel">
         <div class="dt-panel__title">What kind of vehicle</div>
         ${typeBars}
-        <p class="dt-panel__foot">Percentages use reports that name a vehicle type.
-          The other ${fmtNum(tm.untyped)} of ${fmtNum(tm.total)} reports (${untypedPct}%) didn’t specify one.</p>
+        <p class="dt-panel__foot">Percentages use reports that name a single vehicle type.
+          The other ${fmtNum(tm.untyped)} of ${fmtNum(tm.total)} reports (${untypedPct}%) list no type or more than one.</p>
       </div>
 
       <div class="dt-panel">
@@ -353,7 +354,7 @@ function detailSection(key, sig, d, prov) {
 function renderExclusion(agg) {
   if (!agg.excluded || !agg.excluded.length) return;
   exclHost.innerHTML = agg.excluded.map(e =>
-    `<strong>These totals exclude reports coded “${e.code}.”</strong> ${e.reason}`).join('<br>');
+    `<strong>The “${e.code}” code alone doesn’t count.</strong> ${e.reason}`).join('<br>');
 }
 
 function renderReportingNote(agg) {
@@ -427,6 +428,8 @@ function renderFootnotes(prov) {
     [AGG, PROV, locations] = await Promise.all([loadAggregates(), loadProvenance(), loadLocations('theft')]);
     if (locations.generated !== AGG.generated) throw Error('Inconsistent build dates');
 
+    document.getElementById('report-count-note').innerHTML = theftReportNote;
+    wireFootnotes('.report-count-link');
     initDistrict();
     renderDistrict();
     initShopliftingMap(active, locations);   // deferred: loads + inits only when scrolled into view

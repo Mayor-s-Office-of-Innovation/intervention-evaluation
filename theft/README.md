@@ -1,16 +1,26 @@
-# Theft from Merchants — Northern District
+# Theft reports by San Francisco police district
 
-A static dashboard tracking **theft against Northern-district businesses** and whether the city is
-reducing it. Each merchant-theft type is read on **two axes** — *theft reported by businesses* (want ↓)
-and *arrests by SFPD* (want ↑) — so the metric can't be faked by dialing enforcement up or down.
+The two goals track reports marked **Open or Active** when filed. District charts
+show reports marked **Cite or Arrest Adult** separately for context.
 
 Two signals (see [`plan.md`](plan.md) for the full design, decisions, and data caveats):
 
-- **Shoplifting** — `Larceny Theft - Shoplifting` (the enforcement-reflexive core signal)
-- **Commercial burglary & robbery** — `Burglary - Commercial` + `Robbery - Commercial`, lumped
+- **Shoplifting** includes `Larceny Theft - Shoplifting`.
+- **Commercial burglary & robbery** combines `Burglary - Commercial` and `Robbery - Commercial`.
 
-The `Theft from Merchant or Library` code is **deliberately excluded** (a fading legacy code) — with a
-visible footnote on the dashboard explaining why.
+The `Theft from Merchant or Library` code alone does not qualify a report for either goal.
+
+## How reports are counted
+
+Count each distinct [SFPD report ID](https://sfdigitalservices.gitbook.io/dataset-explainers/sfpd-incident-report-2018-to-present)
+(`incident_id`) once within each measure, even when several offense rows qualify.
+An initial report and a supplement can share a case number (`incident_number`).
+Each counts if it qualifies. Each report uses its own incident date and location.
+The same rule applies to the shoplifting map, vehicle reports and the local
+fraud, dog bite and street robbery measures. The combined filing-delay sample
+counts a report that appears in both merchant measures once.
+
+See the [correction record and district comparisons](../docs/theft-report-counts.md).
 
 ## Launch the dashboard
 
@@ -28,19 +38,21 @@ python3 -m http.server 8090
 
 The Python 3.12 build uses curl to fetch citywide incident rows and Node 24 to
 [assign the October 2026 districts](../docs/district-boundaries/README.md). It preserves the
-resolution filters and counts each incident report row once. The same pull supplies vehicle detail,
+resolution filters. The same pull supplies vehicle detail,
 shoplifting corners, the Northern reporting-lag reference and three additional homepage measures.
 
 ```bash
 cd theft
 python3 build/build.py   # → data/{aggregates,provenance,locations,shoplifting-map}.json
+python3 build/build.py --cached  # rebuild from the saved inputs at their original cutoff
 ```
 
 ## Run the tests
 
 ```bash
-# from theft/  (first time: `npx playwright install chromium`)
-npx playwright test --config=playwright.config.js
+# from the repository root
+node validation/locations.mjs theft
+npm run test:e2e -- --project=theft --project=homepage
 ```
 
 ## What's where
@@ -53,6 +65,6 @@ npx playwright test --config=playwright.config.js
 | `js/chart.js` | hand-rolled SVG line chart (monthly reported & arrests + 12-mo avg) |
 | `js/app.js` | orchestration: renders the two scorecards + charts + footnotes |
 | `build/signals.py` | the 2 signals + the excluded category |
-| `build/build.py` | data pipeline (aggregated SoQL → committed JSON) |
-| `data/aggregates.json` | per-signal monthly series (reported / arrests / online) for Northern |
+| `build/build.py` | district rollups from the assigned reports |
+| `data/aggregates.json` | monthly and weekly series for all ten districts and citywide |
 | `data/provenance.json` | dataset id, exact filters, axis definitions, the excluded category |
