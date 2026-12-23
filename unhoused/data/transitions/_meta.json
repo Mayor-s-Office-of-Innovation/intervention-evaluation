@@ -3538,12 +3538,17 @@
       },
       "counts": {
         "emerged": 328,
-        "cooled": 145,
-        "persistent": 96
+        "cooled": 134,
+        "persistent": 107
       },
       "cells": 3565,
       "classified_fixed_preset": 569,
       "changed_cells": [
+        [
+          "CENTRAL/37.796/-122.398",
+          "persistent",
+          "cooled"
+        ],
         [
           "MISSION/37.751/-122.418",
           "none",
@@ -3555,13 +3560,13 @@
           "none"
         ],
         [
-          "MISSION/37.762/-122.435",
-          "cooled",
+          "MISSION/37.764/-122.42",
+          "none",
           "persistent"
         ],
         [
-          "MISSION/37.764/-122.42",
-          "none",
+          "MISSION/37.764/-122.432",
+          "persistent",
           "cooled"
         ],
         [
@@ -3625,11 +3630,6 @@
           "emerged"
         ],
         [
-          "SOUTHERN/37.785/-122.406",
-          "cooled",
-          "persistent"
-        ],
-        [
           "SOUTHERN/37.786/-122.406",
           "none",
           "emerged"
@@ -3677,15 +3677,14 @@
       ],
       "recovery_sensitivity": {
         "emerged \u2192 emerged": 324,
-        "persistent \u2192 persistent": 89,
-        "cooled \u2192 cooled": 133,
-        "none \u2192 cooled": 11,
+        "persistent \u2192 persistent": 101,
+        "cooled \u2192 cooled": 121,
+        "persistent \u2192 cooled": 3,
+        "none \u2192 cooled": 10,
         "emerged \u2192 none": 3,
-        "cooled \u2192 persistent": 2,
+        "none \u2192 persistent": 3,
         "emerged \u2192 persistent": 3,
-        "none \u2192 persistent": 2,
-        "none \u2192 emerged": 4,
-        "persistent \u2192 cooled": 1
+        "none \u2192 emerged": 4
       }
     },
     "cfs_presence": {

@@ -63,6 +63,8 @@ test('#citywide opens a first-class citywide focus (cards, map, no district-norm
   // Map renders (all district polygons + cells); the composition scope toggle is redundant → hidden.
   await expect(page.locator('#map path.leaflet-interactive').first()).toBeVisible();
   await expect(page.locator('#composition-controls .seg')).toHaveCount(0);
+  await expect(page.locator('#recent-activity-intro')).toBeHidden();
+  await expect(page.locator('#recent-activity')).toBeHidden();
 
   // The rendered citywide headline equals the baked .Citywide series.
   const idx = AGG.months.indexOf(AGG.latest_complete_month);
@@ -91,6 +93,51 @@ test('scrubbing the window reclassifies the map', async ({ page }) => {
   await expect(page.locator('#scrubber-presets .seg.is-active')).toHaveText('Last 3 mo');
   await expectMapWindow(page, { ...map, preset: '3mo' });
   expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('a shared comparison restores the hours, chart and pinned dispatch block together', async ({ page }) => {
+  await page.goto(url('northern'));
+  const map = { dashboard: 'drug', signal: 'cfs_drug', district: 'Northern', preset: '3mo', compare: 'previous', tod: 'day' };
+  await page.locator('#tod-controls [data-tod="night"]').click();
+  await page.locator('#hotspot-periods [data-preset="3mo"]').click();
+  await page.locator('#hotspot-periods [data-compare="previous"]').click();
+  await expectMapWindow(page, map);
+  await page.evaluate(() => {
+    const layers = [];
+    window.__map.eachLayer(layer => { if (layer instanceof window.L.CircleMarker) layers.push(layer); });
+    layers[0].openPopup();
+  });
+  const popup = page.locator('#map .leaflet-popup-content');
+  const comparison = await popup.locator('table').innerText();
+  const pinned = new URL(page.url()).searchParams.get('cl');
+  expect(pinned).toBeTruthy();
+  await page.locator('#chart-selector [data-f="dealer_arrests"]').click();
+  const params = new URL(page.url()).searchParams;
+  expect(params.get('chart')).toBe('dealer_arrests');
+  expect(params.get('tod')).toBe('day');
+  expect(params.get('sig')).toBe('cfs_drug');
+  expect(params.get('cl')).toBe(pinned);
+
+  await page.reload();
+  await expectMapWindow(page, map);
+  await expect(popup.locator('table')).toHaveText(comparison, { useInnerText: true });
+  expect(new URL(page.url()).searchParams.get('cl')).toBe(pinned);
+  await expect(page.locator('#chart-selector .is-active')).toHaveText('Dealer arrests');
+  await expect(page.locator('.scard.is-focused')).toHaveAttribute('data-focus', 'dealer_arrests');
+  await expect(page.locator('#tod-controls [data-tod="night"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.tod-filter__hint')).toContainText('showing day only');
+  await expect(page.locator('#composition-period')).toContainText('Northern · Day only');
+  await expect(page.locator('#counts-dealer summary').first()).toContainText('day');
+  const idx = AGG.months.indexOf(AGG.latest_complete_month);
+  const n = AGG.signals.cfs_drug.series_tod.day.Northern[idx];
+  await expect(page.locator('[data-focus="cfs_drug"] .scard__num')).toContainText(n.toLocaleString('en-US'));
+
+  await page.locator('#map-view-toggle [data-v="split"]').click();
+  await expect(page.locator('#tod-controls [aria-pressed="true"]')).toHaveCount(2);
+  expect(new URL(page.url()).searchParams.has('tod')).toBe(false);
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  await expect(page.locator('#map-view-toggle .is-active')).toHaveText('Combined');
+  expect(new URL(page.url()).searchParams.get('tod')).toBe('night');
 });
 
 test('headline footnotes open the matching sources and preserve the district and hours', async ({ page }) => {
@@ -208,6 +255,17 @@ test('additional paraphernalia incidents cannot improve homepage or dashboard re
   }
 });
 
+test('Eddy and Gough stays persistently hot when its monthly average rises more slowly than Northern', async ({ page }) => {
+  await page.goto('/drug/?w=2025-01_2026-11&z=15&ll=37.782,-122.424&sig=cfs_drug&cl=NORTHERN%2F37.782%2F-122.424#northern');
+  const popup = page.locator('#map .leaflet-popup-content');
+  await expect(popup).toContainText('EDDY ST / GOUGH ST');
+  await expect(popup).toContainText('Persistently hot');
+  await expect(popup.locator('.block-change')).toHaveText(
+    'The monthly average increased 15% at this location and increased 117% across Northern district.');
+  await expect(page.locator('#map-legend [data-cat="cooled"] .legend-label')).toHaveText('Cooled');
+  await expect(page.locator('#map-note')).toContainText('Dots stop growing at 36 reports');
+});
+
 test('Fillmore and Oak shows the November rebound alongside the lower three-month average', async ({ page }) => {
   const url = '/drug/?w=2026-09_2026-11&compare=previous&z=13&ll=37.78930,-122.43319&sig=cfs_drug&cl=NORTHERN%2F37.774%2F-122.431#northern';
   await page.goto(url);
@@ -304,6 +362,45 @@ async function revealRecent(page) {
   await page.waitForFunction(() => document.querySelectorAll('#ra-hours .ra-bar').length > 0, null, { timeout: 15000 });
 }
 
+test('live weeks and separate hours survive a shared link and historical filter changes', async ({ page }) => {
+  await page.goto(url('tenderloin'));
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  await page.locator('.scard[data-focus="dealer_arrests"]').click();
+  await revealRecent(page);
+  await expect(page.locator('#recent-activity-intro')).toContainText('its own dates and hours');
+  const hour = h => page.locator(`#ra-hours [data-hour="${h}"]`);
+  await page.locator('#ra-recency .seg', { hasText: 'Last 1 wk' }).click();
+  await hour(13).click();
+  await hour(9).press('Enter');
+  const link = new URL(page.url());
+  expect(link.searchParams.get('recentWeeks')).toBe('1');
+  expect(link.searchParams.get('recentHours')).toBe('9,13');
+  expect(link.searchParams.get('tod')).toBe('night');
+  expect(link.searchParams.get('chart')).toBe('dealer_arrests');
+
+  // Open at the top of a new document, before the live map has been initialized.
+  await page.goto('about:blank');
+  await page.goto(link.href);
+  await expect(page.locator('.tod-filter__hint')).toContainText('showing night only');
+  await expect(page.locator('#chart-selector .is-active')).toHaveText('Dealer arrests');
+  await page.locator('#scrubber-presets [data-preset="6mo"]').click();
+  await page.locator('.scard[data-focus="cfs_drug"]').click();
+  expect(new URL(page.url()).searchParams.get('recentHours')).toBe('9,13');
+  await revealRecent(page);
+  await expect(page.locator('#ra-recency .is-active')).toHaveText('Last 1 wk');
+  await expect(page.locator('#ra-hours [aria-pressed="true"]')).toHaveCount(2);
+  await expect(page.locator('.ra-count')).toHaveText('2 of 4 dispatch records during selected hours (9a, 1p)');
+  await expect(page.locator('#ra-map .ra-hex')).toHaveCount(1);
+  await page.locator('.ra-clear').click();
+  await page.locator('#ra-recency .seg', { hasText: 'Last 4 wks' }).click();
+  const params = new URL(page.url()).searchParams;
+  expect(params.has('recentWeeks')).toBe(false);
+  expect(params.has('recentHours')).toBe(false);
+  expect(params.has('chart')).toBe(false);
+  expect(params.has('w')).toBe(true);
+  expect(params.get('tod')).toBe('night');
+});
+
 test('phone layout keeps the recency buttons and chart dates readable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url('northern'));
@@ -394,6 +491,7 @@ test('recent-activity: the caption and mapped counts follow the selected hours a
 
   // Drag over noon and 1 p.m. The two morning/evening records stay in the bars.
   await hour(12).dragTo(hour(13));
+  expect(new URL(page.url()).searchParams.get('recentHours')).toBe('12,13');
   await expect(count).toHaveText('2 of 4 dispatch records during selected hours (12p, 1p)');
   await expect(hour(9)).toHaveAttribute('title', /1 dispatch record /);
   await expect(hour(18)).toHaveAttribute('title', /1 dispatch record /);

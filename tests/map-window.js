@@ -8,7 +8,7 @@ import { CATEGORY } from '../shared/transition-map.js';
 // Check the scrubber → classifier → rendered-map integration against the current baked data.
 // Category totals need not change when the window changes: cells can swap categories, or their
 // rates can change without crossing a category threshold. Classifier math has its own parity gate.
-export async function expectMapWindow(page, { dashboard, signal, district, preset, selected, compare = null }) {
+export async function expectMapWindow(page, { dashboard, signal, district, preset, selected, compare = null, tod }) {
   const load = file => JSON.parse(readFileSync(new URL(`../${dashboard}/data/${file}`, import.meta.url), 'utf8'));
   const agg = load('aggregates.json');
   const meta = load('transitions/_meta.json');
@@ -19,10 +19,11 @@ export async function expectMapWindow(page, { dashboard, signal, district, prese
   else if (compare === 'year') earlier = span.map(m => shiftMonth(m, -12));
   else if (compare) earlier = compare.split('_');
   const sig = meta.signals[signal];
+  const monthly = tod ? `monthly_${tod}` : 'monthly';
   const cells = classifyCells(
-    load(`transitions/${signal}.json`), sig.district_monthly,
+    load(`transitions/${signal}.json`), sig[`district_${monthly}`],
     ymRange(meta.months, span), ymRange(meta.months, earlier),
-    { hot: sig.hot_rate_per_month, floor: meta.knobs.floor, band: meta.knobs.tide_band },
+    { hot: sig.hot_rate_per_month, floor: meta.knobs.floor, band: meta.knobs.tide_band }, monthly,
   ).filter(c => c.district === district && c.category);
   expect(cells.length, 'the selected district has classified map cells').toBeGreaterThan(0);
   const expected = Object.fromEntries(cells.map(c => [`${c.lat},${c.lng}`, {

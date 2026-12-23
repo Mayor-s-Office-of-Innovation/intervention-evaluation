@@ -1,15 +1,8 @@
 // ──────────────────────────────────────────────────────────────────────
-// Parametric difference-in-differences hot/cold classifier — the browser-side
-// source of truth (port of build/04_transitions.py §classify). Pure functions over
-// each cell's `monthly[]` and its district's monthly totals (both aligned to the
-// transitions month axis). Given any analysis window + baseline, it reclassifies a
-// cell as persistent / cooled / emerged (or null) the same way the build did for the
-// fixed Lurie split — so the build's baked `category` is an exact PARITY ORACLE
-// (validated in validation/parity.mjs). See ../plan-scrubber.md §4.
-//
-// The trick that makes short, seasonal windows safe: the cell is judged against the
-// DISTRICT TIDE recomputed over the SAME window, so movement common to the whole
-// district (seasonality, citywide trend) cancels in the difference-in-differences.
+// Compare each block's monthly average with its own earlier average and with
+// the change across its district for the same dates and hours. See
+// docs/hotspot-cooling.md. validation/parity.mjs checks the same calculation
+// against both dashboards' 04_transitions.py builds for a fixed pair of periods.
 // ──────────────────────────────────────────────────────────────────────
 
 const sumRange = (arr, lo, hi) => {
@@ -42,12 +35,12 @@ export function classifyCell(cell, districtMonthly, win, base, knobs, monthlyKey
   if (vol >= floor) {
     const hotBefore = preRate >= hot;
     const hotNow = nowRate >= hot;
-    if (hotBefore || hotNow) {
-      const rose = nowRate > expected * (1 + band);
-      const fell = nowRate < expected * (1 - band);
-      if (hotNow && !hotBefore) category = rose ? 'emerged' : null;
-      else if (fell && (hotBefore || nowRate < hot)) category = 'cooled';
-      else if (hotBefore && hotNow) category = 'persistent';
+    if (hotBefore) {
+      // A block can lose share while its own average rises. Only a local decline can cool it.
+      if (nowRate < preRate && nowRate < expected * (1 - band)) category = 'cooled';
+      else if (hotNow) category = 'persistent';
+    } else if (hotNow && nowRate > expected * (1 + band)) {
+      category = 'emerged';
     }
   }
   // Day/Night share over the SAME window (for the split-view markers + detail panel). Derived from

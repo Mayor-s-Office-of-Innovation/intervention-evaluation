@@ -123,8 +123,23 @@ async function sodaJson(sig, params) {
   return res.json();
 }
 
+// Read these before the map is in view so other controls can update the same link
+// without losing a selection. A live window is relative to the latest source record.
+export function readRecentFilters(params) {
+  const weeks = RECENCY.find(w => String(w) === params?.get('recentWeeks')) ?? DEFAULT_WEEKS;
+  const parts = params?.get('recentHours')?.split(',') ?? [];
+  const hours = parts.every(h => /^(?:[01]?\d|2[0-3])$/.test(h)) ? [...new Set(parts.map(Number))] : [];
+  return { weeks, hours };
+}
+
+export function writeRecentFilters(params, { weeks, hours }) {
+  if (weeks !== DEFAULT_WEEKS) params.set('recentWeeks', weeks);
+  if (hours.length) params.set('recentHours', [...hours].sort((a, b) => a - b).join(','));
+}
+
 // ── the controller ──
-export function initRecentActivity({ geography, districtName, districtFeature, signals }) {
+export function initRecentActivity({ geography, districtName, districtFeature, signals,
+  filters = readRecentFilters(), onFilterChange }) {
   const el = {
     status: document.getElementById('ra-status'),
     body: document.getElementById('ra-body'),
@@ -143,8 +158,9 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
   let sig = signals[0];      // active signal
   let allRows = [];          // fetched window rows, PIP-filtered to the district, {lat,lng,name,hour,iso}
   let anchor = null;         // latest dateCol value (data-anchored)
-  let weeks = DEFAULT_WEEKS;
-  const brushed = new Set(); // selected hours (0–23); empty = all hours
+  let weeks = filters.weeks;
+  const brushed = new Set(filters.hours); // selected hours (0–23); empty = all hours
+  const notifyFilters = () => onFilterChange?.({ weeks, hours: [...brushed] });
   let windowRows = [];       // all hours in the selected district and period
   let mappedRows = [];       // the same selection drives the count and every map redraw
   let loadId = 0;
@@ -158,7 +174,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
     <div class="ra-source"></div>`;
   const count = el.note.querySelector('.ra-count');
   const reset = el.note.querySelector('.ra-clear');
-  reset.onclick = () => { brushed.clear(); updateSelection(); };
+  reset.onclick = () => { brushed.clear(); commitHours(); };
 
   const status = (msg, kind = 'info') => {
     el.status.hidden = false;
@@ -233,7 +249,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       b.className = 'seg' + (w === weeks ? ' is-active' : '');
       b.textContent = w === 1 ? 'Last 1 wk' : `Last ${w} wks`;
       b.setAttribute('aria-pressed', String(w === weeks));
-      b.onclick = () => { weeks = w; buildRecency(); redraw(); };
+      b.onclick = () => { weeks = w; buildRecency(); redraw(); notifyFilters(); };
       el.recency.appendChild(b);
     });
   }
@@ -256,6 +272,11 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
 
     drawHours(byHour);
     updateSelection();
+  }
+
+  function commitHours() {
+    updateSelection();
+    notifyFilters();
   }
 
   function updateSelection() {
@@ -320,7 +341,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       paint(h);
     });
     el.hours.addEventListener('pointermove', e => { if (dragging) { const b = barAt(e.clientX, e.clientY); if (b) paint(+b.dataset.hour); } });
-    const end = () => { if (dragging) { dragging = false; updateSelection(); } };
+    const end = () => { if (dragging) { dragging = false; commitHours(); } };
     document.addEventListener('pointerup', end);
     document.addEventListener('pointercancel', end);
     // Keyboard and assistive clicks have no pointer gesture.
@@ -329,7 +350,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       if (!b || e.detail !== 0) return;
       const h = +b.dataset.hour;
       if (brushed.has(h)) brushed.delete(h); else brushed.add(h);
-      updateSelection();
+      commitHours();
     });
   }
 

@@ -18,13 +18,13 @@ import {
 } from '../../shared/rollup.js';
 import {
   CATEGORY, focusDistrict, renderCells, setMarkers,
-  onMapState, notifyState, queueRestore, restoreMapView, setTodFilter,
+  onMapState, queueRestore, restoreMapView, setTodFilter,
   setSplitView, getSplitView,
 } from '../../shared/transition-map.js';
 import { classifyCells } from '../../shared/classify.js';
 import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
-import { initRecentActivity, recentActivityMethod } from '../../shared/recent-activity.js';
+import { initRecentActivity, readRecentFilters, writeRecentFilters, recentActivityMethod } from '../../shared/recent-activity.js';
 import { CITYWIDE, fromHash, isCitywide } from '../../shared/districts.js';
 
 // Evergreen recent-activity signal — mirrors drug/build/signals.py `_CFS_DRUG_WHERE` verbatim.
@@ -51,9 +51,10 @@ const OFFENSES = [
 
 let AGG, PROV, TMETA, GEO;
 let active = 'Northern';
-let focus = 'cfs_drug';                 // 'cfs_drug' | 'dealer_arrests' | 'needles'
+const defaultChart = 'cfs_drug';
+let focus = defaultChart;
 let compScope = 'district';             // 'district' | 'citywide'
-let mapSignal = 'cfs_drug';
+const mapSignal = 'cfs_drug';           // Hotspots always use dispatch records, even on the arrests chart.
 let todFilter = 'both';                  // 'both' | 'day' | 'night' — the page-level time-of-day filter
 const visibleCats = new Set(['persistent', 'cooled', 'emerged']);
 const transitionData = {};
@@ -61,24 +62,33 @@ const transitionData = {};
 let periods;
 
 // ── deep-linkable state (query string; district stays in the hash) ──
-// One writer for BOTH the analysis window (w=startYM_endYM) and the pinned-cell map view
-// (z/ll/sig/cl), so the two never clobber each other's params.
+// A chart or time change must preserve the comparison dates and any pinned block.
 let pendingRestore = null;
 let lastMapState = null;
+let recentFilters;
 function parseUrlParams() {
   const p = new URLSearchParams(location.search);
-  const out = { map: null };
+  const tod = p.get('tod'), chart = p.get('chart');
+  const out = {
+    tod: ['day', 'night'].includes(tod) ? tod : 'both',
+    chart: CHART_SIGNALS.some(([key]) => key === chart) ? chart : defaultChart,
+    recent: readRecentFilters(p),
+    map: null,
+  };
   if (p.has('z') && p.has('ll')) {
     const [lat, lng] = (p.get('ll') || '').split(',').map(Number);
     const zoom = parseInt(p.get('z'), 10);
     if ([lat, lng, zoom].every(Number.isFinite))
-      out.map = { center: { lat, lng }, zoom, sig: p.get('sig'), cell: p.get('cl') };
+      out.map = { center: { lat, lng }, zoom, cell: p.get('cl') };
   }
   return out;
 }
 function syncUrl() {
   const p = new URLSearchParams();
   periods.write(p);
+  if (todFilter !== 'both') p.set('tod', todFilter);
+  if (focus !== defaultChart) p.set('chart', focus);
+  if (!isCitywide(active)) writeRecentFilters(p, recentFilters);
   if (lastMapState) {
     p.set('z', String(lastMapState.zoom));
     p.set('ll', `${lastMapState.center.lat.toFixed(5)},${lastMapState.center.lng.toFixed(5)}`);
@@ -236,11 +246,12 @@ function renderFocusChart() {
 
 function buildChartSelector() {
   $('#chart-selector').innerHTML = CHART_SIGNALS.map(([k, lab]) =>
-    `<button class="seg ${focus === k ? 'is-active' : ''}" data-f="${k}">${lab}</button>`).join('');
+    `<button class="seg ${focus === k ? 'is-active' : ''}" data-f="${k}" aria-pressed="${focus === k}">${lab}</button>`).join('');
   $('#chart-selector').querySelectorAll('.seg').forEach(b => b.onclick = () => setFocus(b.dataset.f));
 }
 function setFocus(f) {
   focus = f;
+  syncUrl();
   renderSummary();
   buildChartSelector();
   renderFocusChart();
@@ -354,45 +365,43 @@ async function renderMap() {
 }
 
 // ── page-level Day/Night filter (plan-time-of-day.md §5) ──
-// Two independent include/exclude chips at the top of the page; ≥1 must stay on. Changing the filter
-// re-renders every viz off the selected day/night slice (cards, citywide, chart, composition, map).
-function applyTod() {
-  const on = [...document.querySelectorAll('#tod-controls .tod-toggle')]
-    .filter(b => b.classList.contains('is-active')).map(b => b.dataset.tod);
-  todFilter = on.length === 2 ? 'both' : on[0];
+// Render both restored links and interactive changes from the same selection.
+function renderTodControls() {
+  document.querySelectorAll('#tod-controls .tod-toggle').forEach(btn => {
+    const selected = todFilter === 'both' || todFilter === btn.dataset.tod;
+    btn.classList.toggle('is-active', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  });
+  $('.tod-filter__hint').textContent =
+    `Day 6am–8pm (14h) · Night 8pm–6am (10h) · showing ${todFilter === 'both' ? 'both' : todFilter + ' only'}`;
+}
+function applyTod(filter) {
+  todFilter = filter;
   // Split markers are a lens on the FULL day/night mix; a day- or night-only filter would make the
   // pie contradict the (filtered) marker size, so exclude → force Combined view. (See plan §guardrails.)
   if (todFilter !== 'both' && getSplitView()) { setSplitView(false); refreshSplitToggle(); }
-  const hint = $('.tod-filter__hint');
-  if (hint) hint.textContent =
-    `Day 6am–8pm (14h) · Night 8pm–6am (10h) · showing ${todFilter === 'both' ? 'both' : todFilter + ' only'}`;
+  renderTodControls();
+  syncUrl();
   renderSummary();
   renderFocusChart();   // also refreshes the citywide card
   renderComposition();
   renderMap();
 }
 function wireTodToggles() {
-  const btns = [...document.querySelectorAll('#tod-controls .tod-toggle')];
-  btns.forEach(btn => btn.onclick = () => {
-    const active = btns.filter(b => b.classList.contains('is-active'));
-    if (btn.classList.contains('is-active') && active.length === 1) return;   // keep ≥1 selected
-    btn.classList.toggle('is-active');
-    btn.setAttribute('aria-pressed', btn.classList.contains('is-active'));
-    applyTod();
+  renderTodControls();
+  document.querySelectorAll('#tod-controls .tod-toggle').forEach(btn => btn.onclick = () => {
+    const bucket = btn.dataset.tod;
+    if (todFilter === bucket) return; // Keep at least one selected.
+    const other = bucket === 'day' ? 'night' : 'day';
+    applyTod(todFilter === 'both' ? other : 'both');
   });
 }
 
 // Split-view toggle callback: split markers are a lens on the FULL day/night mix, so entering split
 // resets the page Day/Night filter to both (keeps marker size and the day/night pie on the same data).
 function enterSplitView(isSplit) {
-  if (isSplit) {
-    document.querySelectorAll('#tod-controls .tod-toggle').forEach(b => {
-      b.classList.add('is-active'); b.setAttribute('aria-pressed', 'true');
-    });
-    applyTod();     // recomputes todFilter='both', updates hint, and renderMap() draws split markers
-  } else {
-    renderMap();    // back to combined
-  }
+  if (isSplit && todFilter !== 'both') applyTod('both');
+  else renderMap();
 }
 
 // ── district (locked from homepage selection) ──
@@ -423,13 +432,21 @@ function setupRecentActivity() {
   if (raStarted) return;
   const panel = document.getElementById('recent-activity');
   // Citywide has no single district polygon to seed the recent-activity map — hide the section.
-  if (panel && isCitywide(active)) { panel.hidden = true; return; }
+  if (panel && isCitywide(active)) {
+    $('#recent-activity-intro').hidden = true;
+    panel.hidden = true;
+    return;
+  }
   const feature = GEO && GEO.features.find(f => (f.properties.district || '').toUpperCase() === active.toUpperCase());
   if (!panel || !feature) return;
   const start = () => {
     if (raStarted) return;
     raStarted = true;
-    initRecentActivity({ geography: GEO, districtName: active.toUpperCase(), districtFeature: feature, signals: RECENT_SIGNALS });
+    initRecentActivity({
+      geography: GEO, districtName: active.toUpperCase(), districtFeature: feature, signals: RECENT_SIGNALS,
+      filters: recentFilters,
+      onFilterChange(filters) { recentFilters = filters; syncUrl(); },
+    });
   };
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver((entries) => {
@@ -482,14 +499,14 @@ function renderMethodology() {
       The hour shows when dispatch received the report. Several locations can share
       the same named intersection, so each hexagon marks an approximate area.</p>
 
-    <h3>The Day / Night filter — read shares and trends, not raw day-vs-night totals</h3>
-    <p>The time-of-day chips split every report into <strong>Day (6am–8pm, 14 hours)</strong> and
-      <strong>Night (8pm–6am, 10 hours)</strong>. These windows mark daylight vs. overnight, not two
-      equal halves, so the day bucket spans four more hours and will tend to carry a higher raw count
-      for that reason alone. Compare the day/night <em>share</em>, or each bucket's <em>trend</em> over
-      time — don't read a larger day total as "more activity per hour." The split is a lens on the full
-      mix; the hotspot map still scores each block against its own district tide within the selected
-      slice, so the unequal window length doesn't distort the map's hot/cold verdict.</p>
+    <h3>How Day and Night affect the counts</h3>
+    <p>Day and Night apply to the headline counts, historical charts and hotspot map.
+      The hotspot map compares each block with its district over the same hours.
+      The live map under “Most recent activity” has separate controls for weeks and hours.</p>
+    <p><strong>Day (6am–8pm, 14 hours)</strong> covers four more hours than
+      <strong>Night (8pm–6am, 10 hours)</strong>. A higher daytime total can reflect
+      those extra hours. To see how daytime activity changed, compare Day across periods.
+      To see the daytime and nighttime shares at each block, choose “Day vs night” on the hotspot map.</p>
 
     <p class="meth-foot">${PROV.settle_note}<br>Data current to ${PROV.generated}. History from
       ${PROV.history_start}. Seasonality-aware, observational (not causal).</p>`;
@@ -511,9 +528,10 @@ async function main() {
       syncUrl();
     });
     const parsed = parseUrlParams();
-
+    todFilter = parsed.tod;
+    focus = parsed.chart;
+    recentFilters = parsed.recent;
     pendingRestore = parsed.map;
-    if (pendingRestore && pendingRestore.sig === 'cfs_drug') mapSignal = pendingRestore.sig;
     onMapState(onMapStateChange);
     initDistrict();
     initComposition();

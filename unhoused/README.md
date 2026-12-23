@@ -8,6 +8,8 @@ or unhoused dispatch records on each block with changes across its district.
 The default compares January 2025 onward with 2023–24. Select dates on the chart or map, then compare
 with the preceding period, the same months last year or custom dates. Each period needs at least
 three complete months, and the comparison must end before the selected period starts.
+A [cooled block](../docs/hotspot-cooling.md) must have fewer reports per month than before
+and fall more than 35% below the rate implied by its district’s change.
 Shared links preserve the dates and the choice of 311 reports or dispatch records. The headline cards and recent activity
 map keep their own dates.
 

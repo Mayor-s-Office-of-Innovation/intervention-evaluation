@@ -21,12 +21,25 @@ Beyond the two cards:
   The default compares January 2025 onward with 2023–24. Select dates on the chart or map, then compare
   with the preceding period, the same months last year or custom dates. Each period needs at least
   three complete months, and the comparison must end before the selected period starts.
-  Shared links preserve the dates. The headline cards and recent activity map keep their own dates.
+  A [cooled block](../docs/hotspot-cooling.md) must have fewer reports per month than before
+  and fall more than 35% below the rate implied by its district’s change.
+  The headline cards and recent activity map keep their own dates.
 - **Needles** (`needles`) — shown **citywide only and excluded from the trend read** (route shift from
   injection to fentanyl smoking; plan D5), with a visible caveat.
 
 SFPD combines adult citations and arrests in one category. These records cannot establish how
 many people were booked, whether prosecutors filed charges or whether street conditions improved.
+
+## Sharing a comparison
+
+Copy the address bar link. It carries the district, selected chart, Day or Night
+filter, hotspot comparison dates and any pinned hotspot. The map always uses
+drug-related dispatch records, even when the chart shows dealer arrests.
+
+**Most recent activity** has separate controls. The same link saves the number
+of weeks and selected hours. The live window ends at the latest matching
+DataSF record, so reopening the link later can show different dates and totals.
+See the [sharing and verification notes](../docs/drug-shared-links.md).
 
 ## Launch the dashboard
 

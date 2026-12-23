@@ -2,6 +2,7 @@ import { prettyMonth } from './rollup.js';
 import { districtTide, ymRange } from './classify.js';
 
 const MIN_MONTHS = 3;
+export const DOT_SIZE_CAP = 36; // Reports in the selected period.
 const length = r => r.hi - r.lo + 1;
 const same = (a, b) => a.lo === b.lo && a.hi === b.hi;
 export const formatSpan = span => span.map(prettyMonth).join('–');
@@ -224,6 +225,7 @@ export function hotspotNote(periods, signal, hot, monthly) {
   }
   return `<strong>${formatSpan(periods.selected)}</strong> compared with <strong>${formatSpan(periods.comparison)}</strong>.
     ${source} A block reaches the hotspot threshold at ${hot} reports per month. ${district}
+    Larger dots mean more reports in the selected period. Dots stop growing at ${DOT_SIZE_CAP} reports.
     Select a block to see its monthly counts and report types.`;
 }
 
@@ -241,8 +243,9 @@ export function hotspotMethod({ floor, tide_band }) {
       <li><strong>Persistently hot</strong> means the block reached the threshold in both periods and did not qualify as cooled.</li>
       <li><strong>Newly emerged</strong> means the block reached the threshold only in the selected period
         and its rate was more than ${percent}% above the expected rate.</li>
-      <li><strong>Cooled</strong> means it reached the threshold in the earlier period
-        and its rate was more than ${percent}% below the expected rate.</li>
+      <li><strong>Cooled</strong> means the block reached the threshold in the earlier period.
+        Its monthly average fell and was more than ${percent}% below the rate expected from the district trend.
+        A cooled block can still meet the hotspot threshold.</li>
     </ul>
     <p>“Newly emerged” describes the difference between these two periods.
       A block may have become a hotspot before the selected period began.</p>`;

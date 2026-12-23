@@ -1,5 +1,5 @@
 import { blockChange, monthlyChart, periodSummary } from './hotspot-chart.js';
-import { formatSpan } from './hotspot-periods.js';
+import { DOT_SIZE_CAP, formatSpan } from './hotspot-periods.js';
 import { districtLocator } from './geography.js';
 let locate, lastGeo;
 // ──────────────────────────────────────────────────────────────────────
@@ -26,9 +26,9 @@ const TILE_OPTS = {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
 };
 export const CATEGORY = {
-  persistent: { label: 'Persistently hot', color: '#dc2626', blurb: 'Hot in both periods' },
-  emerged: { label: 'Newly emerged', color: '#f59e0b', blurb: 'Crossed the hotspot threshold and rose faster than the district' },
-  cooled: { label: 'Cooled', color: '#2563eb', blurb: 'Hot in the earlier period. Reports fell relative to the district.' },
+  persistent: { label: 'Persistently hot', color: '#dc2626', blurb: 'Hot in both periods and did not qualify as cooled.' },
+  emerged: { label: 'Newly emerged', color: '#f59e0b', blurb: 'Crossed the hotspot threshold and rose faster than the district.' },
+  cooled: { label: 'Cooled', color: '#2563eb', blurb: 'Hot in the earlier period. Reports per month fell here, even after accounting for the district trend.' },
 };
 
 const isDark = () => document.documentElement.classList.contains('wa-dark');
@@ -194,7 +194,7 @@ export function renderCells(cells, districtName, visible, periods) {
     counts[c.category] = (counts[c.category] || 0) + 1;
     if (!visible.has(c.category)) continue;
     const meta = CATEGORY[c.category];
-    const r = 5 + Math.min(6, Math.sqrt(c.total));
+    const r = 5 + Math.sqrt(Math.min(DOT_SIZE_CAP, c.total));
     // The grid key includes the district. Honor old centroid links too.
     const cellId = c.grid;
     let cm;
