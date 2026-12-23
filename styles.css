@@ -81,12 +81,11 @@ a { color: var(--c-blue); }
 /* ───────────── OKR dashboard cards ───────────── */
 .okr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.1rem; }
 .okr-footnote { margin: .75rem 0 0; color: var(--muted); font-size: .82rem; }
-.okr-footnote a { color: inherit; text-decoration: underline; text-underline-offset: .18em; }
+.okr-footnote a { color: inherit; text-decoration: underline; text-underline-offset: .18em; padding-block: .2rem; }
 .okr-footnote a:hover { color: var(--text); }
-.okr-footnote span { display: block; }
+.okr-footnote > * { display: block; width: fit-content; }
 @media (min-width: 36rem) {
-  .okr-footnote span { display: inline; }
-  .okr-footnote span::before { content: '· '; }
+  .okr-footnote { display: flex; align-items: center; flex-wrap: wrap; gap: 0 1rem; }
 }
 
 .okr-card {
@@ -100,15 +99,15 @@ a { color: var(--c-blue); }
 .okr-card:hover { box-shadow: var(--shadow-lift); transform: translateY(-2px); border-color: var(--c-blue); }
 .okr-card:focus-visible { outline: 2px solid var(--c-blue); outline-offset: 2px; }
 .okr-card__body { flex: 1 1 auto; min-width: 0; }
-@media (max-width: 22rem) { .okr-card { padding-inline: 1rem; } }
+@media (max-width: 22rem) { .okr-card { padding-inline: .75rem; } }
 .okr-card__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; font-weight: 600; color: var(--c-blue); }
 .okr-card__title { margin: .3rem 0 .65rem; font-size: 1.2rem; font-weight: 700; color: var(--text); line-height: 1.25; }
 
 /* KR tickers - up/down badges per key result with 2wk/1mo/3mo YoY timeframes */
 .kr-tickers {
-  display: flex;
-  flex-direction: column;
-  gap: .4rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(3rem, max-content));
+  gap: .55rem .25rem;
   margin-bottom: .25rem;
 }
 .kr-ticker__col {
@@ -121,30 +120,42 @@ a { color: var(--c-blue); }
   color: var(--c-gray);
 }
 .kr-ticker {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  justify-content: space-between;
-  gap: .5rem;
+  row-gap: .18rem;
 }
+.kr-ticker[data-signal] + .kr-ticker { border-top: 1px solid var(--c-line); padding-top: .55rem; }
+.kr-ticker__dates {
+  display: grid; grid-column: 1 / -1; grid-template-columns: subgrid;
+  font-size: .68rem; color: var(--muted); text-align: center; text-wrap: balance;
+}
+.kr-ticker__dates span:first-child { text-align: left; }
+.kr-ticker__dates span:not(:first-child) { max-width: 3.6rem; justify-self: center; }
 .kr-ticker__label {
-  font-size: .82rem;
-  color: var(--muted);
+  font-size: .82rem; line-height: 1.35;
+  color: var(--text);
 }
-.kr-ticker--header .kr-ticker__label { font-size: .7rem; font-weight: 600; }
+.kr-ticker--header .kr-ticker__label { font-size: .7rem; font-weight: 600; color: var(--muted); }
 .kr-ticker__badges {
-  display: flex;
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
   gap: .25rem;
-  flex-shrink: 0;
 }
 .kr-ticker__badge {
-  flex-shrink: 0;
   font-size: .68rem;
   font-weight: 700;
-  padding: .15rem .35rem;
+  padding: .15rem .24rem;
   border-radius: 4px;
   font-variant-numeric: tabular-nums;
   min-width: 2.8rem;
   text-align: center;
+}
+@media (max-width: 22rem) {
+  .kr-ticker__badge { padding-inline: .12rem; }
 }
 .kr-ticker--good {
   background: #dcfce7;
@@ -158,7 +169,10 @@ a { color: var(--c-blue); }
   background: var(--c-line);
   color: var(--muted);
 }
-/* Small-base 2wk chip: keep its good/bad color, but mark it (dotted) so a noisy fortnight reads as directional. */
+.kr-ticker__label small { display: block; font-size: .7rem; text-wrap: balance; }
+.kr-ticker--counts { color: var(--text); background: var(--bg); line-height: 1.3; }
+.kr-ticker--counts span { display: block; font-weight: 500; color: var(--muted); }
+/* Keep the goal color while marking percentages based on a small earlier count. */
 .kr-ticker--lowbase {
   text-decoration: underline dotted;
   text-underline-offset: 2px;
@@ -786,6 +800,13 @@ html.wa-dark .kr-badge--theft {
 .app-footer small { display: block; padding-bottom: .75rem; font-size: .82rem; }
 #location-coverage { scroll-margin-top: 1rem; margin: 0 0 1rem; color: var(--text); }
 #location-coverage > summary { padding-block: .65rem; }
+#comparison-counts { scroll-margin-top: 1rem; font-size: 1rem; margin: 1.5rem 0 .5rem; }
+.comparison-counts { width: 100%; border-collapse: collapse; margin: .25rem 0 1rem; font-variant-numeric: tabular-nums; }
+.comparison-counts caption { text-align: left; font-weight: 600; padding-bottom: .45rem; }
+.comparison-counts :is(th,td) { padding: .45rem .15rem; border-bottom: 1px solid var(--c-line); text-align: right; }
+.comparison-counts th:first-child { text-align: left; padding-left: 0; white-space: nowrap; }
+.comparison-counts td { color: var(--muted); font-size: .8rem; }
+.comparison-counts strong { color: var(--text); font-size: .95rem; }
 #coverage-metrics { display: grid; gap: .6rem; }
 #coverage-metrics .location-coverage {
   margin: 0; padding-inline: 1rem; min-width: 0;

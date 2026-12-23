@@ -182,7 +182,8 @@ test('the filing delay footnote explains the date and preserves the selected dis
   await expect(note).toContainText('two full months');
   await expect(page).toHaveURL(/#mission$/);
   await page.getByRole('link', { name: 'How reporting delays are estimated' }).click();
-  await expect(page.locator('#fn-settled')).toBeFocused();
+  await expect(page.locator('#fn-settled summary')).toBeFocused();
+  await expect(page.locator('#settle-method')).toBeVisible();
   await expect(page).toHaveURL(/#mission$/);
 });
 
@@ -192,35 +193,41 @@ test('shows a prominent reporting-lag note and the evaluated month on each card'
   // the note explains the lag and names the evaluated (settled) month
   const note = page.locator('#reporting-note');
   const data = await (await page.request.get('/theft/data/aggregates.json')).json();
-  await expect(note).toContainText('Some reports arrive after the month ends');
-  await expect(note).toContainText('within 30 days');
+  await expect(page.locator('#data-asof')).toContainText('Open report comparisons through');
+  await expect(page.locator('#data-asof')).toContainText('Data retrieved');
+  await expect(page.locator('.field-hint').first()).toContainText('months after filing');
+  await expect(note).toContainText('Filing delays for business theft reports in Northern');
   await expect(note).toContainText('12-month trend');
-  // completeness estimate is surfaced (date-independent shape, not a hard-coded month/percent)
-  await expect(note).toContainText(data.solid_threshold_pct + '%');
-  await expect(note).toContainText(data.settled_completeness_pct + '% complete');
+  await expect(note).not.toContainText(data.solid_threshold_pct + '%');
+  await expect(page.locator('body')).not.toContainText(/% complete/i);
+  const method = page.locator('#settle-method');
+  await expect(method).toBeHidden();
+  await page.locator('#fn-settled summary').click();
+  await expect(method).toContainText(data.settling.n.toLocaleString('en-US') + ' open reports');
+  await expect(method).toContainText(data.settling.ref_window);
+  await expect(method).toContainText(data.solid_threshold_pct + '% before rounding');
+  await expect(method).toContainText('would have been filed');
+  await expect(method).toContainText('additional time to appear on DataSF');
 
   // each card prominently labels the month being evaluated
   await expect(page.locator('.evaluating')).toHaveCount(3);
   await expect(page.locator('.evaluating__tag').first()).toContainText('Latest month compared');
 
-  // newest-month "peek": when the note says the headline is held back, cards preview the newer month
-  // with its completeness — but a card whose newest-month count is 0 suppresses its peek (a "0 · ~96%
-  // complete" tag would read as "more coming"). So expect 1–3 peeks, each with a non-zero count. When
-  // the newest complete month is already final, no peek shows at all.
+  // A positive count for a newer full month can appear as a preview.
   const peeks = page.locator('.primary__peek');
   if (data.latest_complete_month !== data.latest_settled_month) {
-    await expect(note).toContainText('Reports are still arriving');
+    await expect(note).toContainText('are provisional');
     const n = await peeks.count();
     expect(n).toBeGreaterThan(0);
     expect(n).toBeLessThanOrEqual(3);
     await expect(peeks.first()).toContainText(/so far/);
-    await expect(peeks.first()).toContainText(/~\d+% complete/i);
+    await expect(peeks.first()).not.toContainText('%');
     // every rendered peek shows a real (non-zero) count — the zero-suppression guard
     for (const strong of await peeks.locator('strong').allTextContents()) {
       expect(Number(strong.replace(/[^\d]/g, ''))).toBeGreaterThan(0);
     }
   } else {
-    await expect(note).not.toContainText('Reports are still arriving');
+    await expect(note).not.toContainText('are provisional');
     await expect(peeks).toHaveCount(0);
   }
 
@@ -228,6 +235,26 @@ test('shows a prominent reporting-lag note and the evaluated month on each card'
   const noteY = await note.boundingBox();
   const fnY = await page.locator('#footnotes').boundingBox();
   expect(fnY.y).toBeGreaterThan(noteY.y);
+});
+
+test('a newer month shows counts only and revisions stay with the affected card', async ({ page }) => {
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  data.latest_settled_month = data.months[data.months.indexOf(data.latest_complete_month) - 1];
+  data.revisions = { from: '2026-10-14', flags: [
+    { key: 'shoplifting', district: 'Citywide', date: '2026-06', kind: 'Monthly reports', before: 128, after: 232 },
+  ] };
+  await page.route('**/theft/data/aggregates.json', route => route.fulfill({ json: data }));
+  await page.goto('/theft/index.html#citywide');
+  await expect(page.locator('.primary__peek').first()).toContainText('so far');
+  await expect(page.locator('.primary__peek').first()).not.toContainText('%');
+  await expect(page.locator('#reporting-note')).toContainText('are provisional');
+  await expect(page.locator('.report-revisions')).toHaveCount(1);
+  const note = page.locator('#cards .scorecard').first().locator('.report-revisions');
+  await note.locator('summary').click();
+  await expect(note).toContainText('Jun 2026 · 128 → 232');
+  await page.goto('/theft/index.html#northern');
+  await expect(page.locator('#data-asof')).toContainText('Northern');
+  await expect(page.locator('.report-revisions')).toHaveCount(0);
 });
 
 test('renders the vehicle-theft detail section: type mix, reported-hour histogram, top corners', async ({ page }) => {

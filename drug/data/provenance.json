@@ -3,7 +3,7 @@
   "districts_geojson": "d4vc-q76h",
   "history_start": "2023-01-01",
   "latest_settled_month": "2026-10",
-  "settle_note": "Dealer/paraphernalia arrest counts come from SFPD incident reports, which appear only after supervisor approval, so the 1 most recent complete months under-report and are shown shaded; the arrest cards evaluate the latest settled month (2026-10), and the homepage 2-week figure reflects the latest settled fortnight (2026-10-19). Drug-related dispatch records and 311 needle reports are creation-stamped (no lag) \u2014 only the in-progress month is partial.",
+  "settle_note": "SFPD incident reports can take time to appear in the public data. The two-week comparison for dealer arrests covers Oct 12, 2026 through Oct 25, 2026. The one-month and three-month comparisons end in October 2026. Drug-related dispatch records use the latest full weeks and months.",
   "note": "Each signal lists its dataset and a runnable Socrata query so every number ties back to source data (plan D7).",
   "signals": {
     "cfs_drug": {

@@ -1,7 +1,8 @@
 import { loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
 import { dispatchBreakdown } from '../shared/dispatch.js';
 import { dealerArrestsNote, theftReportNote } from '../shared/measure-notes.js';
-import { DISTRICT_KR3, TWO_WK_MIN_BASE, allowsForLateReports, yearChanges, yearRanges } from '../shared/report-changes.js';
+import { DISTRICT_KR3, allowsForLateReports, comparisonDates, comparisonNote, fraudNote,
+  periodLabel, reportRevisions, yearChanges, yearRanges } from '../shared/report-changes.js';
 const locationData = {};
 import { parseTSV, groupBy } from './tsv.js';
 import { listInterventions, closeIntervention, reopenIntervention, updateIntervention, getIntervention, photoSrc, openPhotoWidget, onPhotosUpdated } from './interventions-client.js';
@@ -114,29 +115,40 @@ function esc(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function badgeTitle({ length, low, prior }, data, signal) {
-  if (length === '1 mo') return '1 month vs last year';
-  if (length === '3 mo') return '3 months vs last year';
-  const label = allowsForLateReports(data, signal)
+function badgeTitle({ length, low, now, prior, provisional, title }, data, signal) {
+  if (provisional) return title;
+  const period = { '2 wk': '2 weeks', '1 mo': '1 month', '3 mo': '3 months' }[length];
+  if (now == null || prior == null) return `${period} · Count unavailable`;
+  if (prior === 0) return `${period} · No records a year earlier`;
+  if (low) return `${period} vs last year’s ${prior} ${prior === 1 ? 'record' : 'records'}`;
+  if (length !== '2 wk') return `${period} vs last year`;
+  return allowsForLateReports(data, signal)
     ? 'Two weeks compared with a year earlier, allowing time for late reports'
     : 'The latest two weeks compared with a year earlier';
-  return low
-    ? `${label}. The same two weeks last year had ${prior} ${prior === 1 ? 'report' : 'reports'}. With fewer than ${TWO_WK_MIN_BASE} reports, a small change can look large.`
-    : label;
 }
 
 function renderKRTicker(okr, district) {
   const data = aggregatesData[okr.id];
   const items = okr.krs.map(kr => {
     const changes = yearChanges(data, locationData[okr.id], kr.signal, district);
+    const dates = data ? comparisonDates(data, kr.signal) : [];
+    const commonYear = dates.length && dates.every(d => d.year === dates[0].year) ? dates[0].year : '';
+    const dateLabel = [commonYear, kr.signal === 'fraud' ? 'Provisional' : ''].filter(Boolean).join(' · ');
     const badges = changes?.map(change => {
       const title = badgeTitle(change, data, kr.signal);
-      const cls = `kr-ticker--${change.tone}${change.low ? ' kr-ticker--lowbase' : ''}`;
-      return `<span class="kr-ticker__badge ${cls}" title="${title}">${change.text}</span>`;
+      const cls = change.showCounts ? 'kr-ticker--counts'
+        : `kr-ticker--${change.tone}${change.low ? ' kr-ticker--lowbase' : ''}`;
+      const value = change.showCounts ? `${change.now} <span>vs ${change.prior}</span>` : change.text;
+      return `<span class="kr-ticker__badge ${cls}" title="${title}">${value}</span>`;
     }).join('') ?? '<span class="kr-ticker__badge kr-ticker--nodata">—</span>';
     return `<div class="kr-ticker" data-signal="${kr.signal}">
-      <span class="kr-ticker__label">${esc(kr.label)}</span>
+      <span class="kr-ticker__label">${esc(kr.label)}
+        ${reportRevisions(data, kr.signal, district).length ? '<small>Earlier figures revised</small>' : ''}</span>
       <span class="kr-ticker__badges">${badges}</span>
+      ${data ? `<small class="kr-ticker__dates">
+        <span>${dateLabel || 'Dates'}</span>
+        ${dates.map(d => `<span>${d.label}${commonYear ? '' : '<br>' + d.year}</span>`).join('')}
+      </small>` : ''}
     </div>`;
   });
 
@@ -455,6 +467,7 @@ function render(container) {
       <h2 class="section-label">OKRs</h2>
       ${renderOKRCards()}
       <p class="okr-footnote">
+        <a href="#comparison-counts">Dates and counts</a>
         <a href="#location-coverage">How reports are counted using the 2026 police district map</a>
         ${locationData.theft ? `<span>Updated ${reportDate.format(new Date(locationData.theft.generated))}</span>` : ''}
       </p>
@@ -472,11 +485,11 @@ function render(container) {
 }
 
 function wireEvents(container) {
-  container.querySelector('.okr-footnote a').addEventListener('click', event => {
+  container.querySelectorAll('.okr-footnote a').forEach(link => link.addEventListener('click', event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); // Keep the selected district in the URL.
-    openCoverage();
-  });
+    openCoverage(link.hash);
+  }));
 
   container.querySelectorAll('.district-tab').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -648,11 +661,12 @@ async function loadAggregates() {
   }
 }
 
-function openCoverage() {
+function openCoverage(hash) {
   const section = document.getElementById('location-coverage');
   section.open = true;
-  section.querySelector('summary').focus({ preventScroll: true });
-  section.scrollIntoView({ block: 'start' });
+  const target = hash === '#comparison-counts' ? document.getElementById('comparison-counts') : section.querySelector('summary');
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'start' });
 }
 
 const reportDate = new Intl.DateTimeFormat('en-US', {
@@ -667,10 +681,14 @@ function renderMeasureCounts(id, { signal, label }) {
     `<a href="https://data.sf.gov/d/${m.dataset}" target="_blank" rel="noopener">DataSF records</a> from ${reportDate.format(new Date(m.retrieved))}`))];
   const fmt = n => n.toLocaleString('en-US');
   const estimates = n => n ? `, including ${fmt(n)} located by address or intersection` : '';
-  const periods = yearRanges(aggregatesData[id], signal).map(([start, end]) => {
+  const ranges = yearRanges(aggregatesData[id], signal);
+  const cells = [];
+  const periods = ranges.map(([start, end], i) => {
     const span = [start, end < cutoff ? end : cutoff];
     const dates = reportDate.formatRange(new Date(start), new Date(shiftDay(span[1], -1)));
     const r = reconcile(data, signal, currentDistrict, span);
+    const shortDate = end > cutoff ? dates : periodLabel(span, i < 2).full;
+    cells.push(`<td><strong>${fmt(r.count)}</strong><br>${shortDate}</td>`);
     const local = isCitywide(currentDistrict) ? '' :
       `${fmt(r.count)} in the ${esc(currentDistrict)} district${estimates(r.inferred)}.<br>`;
     const excluded = [
@@ -687,9 +705,16 @@ function renderMeasureCounts(id, { signal, label }) {
     return `<li><strong>${dates}</strong><br>${local}
       ${city} ${excluded.length ? 'Excluded citywide · ' + excluded.join(' and ') + '.' : ''}<br>${links}</li>`;
   });
+  const lengths = ['2 weeks', '1 month', '3 months'];
   return `<details class="location-coverage">
     <summary>${esc(label)}</summary>
+    <table class="comparison-counts">
+      <caption>${esc(label)} · ${esc(currentDistrict)}</caption>
+      <thead><tr><th scope="col">Period</th><th scope="col">Latest</th><th scope="col">A year earlier</th></tr></thead>
+      <tbody>${lengths.map((length, i) => `<tr><th scope="row">${length}</th>${cells[2*i]}${cells[2*i+1]}</tr>`).join('')}</tbody>
+    </table>
     ${id === 'theft' ? theftReportNote : ''}
+    ${signal === 'fraud' ? `<p>${fraudNote}</p>` : ''}
     ${signal === 'dealer_arrests' ? dealerArrestsNote : dispatchBreakdown(aggregatesData[id], data, signal, currentDistrict)}
     ${signal === 'encampment' ? `<p>For 311 reports without usable coordinates, the location can come from an
       <a href="https://data.sf.gov/d/3mea-di5p" target="_blank" rel="noopener">address</a> or
@@ -698,7 +723,7 @@ function renderMeasureCounts(id, { signal, label }) {
       These estimated locations were most common in 2023 and 2024.
       The city changed its 311 reporting categories in June 2025.</p>` : ''}
     <p>The counts use ${sources.join(' and ')}. The live records may have changed since then.</p>
-    ${['2 weeks', '1 month', '3 months'].map((length, i) =>
+    ${lengths.map((length, i) =>
       `<strong>${length} compared with a year earlier</strong><ul>${periods[2*i]}${periods[2*i+1]}</ul>`).join('')}
   </details>`;
 }
@@ -709,11 +734,13 @@ function renderTickerCoverage() {
   if (!locationData.theft || host.dataset.district === currentDistrict) return;
   const okrs = getOKRsForDistrict(currentDistrict);
   const rows = okrs.flatMap(o => o.krs.map(kr => renderMeasureCounts(o.id, kr)));
+  document.getElementById('comparison-counts').textContent = `Dates and counts · ${currentDistrict}`;
+  document.getElementById('comparison-note').textContent = comparisonNote;
   const mapDate = reportDate.format(new Date(locationData.theft.reference.retrieved));
   host.innerHTML = rows.join('') + `<p><a href="./shared/data/police_districts.geojson" target="_blank" rel="noopener">Download the district map</a>.
     The map and address files were downloaded on ${mapDate}.</p>`;
   host.dataset.district = currentDistrict;
-  if (location.hash === '#location-coverage') openCoverage();
+  if (['#location-coverage', '#comparison-counts'].includes(location.hash)) openCoverage(location.hash);
 }
 
 // Saved hypotheses — always live from the Worker. Fetched independently of the main render so a Worker
@@ -739,10 +766,12 @@ function renderMethodology() {
     <p>Percent change is the change in reports divided by the earlier count, expressed as a percentage.
     The 1-month and 3-month figures compare the same calendar months a year apart.
     The 2-week figures compare 14 days with the same weekdays 52 weeks earlier.
-    A ~ means there were fewer than ${TWO_WK_MIN_BASE} reports in the earlier two weeks, so a small change can look large.</p>
+    ${comparisonNote}</p>
     <p>Dates vary because some reports take longer to arrive. The weekly updates for fraud, dog bites and street robbery
     skip the two most recent full months of SFPD incident reports.
     For those three measures, the 2-week count ends on the last day of the month shown. Other measures use two full Monday–Sunday weeks.</p>
+    <p>Police reports can appear in the public data months after filing. Each report counts in the month of the incident.
+    ${fraudNote}</p>
     <p>Both dispatch measures include records from the 911 dispatch center and 311 requests routed through
     the Healthy Streets Operations Center (HSOC). Open the dispatch counts above to compare the two sources.
     A 311 request can also lead to a dispatch, so adding the two unhoused measures can count the same situation twice.</p></details>`;

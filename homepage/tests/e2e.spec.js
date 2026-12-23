@@ -3,6 +3,7 @@
 // so a missing or broken script / data file — exactly what 404'd in production — yields zero links and
 // fails this test. The hypothesis tool is linked statically from index.html.
 import { test, expect } from '../../tests/e2e-base.js';
+import { comparisonDates, yearChanges, yearRanges } from '../../shared/report-changes.js';
 
 const DASHBOARDS = ['drug', 'unhoused', 'theft'];
 
@@ -121,16 +122,22 @@ test('KR tickers show three YoY change chips (2wk / 1mo / 3mo) on baked cards', 
   const row = page.locator('.kr-ticker', { hasText: 'Drug-related dispatch records' }).first();
   const badges = row.locator('.kr-ticker__badge');
   await expect(badges).toHaveCount(3);
-  await expect(badges.nth(0)).toHaveAttribute('title', /^The latest two weeks compared with a year earlier/);
-  await expect(badges.nth(1)).toHaveAttribute('title', '1 month vs last year');
-  await expect(badges.nth(2)).toHaveAttribute('title', '3 months vs last year');
+  await expect(badges.nth(0)).toHaveAttribute('title', /^(The latest two weeks compared with a year earlier|2 weeks vs last year’s|2 weeks · No records)/);
+  await expect(badges.nth(1)).toHaveAttribute('title', /^1 month (vs last year|· No records)/);
+  await expect(badges.nth(2)).toHaveAttribute('title', /^3 months (vs last year|· No records)/);
   const arrests = page.locator('[data-signal="dealer_arrests"] .kr-ticker__badge').first();
-  await expect(arrests).toHaveAttribute('title', /^Two weeks compared with a year earlier, allowing time for late reports/);
+  await expect(arrests).toHaveAttribute('title', /^(Two weeks compared with a year earlier, allowing time for late reports|2 weeks vs last year’s|2 weeks · No records)/);
   for (const badge of await page.locator('.kr-ticker--lowbase').all()) {
-    await expect(badge).toHaveAttribute('title', /The same two weeks last year had \d+ reports?\. With fewer than 20 reports, a small change can look large\.$/);
+    await expect(badge).toHaveAttribute('title', /vs last year’s \d+ records?$/);
   }
 
-  await expect(page.locator('.kr-ticker', { hasText: 'Fraud reports' }).locator('.kr-ticker__badge')).toHaveCount(3);
+  const fraud = page.locator('.kr-ticker[data-signal="fraud"]');
+  await expect(fraud.locator('.kr-ticker__dates')).toContainText('Provisional');
+  await expect(fraud.locator('.kr-ticker--counts')).toHaveCount(3);
+  for (const tag of await fraud.locator('.kr-ticker__badge').all()) {
+    await expect(tag).toHaveText(/^\d+ vs \d+$/);
+    await expect(tag).toHaveAttribute('title', /compared with/);
+  }
   expect(await page.evaluate(() => performance.getEntriesByType('resource')
     .some(r => r.name.includes('wg3w-h783.json')))).toBe(false);
 
@@ -148,6 +155,7 @@ test('homepage changes match the same district and dates on each dashboard', asy
     signal: row.dataset.signal,
     path: row.closest('a').pathname,
     changes: [...row.querySelectorAll('.kr-ticker__badge')].map(b => b.textContent),
+    periods: [...row.querySelectorAll('.kr-ticker__dates span')].slice(1).map(d => d.innerText.split('\n')[0]),
     ranges: ranges[i],
   })), ranges);
   expect(allRows).toHaveLength(7);
@@ -155,16 +163,91 @@ test('homepage changes match the same district and dates on each dashboard', asy
   for (const slug of DASHBOARDS) {
     await page.goto('/' + slug + '/#northern');
     const expected = allRows.filter(row => row.path === '/' + slug + '/');
+    const data = await (await page.request.get('/' + slug + '/data/aggregates.json')).json();
     await expect(page.locator('.year-changes')).toHaveCount(expected.length);
     for (const row of expected) {
       const tags = page.locator(`.year-changes[data-signal="${row.signal}"] .year-tag`);
       await expect(tags).toHaveCount(3);
       await expect(tags.locator('strong')).toHaveText(row.changes);
+      const dates = comparisonDates(data, row.signal);
+      const datesOnPage = page.locator(`.year-changes[data-signal="${row.signal}"] .comparison-dates span`);
+      await expect(datesOnPage).toHaveText(dates.map(d => d.full));
+      expect(row.periods).toEqual(dates.map(d => d.label));
+      if (row.signal === 'fraud') {
+        await expect(page.locator('#district-measure .change-label')).toContainText(/Provisional counts through \w{3} \d{4}/);
+        await expect(page.locator('#district-measure .year-tag--nodata')).toHaveCount(3);
+        await expect(page.locator('#district-measure .year-tags')).not.toContainText('%');
+      }
       expect(row.ranges).toHaveLength(6);
       const titles = await tags.evaluateAll(els => els.map(el => el.title));
       row.ranges.forEach((range, i) => expect(titles[Math.floor(i / 2)]).toContain(range));
     }
   }
+});
+
+test('Dates and counts opens the selected district and reconciles both years on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/index.html#mission');
+  const link = page.getByRole('link', { name: 'Dates and counts', exact: true });
+  await expect(page.locator('#coverage-metrics details')).toHaveCount(7);
+  await link.press('Enter');
+  await expect(page.locator('#comparison-counts')).toBeFocused();
+  await expect(page.locator('#comparison-counts')).toBeInViewport();
+  await expect(page.locator('#comparison-counts')).toHaveText('Dates and counts · Mission');
+  await expect(page.locator('#comparison-note')).toContainText('earlier count was zero');
+  await expect(page).toHaveURL(/#mission$/);
+  const section = page.locator('#coverage-metrics details').filter({ hasText: 'Dealer arrests' });
+  await section.locator('summary').click();
+  const table = section.locator('.comparison-counts');
+  await expect(table).toBeVisible();
+  const counts = await table.locator('td strong').allTextContents();
+  const data = await (await page.request.get('/drug/data/aggregates.json')).json();
+  const earlierAndLater = yearChanges(data, null, 'dealer_arrests', 'Mission');
+  expect(counts).toEqual(earlierAndLater.flatMap(c => [c.now, c.prior]).map(n => n.toLocaleString('en-US')));
+  const badges = page.locator('[data-signal="dealer_arrests"] .kr-ticker__badge');
+  await expect(badges).toHaveText(earlierAndLater.map(c => c.text));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.locator('.district-tab[data-district="Citywide"]').click();
+  await expect(page.locator('#comparison-counts')).toHaveText('Dates and counts · Citywide');
+});
+
+test('zero, small and unavailable counts stay distinct at every duration', () => {
+  const data = { latest_complete_month: '2026-12', latest_complete_week: '2026-12-28',
+    signals: { sample: { series: {}, series_weekly: {} } } };
+  const ranges = yearRanges(data, 'sample');
+  // Supply independent monthly and weekly series with the same totals at all three lengths.
+  data.months = ['2025-10','2025-11','2025-12','2026-10','2026-11','2026-12'];
+  data.weeks = [ranges[1][0], '2025-12-29', ranges[0][0], '2026-12-28'];
+  expect(comparisonDates(data,'sample').map(d => d.full)).toEqual(['Dec 21–Jan 3, 2026–27','Dec 2026','Oct–Dec 2026']);
+  for (const [prior, now, text] of [[0,22,'22 vs 0'], [0,0,'0 vs 0'], [1,6,'~↑500%'],
+    [19,0,'~↓100%'], [20,0,'↓100%'], [20,25,'↑25%']]) {
+    data.signals.sample.series.Mission = [0,0,prior,0,0,now];
+    data.signals.sample.series_weekly.Mission = [prior,0,now,0];
+    const tags = yearChanges(data,null,'sample','Mission');
+    expect(tags.map(c => c.text)).toEqual([text,text,text]);
+    expect(tags.every(c => c.low === text.startsWith('~'))).toBe(true);
+    if (!prior) expect(tags.every(c => c.showCounts && c.tone === 'nodata')).toBe(true);
+  }
+  data.signals.sample.series.Mission[2] = null;
+  data.signals.sample.series_weekly.Mission[1] = null;
+  expect(yearChanges(data,null,'sample','Mission').map(c => c.text)).toEqual(['—','—','—']);
+  expect(yearChanges(data,null,'sample','Park').map(c => c.text)).toEqual(['—','—','—']);
+});
+
+test('a revised count is marked only on the affected homepage measure and district', async ({ page }) => {
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  data.revisions = { flags: [
+    { key: 'shoplifting', district: 'Northern', period: 'count', date: data.latest_settled_month },
+    { key: 'commercial', district: 'Northern', period: 'count', date: data.months[0] },
+  ] };
+  await page.route('**/theft/data/aggregates.json', route => route.fulfill({ json: data }));
+  await page.goto('/index.html#northern');
+  const notice = page.locator('.kr-ticker small', { hasText: 'Earlier figures revised' });
+  await expect(notice).toHaveCount(1);
+  await expect(page.locator('.kr-ticker[data-signal="shoplifting"]')).toContainText('Earlier figures revised');
+  await page.goto('/index.html#mission');
+  await expect(page.locator('.kr-ticker[data-signal="street_robbery"]')).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test('dispatch sources match both dashboards for all three comparison periods', async ({ page }) => {

@@ -92,6 +92,27 @@ def prev_month(agg, month):
     return None
 
 
+def theft_revisions(review):
+    out = ["", "#### Historical theft revisions"]
+    if review['status'] == 'baseline':
+        return out + [f"First snapshot under `{review['version']}`. No prior comparison."]
+    if review['status'] == 'method changed':
+        return out + ["⚠️ Review changes to the counting rule or map. This refresh starts a new baseline."]
+    flags, coverage = review['flags'], review['coverage']
+    out.append(f"Compared with {review['from']} through incident month {review['through']} "
+               f"under `{review['version']}`. {review['changedCounts']} monthly totals changed. "
+               f"{len(coverage)} measure-months had revised exclusions.")
+    if flags or coverage:
+        out.append(f"⚠️ **Review before merging** · {len(flags)} comparison flags · {len(coverage)} coverage changes. "
+                   "See `revisions` in `theft/data/aggregates.json` for the full list.")
+    for f in sorted(flags, key=lambda f: f['kind'] == 'Monthly reports')[:20]:
+        out.append(f"- {f['district']} · {f['key']} · {f['date']} · {f['kind']} · {f['before']} → {f['after']}")
+    for c in coverage[:5]:
+        out.append(f"- {c['key']} · {c['month']} · missing location {c['missing'][0]} → {c['missing'][1]} "
+                   f"· outside {c['outside'][0]} → {c['outside'][1]}")
+    return out
+
+
 def dashboard_section(name, rel):
     out = [f"### {name}"]
     new = load_new(rel)
@@ -142,6 +163,8 @@ def dashboard_section(name, rel):
         for m in months_to_show:
             cells.append(fmt_cell(citywide_at(old, k, m), citywide_at(new, k, m)))
         out.append(f"| {label} | " + " | ".join(cells) + " |")
+    if name == 'Theft':
+        out.extend(theft_revisions(new['revisions']))
     return "\n".join(out)
 
 
@@ -185,8 +208,8 @@ def main():
         "## Weekly data refresh",
         "",
         "Citywide headline totals, **committed → freshly rebuilt**, at the latest settled month and the "
-        "month before it. Prior-month moves are late reports settling in (expect small, upward). A ⚠️ "
-        f"marks a swing over {CLIFF_THRESHOLD:.0%} — eyeball it for an upstream cliff before merging.",
+        "month before it. Earlier counts can change when records appear, change or disappear. "
+        f"The tables flag swings over {CLIFF_THRESHOLD:.0%}. The separate theft check also covers older months.",
         "",
     ]
     for name, rel in DASHBOARDS:
@@ -200,8 +223,8 @@ def main():
     except Exception as e:
         parts.append(f"### Muni stops & shelters\n\n⚠️ _delta summary failed: {e!r}_")
     parts.append("")
-    parts.append("---\n_Diff should be limited to `*/data/**` (incl. `stops/data/**`). Merge to deploy; a ⚠️ or an unexplained "
-                 "move is a reason to investigate, not merge._")
+    parts.append("---\n_Expect changes only in `*/data/**`, including `stops/data/**`. "
+                 "Investigate each warning and unexplained change before merging to deploy._")
     print("\n".join(parts))
 
 

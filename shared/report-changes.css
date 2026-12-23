@@ -9,7 +9,11 @@
 .change-label {
   font-size: .76rem; font-weight: 600; color: var(--muted, var(--c-flat));
 }
-.year-tags, .scard__comparisons .scard__chips {
+.comparison-dates {
+  font-size: .71rem; font-weight: 400; text-align: center;
+  color: var(--muted, var(--c-flat));
+}
+.year-tags, .comparison-dates, .scard__comparisons .scard__chips {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem;
 }
 .year-tag, .scard__comparisons .chip {

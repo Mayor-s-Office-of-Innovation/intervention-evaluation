@@ -1,5 +1,5 @@
 import { reconcile, shiftDay } from './locations.js';
-import { TWO_WK_MIN_BASE, yearRanges } from './report-changes.js';
+import { isSmallCount, MIN_COMPARISON_COUNT, yearRanges } from './report-changes.js';
 
 const format = n => n.toLocaleString('en-US');
 const month = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -11,11 +11,10 @@ function dates([start, end], index) {
   return formatter.formatRange(new Date(start), new Date(shiftDay(end, -1)));
 }
 
-function change(prior, current, index) {
-  if (!prior) return '—';
+function change(prior, current) {
+  if (prior === 0) return `${format(current)} vs 0`;
   const pct = Math.round(((current - prior) / prior) * 100);
-  const low = index === 0 && prior < TWO_WK_MIN_BASE;
-  return `${low ? '~' : ''}${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct)}%`;
+  return `${isSmallCount(prior) ? '~' : ''}${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct)}%`;
 }
 
 function delta(n, label) {
@@ -33,7 +32,7 @@ function comparison(data, key, district, filter, ranges, index) {
   const center = now.count - now.hsoc;
   const earlierCenter = prior.count - prior.hsoc;
   const row = (name, before, after) => `<tr><th scope="row">${name}</th>
-    <td>${format(before)}</td><td>${format(after)}</td><td>${change(before, after, index)}</td></tr>`;
+    <td>${format(before)}</td><td>${format(after)}</td><td>${change(before, after)}</td></tr>`;
   const area = district === 'Citywide' ? district : district + ' district';
   const hours = filter === 'both' ? '' : filter === 'day' ? ' · Day only' : ' · Night only';
   let overlap = '';
@@ -54,9 +53,9 @@ function comparison(data, key, district, filter, ranges, index) {
         ${row('Total', prior.count, now.count)}</tbody>
     </table>
     <p><strong>${explanation}</strong></p>${overlap}
-    ${!prior.hsoc || !earlierCenter ? '<p>A dash means the earlier count was zero.</p>' : ''}
-    ${index === 0 && [prior.hsoc, earlierCenter, prior.count].some(n => n && n < TWO_WK_MIN_BASE)
-      ? `<p>A ~ marks a comparison with fewer than ${TWO_WK_MIN_BASE} records a year earlier.</p>` : ''}
+    ${!prior.hsoc || !earlierCenter ? '<p>When the earlier count was zero, the change column shows both counts.</p>' : ''}
+    ${[prior.hsoc, earlierCenter, prior.count].some(isSmallCount)
+      ? `<p>A ~ marks a comparison with fewer than ${MIN_COMPARISON_COUNT} records a year earlier.</p>` : ''}
   </div>`;
 }
 

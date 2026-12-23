@@ -1,4 +1,4 @@
-import { DISTRICT_KR3, withYearRanges, yearNote, yearRanges, yearTags } from '../../shared/report-changes.js';
+import { DISTRICT_KR3, fraudNote, reportRevisions, withYearRanges, yearNote, yearRanges, yearTags } from '../../shared/report-changes.js';
 import { loadLocations, coverage, comparisons, period, method, wireFootnotes } from '../../shared/locations.js';
 import { theftReportNote } from '../../shared/measure-notes.js';
 let locations;
@@ -43,13 +43,29 @@ function initDistrict() {
   if (back) back.href = `../#${active.toLowerCase()}`;
 }
 
+function revisionNote(key) {
+  const flags = reportRevisions(AGG, key, active, !!AGG.signals[key]);
+  if (!flags.length) return '';
+  const items = flags.map(({ date, kind, before, after }) => {
+    const when = date.length === 7 ? prettyMonth(date) : `ending ${date}`;
+    return `<li>${kind} · ${when} · ${before} → <strong>${after}</strong></li>`;
+  }).join('');
+  return `<details class="location-coverage report-revisions">
+    <summary>Earlier figures revised</summary>
+    <p>These figures changed since the ${AGG.revisions.from} update.
+      Both versions cover the same incident dates.</p><ul>${items}</ul></details>`;
+}
+
 function renderDistrict() {
   cardsHost.innerHTML = '';
   if (vehicleCardsHost) vehicleCardsHost.innerHTML = '';
   charts = [];
 
   const idx = monthIndex(AGG, AGG.latest_settled_month);
-  asOf.textContent = `${isCitywide(active) ? 'Citywide' : active + ' district'} · Comparing reports through ${prettyMonth(AGG.latest_settled_month)} · Updated ${AGG.generated}`;
+  const retrieved = new Date(locations.metrics.shoplifting.retrieved).toLocaleDateString('en-US', {
+    month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles',
+  });
+  asOf.textContent = `${isCitywide(active) ? 'Citywide' : active + ' district'} · Open report comparisons through ${prettyMonth(AGG.latest_settled_month)} · Data retrieved ${retrieved}`;
 
   for (const [key, sig] of Object.entries(AGG.signals)) {
     // Committed KRs render up top; context signals (vehicle) render below the map.
@@ -62,8 +78,11 @@ function renderDistrict() {
   local.hidden = !extra;
   local.innerHTML = extra ? `<h3>${extra.label} · ${active} district</h3>
     ${yearTags(AGG, locations, extra.signal, active)}
+    ${revisionNote(extra.signal)}
     ${coverage(locations, extra.signal, active, yearRanges(AGG, extra.signal), null, extra.label,
-      'These figures allow two full months for late reports. ' + yearNote)}` : '';
+      'These figures allow two full months for late reports. ' + (extra.signal === 'fraud'
+        ? fraudNote + ' The two weeks cover the same weekdays 52 weeks apart. The longer periods compare the same months a year apart.'
+        : yearNote))}` : '';
 
   renderDetailSections(AGG, PROV);
   renderExclusion(AGG);
@@ -112,15 +131,10 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const vsAvg = compareToAverage(reported, idx);
   const startYear = agg.months[0].slice(0, 4);
 
-  // "Newest-month peek": we keep the headline number/verdict on the solid settled month, but when a
-  // more-recent complete month is being held back (not yet ≥ the completeness bar), show it as a
-  // preview with its estimated completeness (plan-settle-completeness.md; user choice "June headline +
-  // July peek"). Skipped once the newest complete month IS the settled month (nothing being held back).
+  // Preview a positive count for a newer full month without using it for the rating.
   const completeIdx = monthIndex(agg, agg.latest_complete_month);
   const showPeek = agg.latest_complete_month !== agg.latest_settled_month
-    && completeIdx != null && reported[completeIdx] != null
-    && reported[completeIdx] > 0   // a "0 · ~96% complete" tag reads as "more coming" on ~0 (review Fix 4)
-    && agg.latest_complete_completeness_pct != null;
+    && reported[completeIdx] > 0;
 
   // The recent count is provisional. The chart marks a longer window for late follow-ups.
   let arrMonth, arrMonthLabel, provisionalIdx, provisionalLabel;
@@ -182,9 +196,9 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
       </div>
       ${showPeek ? `<div class="primary__peek" title="Reports are still arriving for this month. Comparisons use an earlier month.">
         ${shortMonth(agg.latest_complete_month)} so far <strong>${fmtNum(reported[completeIdx])}</strong>
-        <span class="primary__peek-tag">~${Math.round(agg.latest_complete_completeness_pct)}% complete</span>
       </div>` : ''}
       <p class="verdict verdict--${v.tone}">${v.text}</p>
+      ${revisionNote(key)}
     </div>`;
   const chipsBlock = `
     <div class="chips">
@@ -364,19 +378,16 @@ function renderExclusion(agg) {
 
 function renderReportingNote(agg) {
   const host = document.getElementById('reporting-note');
-  const s = agg.settling;
-  if (!host || !s) return;
+  if (!host) return;
   const settled = prettyMonth(agg.latest_settled_month);
   const complete = prettyMonth(agg.latest_complete_month);
   const preview = agg.latest_complete_month === agg.latest_settled_month ? '' :
-    ` Reports are still arriving for ${complete}, which is an estimated ${agg.latest_complete_completeness_pct}% complete.`;
+    ` Counts for ${complete} are provisional.`;
   host.innerHTML = `
     <div class="callout__title">Why open report comparisons end in ${settled}</div>
-    <p>Some reports arrive after the month ends. Comparisons use the latest full month
-      with at least ${agg.solid_threshold_pct}% of expected reports on file.
-      <strong>${settled} is an estimated ${agg.settled_completeness_pct}% complete</strong>.${preview}</p>
-    <p>In the Northern district, ${s.within_30_pct}% of open reports of theft at businesses
-      were filed within 30 days (${s.ref_window}).
+    <p>Filing delays for business theft reports in Northern determine the comparison month.
+      All districts use that month for open reports, including vehicle theft.
+      Delays can differ by district and type of theft.${preview}
       <a class="fnref" href="#fn-settled">How reporting delays are estimated</a></p>
     <p>The <strong>12-month trend</strong> determines the rating for each goal.
       A drop of ${THRESH * 100}% or more means “Improving.” A rise of ${THRESH * 100}% or more means “Worsening.”
@@ -412,9 +423,7 @@ function renderFootnotes(prov) {
           + `${prov.axes.arrests.why} `
           + `${code(prov.axes.arrests.where)}` });
   }
-  if (prov.settle_note) {
-    items.push({ id: 'fn-settled', title: 'Reporting delays', body: prov.settle_note });
-  }
+  document.getElementById('settle-method').innerHTML = prov.settle_note;
   const veh = prov.signals.vehicle;
   if (veh) {
     items.push({ id: 'fn-vehicle', title: veh.label,

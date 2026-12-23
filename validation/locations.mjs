@@ -146,6 +146,16 @@ function check(dash) {
       const counts = yearRanges(agg, key).map(range => reconcile(data, key, district, range).count);
       const changes = yearChanges(agg, data, key, district);
       assert.deepEqual(changes.flatMap(c => [c.now, c.prior]), counts, key + ' comparisons ' + district);
+      for (const { now, prior, text, low, tone } of changes) {
+        if (key === 'fraud' || prior === 0) {
+          assert.equal(text, `${now} vs ${prior}`);
+          assert.equal(tone, 'nodata');
+        } else {
+          assert.equal(low, prior < 20);
+          assert.equal(text.startsWith('~'), low);
+          if (now === 0) assert.ok(text.endsWith('↓100%'));
+        }
+      }
       if (key === 'cfs_presence' || key === 'cfs_drug') {
         for (const span of yearRanges(agg, key)) {
           const read = filter => reconcile(data, key, district, span, filter);

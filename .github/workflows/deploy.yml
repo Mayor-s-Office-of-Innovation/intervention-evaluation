@@ -42,7 +42,7 @@ jobs:
       - run: npx playwright install chromium
       - name: V1+V3 · build invariants + axis alignment
         run: |
-          node --test validation/geography.test.mjs
+          node --test validation/geography.test.mjs validation/theft-revisions.test.mjs
           python3 validation/validate_build.py
       - name: Stops · build invariants + filter parity
         run: python3 validation/validate_stops.py

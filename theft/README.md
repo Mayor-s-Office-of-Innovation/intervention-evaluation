@@ -27,13 +27,18 @@ See the [correction record and district comparisons](../docs/theft-report-counts
 Both lines use the month of the theft. If police file a qualifying follow-up
 months later, it adds to the count for that earlier month.
 
-The open-report headline uses the latest full month estimated to be at least
-98.5% complete, falling back one month if needed. The gray shading marks newer
-months. The blue citation and arrest line stays dashed for 12 full months after
+The dashboard uses filing delays for open business theft reports in Northern
+to choose a common comparison month. If the estimated share filed for the latest
+full month falls below 98.5%, comparisons move back one month. Publication can
+take longer, so earlier counts can change. The gray shading marks newer months.
+Northern fraud shows provisional counts for both years without a percentage.
+
+The blue citation and arrest line stays dashed for 12 full months after
 each incident month ends. The count below the chart allows two full months of
 follow-up and omits the year-over-year percentage while provisional.
 
-See the [filing-delay analysis and timing rules](../docs/theft-reporting-delays.md).
+See [open reports and revision checks](../docs/theft-report-revisions.md)
+and [citation and arrest timing](../docs/theft-reporting-delays.md).
 
 ## Launch the dashboard
 
@@ -58,6 +63,7 @@ shoplifting corners, the Northern reporting-lag reference and three additional h
 cd theft
 python3 build/build.py   # → data/{aggregates,provenance,locations,shoplifting-map}.json
 python3 build/build.py --cached  # rebuild from the saved inputs at their original cutoff
+python3 ../validation/refresh_delta.py  # review historical changes against the last commit
 ```
 
 ## Run the tests
@@ -65,6 +71,7 @@ python3 build/build.py --cached  # rebuild from the saved inputs at their origin
 ```bash
 # from the repository root
 node validation/locations.mjs theft
+node --test validation/theft-revisions.test.mjs
 npm run test:e2e -- --project=theft --project=homepage
 ```
 
@@ -79,5 +86,6 @@ npm run test:e2e -- --project=theft --project=homepage
 | `js/app.js` | orchestration: renders the two scorecards + charts + footnotes |
 | `build/signals.py` | the 2 signals + the excluded category |
 | `build/build.py` | district rollups from the assigned reports |
+| `build/revisions.mjs` | fixed-date comparison with the last committed snapshot |
 | `data/aggregates.json` | monthly and weekly series for all ten districts and citywide |
 | `data/provenance.json` | dataset id, exact filters, axis definitions, the excluded category |

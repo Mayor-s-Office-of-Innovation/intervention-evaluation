@@ -75,6 +75,17 @@ def settled_week(weeks, latest_settled_month):
     return result
 
 
+def comparison_note(agg):
+    # Weekly keys are Mondays. Give both endpoints of the displayed two weeks.
+    monday = datetime.date.fromisoformat(agg["latest_settled_week"])
+    start, end = monday - datetime.timedelta(days=7), monday + datetime.timedelta(days=6)
+    month = datetime.date.fromisoformat(agg["latest_settled_month"] + "-01")
+    return ("SFPD incident reports can take time to appear in the public data. "
+            f"The two-week comparison for dealer arrests covers {start:%b %d, %Y} through {end:%b %d, %Y}. "
+            f"The one-month and three-month comparisons end in {month:%B %Y}. "
+            "Drug-related dispatch records use the latest full weeks and months.")
+
+
 def soql(domain, dataset, params):
     url = f"https://{domain}/resource/{dataset}.json?" + urllib.parse.urlencode(params)
     return get_json(url)
@@ -274,12 +285,7 @@ if __name__ == "__main__":
         "districts_geojson": "d4vc-q76h",
         "history_start": HISTORY_START[:10],
         "latest_settled_month": latest_settled,
-        "settle_note": (f"Dealer/paraphernalia arrest counts come from SFPD incident reports, which appear "
-                        f"only after supervisor approval, so the {SETTLE_LAG_MONTHS} most recent complete "
-                        f"months under-report and are shown shaded; the arrest cards evaluate the latest "
-                        f"settled month ({latest_settled}), and the homepage 2-week figure reflects the "
-                        f"latest settled fortnight ({latest_settled_week}). Drug-related dispatch records and 311 "
-                        f"needle reports are creation-stamped (no lag) — only the in-progress month is partial."),
+        "settle_note": comparison_note(agg),
         "note": "Each signal lists its dataset and a runnable Socrata query so every number ties back to "
                 "source data (plan D7).",
         "signals": {},

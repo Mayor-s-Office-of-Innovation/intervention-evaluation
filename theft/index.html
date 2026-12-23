@@ -40,7 +40,9 @@
   </header>
 
   <main class="app-main">
-    <small id="data-asof" class="field-hint"></small>
+    <small class="field-hint"><span id="data-asof"></span><br>
+      Police reports can appear in the public data months after filing. When that happens,
+      the count changes for the month of the theft.</small>
     <section class="cards" id="cards"></section>
     <aside id="district-measure" hidden></aside>
     <a class="fnref report-count-link" href="#fn-counting">How police reports are counted</a>
@@ -112,6 +114,10 @@
         <p>The card shows the most recent month with two full months of follow-up.
           It leaves out the percentage change because the same month last year has had
           an extra year for reports to arrive.</p>
+      </details>
+      <details id="fn-settled" class="location-coverage">
+        <summary>How the comparison month is chosen</summary>
+        <div id="settle-method"></div>
       </details>
       <ul class="methodology__list">
         <li>The totals come from <a href="https://data.sf.gov/d/wg3w-h783" target="_blank" rel="noopener">San Francisco Police

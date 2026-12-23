@@ -2,6 +2,7 @@
 import datetime
 import json
 import os
+import subprocess
 import urllib.parse
 
 from collections import Counter, defaultdict
@@ -26,11 +27,8 @@ REPORTED_SETTLE_LAG = 1
 ARREST_CONTEXT_LAG = 2
 ARREST_SETTLE_LAG = 12
 
-# Settle rule v2 (plan-settle-completeness.md): instead of always holding the reported headline a fixed
-# REPORTED_SETTLE_LAG months back, estimate the latest complete month's completeness from the measured
-# incident→report lag CDF and its age today. Evaluate it once it clears this threshold; otherwise fall
-# back one more month (always ≥31 days old ⇒ always mature). The −1 months we already trust sit ~98.7%
-# complete, so 0.985 means "as solid as the months we already publish."
+# Use filing delays only to select a comparison month. Filing and publication
+# can be months apart. See ../../docs/theft-report-revisions.md.
 SOLID_COMPLETENESS = 0.985
 
 
@@ -50,10 +48,7 @@ def first_of_month(months_back):
 
 
 def reporting_lag(resolution, district="Northern"):
-    """Measure incident→report-filed lag for ONE resolution axis over a fully-settled 12-mo window
-    (ended ≥12mo ago), so the dashboard can show why recent months are incomplete with real, current
-    numbers. Splitting by resolution matters: a mixed stat is dominated by the slow arrest tail and
-    over-states how long *reported* theft takes to settle (plan-property-crime-expansion.md Workstream F)."""
+    """Measure filing lag by resolution for a reference year ending at least 12 months ago."""
     lo, hi = first_of_month(24), first_of_month(12)
     # The reference sample pools both measures. One report can qualify for both.
     seen = set()
@@ -71,9 +66,7 @@ def reporting_lag(resolution, district="Northern"):
     n = len(lags)
     pctile = lambda p: lags[min(n - 1, int(p / 100 * n))] if n else None
     within = lambda d: round(sum(1 for x in lags if x <= d) / n * 100) if n else None
-    # Empirical CDF F(k)=P(report filed within k days of incident), k=0..CDF_MAX — the basis for the
-    # month-completeness estimate (plan-settle-completeness.md). Kept in the return for the caller;
-    # popped before baking (the card shows the derived missing-% scalars, not the raw curve).
+    # Empirical CDF F(k) = fraction filed within k days of the incident.
     cdf = [round(sum(1 for x in lags if x <= k) / n, 6) if n else 0.0 for k in range(CDF_MAX + 1)]
     return {
         "ref_window": f"{lo:%b %Y}–{first_of_month(13):%b %Y}",
@@ -85,7 +78,7 @@ def reporting_lag(resolution, district="Northern"):
         "p90_days": pctile(90),
         "cdf": cdf,
         # Reader-facing verifiability: the exact raw rows (incident vs report date) these percentiles
-        # are computed from — the reader can eyeball the lag themselves. The completeness % is derived
+        # are computed from — the reader can eyeball the lag themselves. The share filed is derived
         # from this curve (no single query returns it), so we link the raw data, not a fake exact-match.
         "lag_query_url": query_url(
             f"SELECT DISTINCT incident_id, {DATE_COL}, report_datetime, latitude, longitude, point "
@@ -108,9 +101,9 @@ def month_len(ym):
 
 
 def month_completeness(cdf, delta, days_in_month):
-    """Estimated fraction of a month's reports that have arrived `delta` days after month-end.
+    """Estimated fraction of a month's reports filed `delta` days after month-end.
     An incident on day d (1..D) is (delta + (D-d)) days old today, so averaging F(delta+j) over
-    j=0..D-1 gives the month's expected completeness (convolving the lag CDF over the month)."""
+    j=0..D-1 gives the estimated share filed (convolving the lag CDF over the month)."""
     last = len(cdf) - 1
     return sum(cdf[min(delta + j, last)] for j in range(days_in_month)) / days_in_month
 
@@ -224,24 +217,21 @@ if __name__ == "__main__":
     months = month_axis(HISTORY_START[:7], cur_ym)
     latest_complete = months[-2]                       # current month is partial
 
-    # Reporting-lag curves (reused for both the public caveat stat and the completeness estimate).
-    settling = reporting_lag(RES_REPORTED)             # reported-only — feeds the public caveat
+    settling = reporting_lag(RES_REPORTED)
     settling_arrests = reporting_lag(RES_ARREST)
     rep_cdf = settling.pop("cdf")                      # keep the raw curve out of the baked JSON
     settling_arrests.pop("cdf", None)
 
-    # Settle rule v2 (plan-settle-completeness.md): estimate the latest complete month's completeness
-    # from the reported lag CDF + its age today; evaluate it once it clears SOLID_COMPLETENESS, else
-    # fall back one more month.
+    # Test the unrounded estimate once. The fallback month is never retested.
     def completeness_of(ym):
         delta = (TODAY - month_last_day(ym)).days
         return month_completeness(rep_cdf, delta, month_len(ym))
 
     comp_latest_complete = completeness_of(latest_complete)
     if comp_latest_complete >= SOLID_COMPLETENESS:
-        latest_settled = latest_complete                       # newest complete month is already solid
+        latest_settled = latest_complete
     else:
-        latest_settled = months[-2 - REPORTED_SETTLE_LAG]      # hold back one more (mature) month
+        latest_settled = months[-2 - REPORTED_SETTLE_LAG]
     settled_completeness = completeness_of(latest_settled)
     eff_settle_lag = months.index(latest_complete) - months.index(latest_settled)  # 0 or 1 today
     arrest_context_month = months[-2 - ARREST_CONTEXT_LAG]
@@ -263,7 +253,7 @@ if __name__ == "__main__":
         "latest_settled_month_arrests": latest_settled_arrests,  # last solid point on the blue line
         "settle_lag_months": eff_settle_lag,                     # effective reported lag today (0 or 1)
         "settle_lag_months_arrests": ARREST_SETTLE_LAG,
-        # Completeness estimates (plan-settle-completeness.md) — surfaced on the reporting-note card.
+        # Historical field names retained for the filing estimates.
         "settled_completeness_pct": round(settled_completeness * 100, 1),
         "settled_missing_pct": round((1 - settled_completeness) * 100, 1),
         "latest_complete_completeness_pct": round(comp_latest_complete * 100, 1),
@@ -275,18 +265,17 @@ if __name__ == "__main__":
         "current_partial_week": weeks[-1],
         "latest_settled_week": latest_settled_week,
         "settle_lag_weeks": settle_lag_weeks,
-        "settling": settling,                             # reported-only — feeds the public caveat
+        "settling": settling,                             # open reports only
         "settling_arrests": settling_arrests,
         "signals": {},
         "excluded": [{"code": e["code"], "reason": e["reason"]} for e in EXCLUDED],
     }
-    print(f"reporting lag (settled ref {agg['settling']['ref_window']}, n={agg['settling']['n']}): "
+    print(f"filing lag (reference {agg['settling']['ref_window']}, n={agg['settling']['n']}): "
           f"median {agg['settling']['median_days']}d · {agg['settling']['within_30_pct']}% ≤30d · "
           f"p90 {agg['settling']['p90_days']}d")
-    print(f"settle rule: latest complete {latest_complete} est {comp_latest_complete*100:.1f}% complete "
+    print(f"estimated filed for {latest_complete}: {comp_latest_complete*100:.1f}% "
           f"(threshold {SOLID_COMPLETENESS*100:.1f}%) → headline={latest_settled} "
-          f"(lag {eff_settle_lag}mo, est {settled_completeness*100:.1f}% complete, "
-          f"~{(1-settled_completeness)*100:.1f}% still to arrive); arrests={arrest_context_month} "
+          f"(lag {eff_settle_lag}mo), arrests={arrest_context_month} "
           f"(solid through {latest_settled_arrests})")
     provenance = {
         "generated": TODAY.isoformat(),
@@ -296,27 +285,26 @@ if __name__ == "__main__":
         "latest_settled_month": latest_settled,
         "arrest_context_month": arrest_context_month,
         "latest_settled_month_arrests": latest_settled_arrests,
-        # Methods/verifiability home for the settled-month rule — the plain-language "why" lives in the
-        # #reporting-note callout; this footnote carries only the incremental detail (exact window + n,
-        # the runnable raw-lag rows, the derived-completeness method, arrest p90) so the two don't restate
-        # each other (dashboard-review Fix 6). Bar printed at one-decimal so it never collides with a
-        # month's rounded completeness (Fix 2).
         "settle_note": (
-            f"The estimate compares incident dates with filing dates for {agg['settling']['n']:,} open reports "
-            f"of theft at businesses in the Northern district ({agg['settling']['ref_window']}). "
-            f"The median delay was {agg['settling']['median_days']} days. "
-            f"About 90% were filed within {agg['settling']['p90_days']} days. "
-            f"These delays give an estimate of the percentage of reports filed for each day of the month. "
-            f"The average of those daily percentages applies to every district. "
-            f"For the {agg['settling_arrests']['n']:,} reports involving citations or arrests, "
+            f"<p>The comparison month depends on how long it took to file {settling['n']:,} open reports "
+            f"of shoplifting, commercial burglary or commercial robbery in Northern ({settling['ref_window']}). "
+            f"Each report counts once in this sample. About 90% were filed within {settling['p90_days']} days.</p>"
+            f"<p>Based on those delays, about {comp_latest_complete * 100:.1f}% of reports for "
+            f"{month_last_day(latest_complete):%B %Y} would have been filed by {TODAY:%B} {TODAY.day}, {TODAY.year}. "
+            f"Reports can take additional time to appear on DataSF. This estimate cannot tell how many "
+            f"reports are already public.</p>"
+            f"<p>The estimate gives each day of the month equal weight. For each day, it uses the share of "
+            f"the sample filed within the number of days since then. If the average falls below "
+            f"{SOLID_COMPLETENESS * 100:.1f}% before rounding, comparisons move back one month without "
+            f"testing that month again. All districts and vehicle theft use the same month. "
+            f"The two-week comparison for open reports ends with the week of {latest_settled_week}.</p>"
+            f"<p>For the {agg['settling_arrests']['n']:,} reports involving citations or arrests, "
             f"about 90% were filed within {agg['settling_arrests']['p90_days']} days. "
-            f"A report that lists both shoplifting and a commercial burglary or robbery counts once in this estimate. "
             f"The source links include all districts. The estimate uses only locations in Northern. "
             f"<a href=\"{agg['settling']['lag_query_url']}\" target=\"_blank\" rel=\"noopener\">"
             f"Open reports ↗</a> · "
             f"<a href=\"{agg['settling_arrests']['lag_query_url']}\" target=\"_blank\" rel=\"noopener\">"
-            f"Reports with citations or arrests ↗</a>. The two-week comparison on the homepage "
-            f"ends with the week of {latest_settled_week}."),
+            f"Reports with citations or arrests ↗</a>.</p>"),
         "axes": {
             "reported": {"where": f"resolution = '{RES_REPORTED}'",
                          "why": "Reports marked “Open or Active” give an estimate of how often businesses "
@@ -406,6 +394,9 @@ if __name__ == "__main__":
     }
 
     os.makedirs(DATA, exist_ok=True)
+    agg["revisions"] = json.loads(subprocess.check_output(
+        ["node", os.path.join(HERE, "revisions.mjs")], input=json.dumps(agg), text=True))
+    print(f"revision check: {agg['revisions']['status']} · {len(agg['revisions']['flags'])} flags")
     with open(os.path.join(DATA, "aggregates.json"), "w") as f:
         json.dump(agg, f, separators=(",", ":"))
     with open(os.path.join(DATA, "provenance.json"), "w") as f:

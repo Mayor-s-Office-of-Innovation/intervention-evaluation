@@ -95,7 +95,7 @@ jobs:
       # --- Validate: ALL must pass, or the job fails here and NO PR opens (= stop-on-mismatch) ---
       - name: V1+V3 · build invariants + axis alignment
         run: |
-          node --test validation/geography.test.mjs
+          node --test validation/geography.test.mjs validation/theft-revisions.test.mjs
           python3 validation/validate_build.py
       - name: V2 · classifier parity (drug + unhoused)
         run: |

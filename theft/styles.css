@@ -143,10 +143,6 @@ body {
   display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .45rem;
 }
 .primary__peek strong { font-weight: 700; color: var(--wa-color-text-normal, #1c1c1e); font-variant-numeric: tabular-nums; }
-.primary__peek-tag {
-  font-size: .64rem; text-transform: uppercase; letter-spacing: .04em; color: var(--c-flat);
-  border: 1px solid var(--wa-color-surface-border, #e2e4e9); border-radius: 999px; padding: .08rem .45rem;
-}
 
 .verdict { margin: .55rem 0 .75rem; font-size: .92rem; font-weight: 600; }
 .verdict--good { color: var(--c-good); }
@@ -391,7 +387,7 @@ body {
 
 .fnref { text-decoration: underline; text-underline-offset: .15em; }
 .report-count-link { display: inline-block; margin-top: .65rem; font-size: .8rem; color: var(--wa-color-text-quiet, #4b4f58); }
-#fn-counting, #fn-enforcement { font-size: .85rem; }
+#fn-counting, #fn-enforcement, #fn-settled { font-size: .85rem; }
 .footnotes { font-size: .82rem; color: var(--wa-color-text-quiet, #4b4f58); padding-left: 1.3rem; }
 .footnotes li { margin: .65rem 0; scroll-margin-top: 1rem; }
 .footnotes li:target { background: var(--wa-color-surface-lowered, #f4f5f7); border-radius: .4rem; padding: .3rem .5rem; }

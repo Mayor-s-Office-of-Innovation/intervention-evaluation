@@ -1,5 +1,7 @@
 import { test, expect } from '../../tests/e2e-base.js';
 import { expectMapWindow, checkHotspotPeriods } from '../../tests/map-window.js';
+import { yearRanges } from '../../shared/report-changes.js';
+import { shiftDay } from '../../shared/locations.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -117,6 +119,12 @@ test('headline footnotes open the matching sources and preserve the district and
   await expect(dealer).toContainText('Possession of drugs or paraphernalia alone doesn’t count');
   await expect(dealer).toContainText('SFPD groups citations and arrests together');
   await expect(dealer).toContainText('booked or taken to jail');
+  const [start, end] = yearRanges(AGG, 'dealer_arrests')[0];
+  const date = day => new Date(day).toLocaleDateString('en-US', {
+    month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC',
+  });
+  await expect(page.locator('#methodology-body .meth-foot'))
+    .toContainText(`${date(start)} through ${date(shiftDay(end, -1))}`);
 });
 
 test('offense histories stay below both maps and use separate counts on a common scale', async ({ page }) => {

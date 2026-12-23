@@ -1,0 +1,86 @@
+# Dates and counts for year-over-year comparisons
+
+December 23, 2026 · Review H2 · December 22 data snapshot
+
+## Decision
+
+Keep the existing reporting periods, count definitions, goal colors and rounding.
+Show the dates under each comparison on the homepage and the corresponding
+Drug Activity, Unhoused and Theft cards. The date next to “Updated” tells
+readers when the data was refreshed. Each comparison has its own cutoff.
+
+The homepage’s **Dates and counts** link opens the existing footer, focuses
+the selected district’s heading and preserves the district in the URL. Choose
+a measure to see both years in a table. The source links and exclusion counts
+below it give the full dates for each period. Short hover titles remain available.
+The full card still opens its dashboard.
+
+| Earlier count | Latest count | Display | Reason |
+|---:|---:|---|---|
+| 0 | 22 | 22 vs 0 | Percentage change from zero is undefined. |
+| 0 | 0 | 0 vs 0 | Both periods have known zero counts. |
+| 1 | 6 | ~↑500% | Five more reports can produce a large percentage. |
+| 19 | 0 | ~↓100% | The earlier count is positive and below 20. |
+| 20 | 0 | ↓100% | The earlier count reaches the existing threshold. |
+| Unavailable | 22 | — | A required count is missing. |
+
+The tilde and dotted underline now apply to all three year-over-year periods
+when the earlier count is 1–19. The threshold is a reading aid. It does not
+measure statistical significance. Count pairs are neutral and show the latest
+count first. [Northern fraud](theft-report-revisions.md#northern-fraud)
+retains its provisional count pairs for every period.
+
+The [dispatch source tables](../shared/dispatch.js) use the same rules for
+each source and the combined figure, including the selected Day or Night
+filter on the dashboards. Comparisons with the previous period, 12-month
+ratings, and map filters are separate calculations and remain unchanged.
+
+## Why the dates matter
+
+In the December 22 snapshot the most recent two weeks for drug-related
+dispatch records ended eight weeks after the two weeks for dealer arrests.
+The Drug Activity methodology previously gave only October 19, the Monday
+starting the second week of the arrest comparison. The [build](../drug/build/03_rollup.py)
+now gives the full two-week range.
+
+| Measure | 2 weeks in 2026 | 1 month | 3 months |
+|---|---|---|---|
+| Drug-related dispatch records, unhoused dispatch records and 311 encampment and unhoused reports | Dec 7–20 | Nov | Sep–Nov |
+| Dealer arrests | Oct 12–25 | Oct | Aug–Oct |
+| Shoplifting and commercial burglary and robbery | Nov 16–29 | Nov | Sep–Nov |
+| Fraud, dog bites and street robbery | Sep 17–30 | Sep | Jul–Sep |
+
+The [shared comparison code](../shared/report-changes.js) uses the same
+weekdays 52 weeks earlier. Monthly comparisons use the same calendar months
+one year earlier. The date labels use the final included day of each period.
+For example, Mission dealer arrests compare October 12–25, 2026 with
+October 13–26, 2025. The monthly comparison is October in both years.
+
+## Verification
+
+Checked the rendered homepage for all ten districts and citywide against
+the corresponding dashboard pages at their default settings. All 210 badges
+agreed. The 420 counts and date ranges in the new tables matched the saved
+daily records and the full dates in the source disclosures.
+
+| Period | Comparisons | Earlier count 0 | Earlier count 1–19 | Newly marked with ~ |
+|---|---:|---:|---:|---:|
+| 2 weeks | 70 | 10 | 32 | 0 |
+| 1 month | 70 | 8 | 27 | 27 |
+| 3 months | 70 | 2 | 19 | 19 |
+| Total | 210 | 20 | 78 | 46 |
+
+Of the 20 earlier zeros, 12 now show a positive count and 8 show zero in both
+periods. For example, Mission’s October dealer arrest comparison reads **22 vs 0**
+and Park’s reads **0 vs 0**. All ten declines from a positive count to zero
+still show a 100% decrease. The three provisional fraud comparisons are unchanged.
+
+The [location checks](../validation/locations.mjs) verify the totals and display
+rules at each refresh. The [homepage tests](../homepage/tests/e2e.spec.js) cover
+the district link, keyboard access, mobile layout, missing counts, the 19–20
+boundary, year-end dates and agreement with the drill-down pages.
+
+```sh
+python3 validation/validate_build.py
+npm run test:e2e -- --project=homepage --project=drug --project=unhoused --project=theft
+```
