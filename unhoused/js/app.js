@@ -23,7 +23,7 @@ import {
 import { classifyCells } from '../../shared/classify.js';
 import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
-import { initRecentActivity } from '../../shared/recent-activity.js';
+import { initRecentActivity, recentActivityMethod } from '../../shared/recent-activity.js';
 import { DISTRICTS, CITYWIDE, fromHash, isCitywide } from '../../shared/districts.js';
 
 // Evergreen recent-activity signals — mirror unhoused/build/signals.py filters verbatim.
@@ -33,13 +33,13 @@ const RECENT_SIGNALS = [
     key: 'encampment', dataset: 'vw6y-z8j6', dateCol: 'requested_datetime',
     where: "(service_name IN ('Encampment','Encampments') OR (service_name='General Request' AND lower(service_subtype) LIKE '%homeless%'))",
     geo: { kind: 'latlong', latCol: 'lat', lngCol: 'long' }, nameCol: 'address',
-    label: '311 encampment and unhoused reports', chip: '311 encampment & unhoused',
+    label: '311 encampment and unhoused reports', chip: '311 encampment & unhoused', unit: 'report',
   },
   {
     key: 'cfs_presence', dataset: '2zdj-bwza', dateCol: 'received_datetime',
     where: "call_type_final_desc IN ('SIT/LIE ENFORCEMENT','HOMELESS COMPLAINT') AND onview_flag IN ('N','HSOC') AND dup_cad_number IS NULL",
     geo: { kind: 'point', col: 'intersection_point' }, nameCol: 'intersection_name',
-    label: 'Unhoused dispatch records', chip: 'Unhoused dispatch records',
+    label: 'Unhoused dispatch records', chip: 'Unhoused dispatch records', unit: 'dispatch record',
   },
 ];
 
@@ -543,10 +543,9 @@ function renderMethodology() {
       SF 311 groups human and animal waste together, so these reports also tell little about who lives at a location.</p>
 
     ${hotspotMethod(TMETA.knobs)}
-    <h3>How the recent activity map works</h3>
-    <p>This map loads directly from DataSF each time it opens, so it may show newer reports.
-      The last 1, 2, 4 or 8 weeks end on the most recent report date in the data.
-      The map uses the same 311 and dispatch categories and shows reports with coordinates in the selected area.
+    ${recentActivityMethod}
+    <p>The map uses the same 311 and dispatch categories as the headline counts.
+      The hour shows when someone filed a 311 request or when dispatch received the report.
       Each hexagon marks an approximate area. Several reports may describe the same event.</p>
 
     <h3>Dates and comparisons</h3>

@@ -333,16 +333,30 @@ test('recent-activity: renders (stubbed); signal picker switches encampment ↔ 
   // assert on the stable test-sig-<key> hook, not the display chip (which gets reworded)
   await expect(page.locator('#ra-signal .seg.is-active')).toHaveClass(/test-sig-encampment/);
   await expect(page.locator('#ra-note')).toContainText('encampment');
+  const count = page.locator('#ra-note .ra-count');
+  const source = page.getByRole('link', { name: /View source rows before district and hour filters/ });
+  await expect(count).toHaveText('6 reports');
+  await page.locator('#ra-hours .ra-bar[data-hour="8"]').click();
+  await expect(count).toHaveText('1 of 6 reports between 8 and 9 a.m.');
+  await expect(page.locator('#ra-map .ra-hex')).toHaveCount(1);
+  const requestQuery = new URL(await source.getAttribute('href')).searchParams.get('$where');
+  expect(requestQuery).toContain("requested_datetime >= '2026-06-16T09:05:00.000' AND requested_datetime <= '2026-07-14T09:05:00.000'");
 
   // switch to the dispatch signal (different dataset)
   await page.locator('#ra-signal .seg.test-sig-cfs_presence').click();
   await expect(page.locator('#ra-signal .seg.is-active')).toHaveClass(/test-sig-cfs_presence/);
   await expect(page.locator('#ra-note')).toContainText('Unhoused dispatch records');
   await expect(page.locator('#ra-hours .ra-bar')).toHaveCount(24);
+  await expect(count).toHaveText('0 of 4 dispatch records between 8 and 9 a.m.');
+  await expect(page.locator('#ra-map .ra-hex')).toHaveCount(0);
+  const dispatchQuery = new URL(await source.getAttribute('href')).searchParams.get('$where');
+  expect(dispatchQuery).toContain("received_datetime >= '2026-06-16T13:05:00.000' AND received_datetime <= '2026-07-14T13:05:00.000'");
 
-  // brush an hour bar → map filters
+  await page.locator('.ra-clear').click();
+  await expect(count).toHaveText('4 dispatch records');
   await page.locator('#ra-hours .ra-bar[data-hour="13"]').click();
-  await expect(page.locator('#ra-note')).toContainText('filtered to');
+  await expect(count).toHaveText('1 of 4 dispatch records between 1 and 2 p.m.');
+  await expect(page.locator('#ra-map .ra-hex')).toHaveCount(1);
   await expect(page.locator('.ra-clear')).toBeVisible();
 
   expect(errors, errors.join('\n')).toEqual([]);

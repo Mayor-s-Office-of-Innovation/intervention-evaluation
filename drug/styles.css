@@ -437,6 +437,13 @@ html.wa-dark .ra-scale__ramp { background: linear-gradient(to right, #0c5a48, #1
   background: #158066; }   /* single hue — height alone encodes volume (no confusing light→dark ramp) */
 html.wa-dark .ra-bar__fill { background: #2ba98a; }   /* brighter teal for the dark surface */
 .ra-bar--off { opacity: .3; }
+.ra-bar[aria-pressed="true"] { background: color-mix(in srgb, #2ba98a 16%, transparent); }
+.ra-caption {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem;
+  margin: .8rem 0 .35rem; color: var(--text); font-size: .92rem; font-variant-numeric: tabular-nums;
+}
+.ra-source { line-height: 1.6; }
+.ra-source time { white-space: nowrap; }
 .ra-hours__axis { display: flex; justify-content: space-between; margin-top: .3rem;
   font-size: .68rem; color: var(--muted); }
 .ra-clear { font: inherit; font-size: .76rem; color: var(--c-blue); background: none; border: none;

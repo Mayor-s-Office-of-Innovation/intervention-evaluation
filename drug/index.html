@@ -108,14 +108,14 @@
          where/when are reports showing up recently, for THIS district. -->
     <div class="section-break">
       <h2 class="section-break__title">Most recent activity</h2>
-      <p class="section-break__sub">Live from DataSF and always current — a separate, operational view from the point-in-time analysis above.</p>
+      <p class="section-break__sub">This map loads directly from DataSF and may show newer reports than the charts above.</p>
     </div>
     <wa-card class="panel" id="recent-activity">
       <div slot="header" class="panel__header">
         <h2 class="panel__title">Where reports are appearing recently</h2>
         <div class="map-controls" id="ra-recency" role="group" aria-label="Recency window"></div>
       </div>
-      <p class="ra-lead">Drug-related dispatch records over the last few weeks, by <strong>place</strong> and <strong>time of day</strong>. Click a hex to see the corners inside it. Click or drag across the hour bars to filter the map by time.</p>
+      <p class="ra-lead">Select a hexagon to see locations. Select or drag across the hour bars to filter the map.</p>
       <p class="repro-note">Live map · source coordinates only. Reports located by address or intersection contribute to the historical totals and block map only.</p>
       <div id="ra-status" class="ra-status" hidden></div>
       <div id="ra-body" hidden>
@@ -123,9 +123,9 @@
         <div id="ra-search" class="map-search"></div>
         <div id="ra-map" class="events-map"></div>
         <div class="ra-scale"><span>fewer reports</span><span class="ra-scale__ramp"></span><span>more</span></div>
-        <h3 class="ra-subhead">When — reports by hour of day</h3>
-        <div id="ra-hours" class="ra-hours" aria-label="Reports by hour of day; drag across bars to filter the map by time"></div>
-        <small id="ra-note" class="repro-note"></small>
+        <h3 class="ra-subhead" id="ra-hour-heading">When dispatch received the reports</h3>
+        <div id="ra-hours" class="ra-hours" role="group" aria-labelledby="ra-hour-heading"></div>
+        <div id="ra-note" class="repro-note"></div>
       </div>
     </wa-card>
 

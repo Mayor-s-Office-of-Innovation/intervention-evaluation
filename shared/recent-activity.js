@@ -12,7 +12,7 @@
 // (native district fields are unreliable — the builds ignore them too).
 //
 // Generic over a `signal` config so both dashboards reuse it:
-//   { key, dataset, dateCol, where, nameCol, label,
+//   { key, dataset, dateCol, where, nameCol, label, unit,
 //     geo: {kind:'point', col} | {kind:'latlong', latCol, lngCol} }
 // Pass one or more; with ≥2 a signal picker renders into #ra-signal.
 //
@@ -41,12 +41,30 @@ const TILE_OPTS = { subdomains: 'abcd', maxZoom: 19, attribution: '&copy; OpenSt
 // so read wall-clock fields off the string; never via new Date() (that applies browser tz). ──
 const hourOf = s => parseInt(s.slice(11, 13), 10);
 function isoMinusWeeks(iso, weeks) {
-  const d = new Date(iso.slice(0, 19) + 'Z');
+  const d = new Date(iso.slice(0, 10) + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() - weeks * 7);
-  return d.toISOString().slice(0, 19);           // naive-local comparison string
+  return d.toISOString().slice(0, 10) + iso.slice(10); // keep the exact local time and precision
 }
 const hourLabel = h => h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p';
 const titleCase = s => s ? s[0] + s.slice(1).toLowerCase() : s;
+const units = (sig, n) => sig.unit + (n === 1 ? '' : 's');
+function hourRange(h) {
+  if (h === 0) return 'midnight and 1 a.m.';
+  if (h === 11) return '11 a.m. and noon';
+  if (h === 12) return 'noon and 1 p.m.';
+  if (h === 23) return '11 p.m. and midnight';
+  return `${h % 12} and ${h % 12 + 1} ${h < 12 ? 'a.m.' : 'p.m.'}`;
+}
+
+export const recentActivityMethod = `
+  <h3>How the recent activity map works</h3>
+  <p>The source link below the hour bars covers a rectangle around the district.
+    The latest matching record in that rectangle sets the end of the selected period.
+    The link includes both the start and end times.</p>
+  <p>To get the district total, count only rows with source coordinates inside the
+    October 2026 police district boundary. The bars show that total by hour, in San Francisco time.
+    Selecting hours limits the map and the first count to those hours. The second count
+    still covers all hours in the same period.</p>`;
 
 // ── per-signal Socrata shape (abstracts point-geo vs lat/long-column datasets) ──
 const sodaUrl = sig => `https://data.sf.gov/resource/${sig.dataset}.json`;
@@ -59,6 +77,16 @@ function bboxClause(sig, b) {
 const selectClause = sig => sig.geo.kind === 'point'
   ? `${sig.nameCol}, ${sig.dateCol}, ${sig.geo.col}`
   : `${sig.nameCol}, ${sig.dateCol}, ${sig.geo.latCol}, ${sig.geo.lngCol}`;
+// The eight-week fetch and the reader's selected window share the same upper bound.
+function windowQuery(sig, bbox, end, weeks) {
+  return {
+    '$select': selectClause(sig),
+    '$where': `(${sig.where}) AND ${bboxClause(sig, bbox)}` +
+      ` AND ${sig.dateCol} >= '${isoMinusWeeks(end, weeks)}' AND ${sig.dateCol} <= '${end}'`,
+    '$order': `${sig.dateCol} DESC`,
+    '$limit': String(MAX_ROWS),
+  };
+}
 function coordOf(sig, r) {
   if (sig.geo.kind === 'point') {
     const p = r[sig.geo.col];
@@ -116,8 +144,21 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
   let allRows = [];          // fetched window rows, PIP-filtered to the district, {lat,lng,name,hour,iso}
   let anchor = null;         // latest dateCol value (data-anchored)
   let weeks = DEFAULT_WEEKS;
-  let brushed = new Set();   // selected hours (0–23); empty = all hours
+  const brushed = new Set(); // selected hours (0–23); empty = all hours
+  let windowRows = [];       // all hours in the selected district and period
+  let mappedRows = [];       // the same selection drives the count and every map redraw
+  let loadId = 0;
   let map, hexLayer, searchMarker = null;
+
+  el.note.innerHTML = `
+    <div class="ra-caption">
+      <strong class="ra-count" role="status"></strong>
+      <button type="button" class="ra-clear" hidden>Show all hours</button>
+    </div>
+    <div class="ra-source"></div>`;
+  const count = el.note.querySelector('.ra-count');
+  const reset = el.note.querySelector('.ra-clear');
+  reset.onclick = () => { brushed.clear(); updateSelection(); };
 
   const status = (msg, kind = 'info') => {
     el.status.hidden = false;
@@ -128,21 +169,22 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
 
   // ── fetch: anchor (max) then the trailing MAX_WEEKS window in the district bbox ──
   async function load() {
+    const id = ++loadId;
+    el.body.hidden = true;
+    anchor = null;
     status('Loading recent reports from DataSF…');
     clearSearchPin();   // a pin from the previous signal no longer applies
     try {
-      const where = `${sig.where} AND ${bboxClause(sig, bbox)}`;
+      const where = `(${sig.where}) AND ${bboxClause(sig, bbox)}`;
       const maxRow = await sodaJson(sig, { '$select': `max(${sig.dateCol}) as mx`, '$where': where });
-      anchor = maxRow[0] && maxRow[0].mx;
-      if (!anchor) { allRows = []; status('No recent reports found for this district.', 'empty'); return; }
+      if (id !== loadId) return;
+      const end = maxRow[0]?.mx;
+      if (!end) { status('No recent reports found for this district.', 'empty'); return; }
 
-      const rows = await sodaJson(sig, {
-        '$select': selectClause(sig),
-        '$where': `${where} AND ${sig.dateCol} >= '${isoMinusWeeks(anchor, MAX_WEEKS)}'`,
-        '$order': `${sig.dateCol} DESC`,
-        '$limit': String(MAX_ROWS),
-      });
+      const rows = await sodaJson(sig, windowQuery(sig, bbox, end, MAX_WEEKS));
+      if (id !== loadId) return;
       if (rows.length >= MAX_ROWS) throw Error('The map result reached its row limit. An incomplete map would undercount activity.');
+      anchor = end;
       // map + PIP to the district's real polygon (matches the dashboard, not the native district field)
       allRows = [];
       for (const r of rows) {
@@ -156,27 +198,12 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       if (!map) buildMap();      // map is built once; signal/recency switches just redraw
       redraw();
     } catch (e) {
+      if (id !== loadId) return;
       status(`Couldn’t reach DataSF — recent activity is unavailable right now. (${e.message})`, 'error');
       console.error('[recent-activity]', e);
     }
   }
 
-  const inWindow = () => {
-    const start = isoMinusWeeks(anchor, weeks);
-    return allRows.filter(r => r.iso >= start);
-  };
-  // A runnable Socrata link that reproduces the data shown: the signal filter + this district's
-  // bounding box + the current recency window (the map then clips to the district polygon and any
-  // hour brush client-side, as the note explains). Mirrors the load() fetch at the current `weeks`.
-  const soqlLink = () => {
-    if (!anchor) return null;
-    const where = `(${sig.where}) AND ${bboxClause(sig, bbox)} AND ${sig.dateCol} >= '${isoMinusWeeks(anchor, weeks)}'`;
-    const qs = new URLSearchParams({
-      '$select': selectClause(sig), '$where': where,
-      '$order': `${sig.dateCol} DESC`, '$limit': String(MAX_ROWS),
-    });
-    return `${sodaUrl(sig)}?${qs}`;
-  };
   const rampColor = (frac) => {
     const ramp = isDark() ? [...RAMP].reverse() : RAMP;
     return ramp[Math.max(0, Math.min(5, Math.floor(frac * 5.999)))];
@@ -214,28 +241,40 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
   // ── hour-of-day bars (also the brush). Day-of-week is a weak signal at a single district's
   // volume; hour-of-day is the clean dawn-to-dusk signal, so we collapse to hours. ──
   function redraw() {
-    const rows = inWindow();
+    if (!anchor) return;
+    const start = isoMinusWeeks(anchor, weeks);
+    windowRows = allRows.filter(r => r.iso >= start && r.iso <= anchor);
     const byHour = new Array(24).fill(0);
-    rows.forEach(r => { byHour[r.hour]++; });
+    windowRows.forEach(r => { byHour[r.hour]++; });
 
-    const brushLabel = () => {
-      const hrs = [...brushed].sort((a, b) => a - b);
-      return hrs.length ? ` · filtered to ${hrs.map(hourLabel).join(', ')}` : '';
-    };
-    const q = soqlLink();
-    el.note.innerHTML =
+    const q = `${sodaUrl(sig)}?${new URLSearchParams(windowQuery(sig, bbox, anchor, weeks))}`;
+    el.note.querySelector('.ra-source').innerHTML =
       `Live from DataSF (<a href="https://data.sf.gov/d/${sig.dataset}" target="_blank" rel="noopener">${sig.dataset}</a>) · ` +
       `${sig.label} in ${titleCase(districtName)} · ` +
-      `last ${weeks} week${weeks > 1 ? 's' : ''} through ${anchor.slice(0, 10)} · ${rows.length} reports` +
-      brushLabel() +
-      `. Live data may be newer than the rest of this page. The query covers a rectangular area. The map shows only reports with coordinates inside the October 2026 district during the selected hours` +
-      (q ? ` · <a href="${q}" target="_blank" rel="noopener">run this query ↗</a>` : '') +
-      `. <button type="button" class="ra-clear"${brushed.size ? '' : ' hidden'}>Show all hours</button>`;
-    const clr = el.note.querySelector('.ra-clear');
-    if (clr) clr.onclick = () => { brushed.clear(); redraw(); };
+      `last ${weeks} week${weeks > 1 ? 's' : ''} through <time>${anchor.slice(0, 10)}</time> · ` +
+      `<a href="${q}" target="_blank" rel="noopener">View source rows before district and hour filters&nbsp;↗</a>`;
 
     drawHours(byHour);
-    drawHexes(rows);
+    updateSelection();
+  }
+
+  function updateSelection() {
+    // A previously searched corner may have a different count in the new selection.
+    const searchStatus = el.search?.querySelector('.map-search-status');
+    if (searchStatus) searchStatus.textContent = '';
+    mappedRows = brushed.size ? windowRows.filter(r => brushed.has(r.hour)) : windowRows;
+    const total = `${windowRows.length.toLocaleString('en-US')} ${units(sig, windowRows.length)}`;
+    const hours = [...brushed].sort((a, b) => a - b);
+    if (hours.length) {
+      const when = hours.length === 1 ? `between ${hourRange(hours[0])}`
+        : `during selected hours (${hours.map(hourLabel).join(', ')})`;
+      count.textContent = `${mappedRows.length.toLocaleString('en-US')} of ${total} ${when}`;
+    } else {
+      count.textContent = total;
+    }
+    reset.hidden = !hours.length;
+    refreshBarsOff();
+    drawHexes();
   }
 
   function drawHours(byHour) {
@@ -243,11 +282,11 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
     const bars = ['<div class="ra-hours__bars">'];
     for (let h = 0; h < 24; h++) {
       const c = byHour[h], avg = c / weeks;
-      const on = !brushed.size || brushed.has(h);
-      const label = `${hourLabel(h)} — ${c} report${c === 1 ? '' : 's'} (avg ${avg.toFixed(1)}/wk)`;
+      const label = `${hourLabel(h)} — ${c} ${units(sig, c)} (avg ${avg.toFixed(1)}/wk)`;
       bars.push(
-        `<button class="ra-bar${on ? '' : ' ra-bar--off'}" data-hour="${h}" title="${label}" aria-label="${label}">` +
-        `<span class="ra-bar__fill" style="height:${Math.round((c / max) * 100)}%"></span></button>`
+        `<button type="button" class="ra-bar" data-hour="${h}" title="${label}" aria-label="${label}">` +
+        (c ? `<span class="ra-bar__fill" style="height:${Math.round((c / max) * 100)}%"></span>` : '') +
+        '</button>'
       );
     }
     bars.push('</div><div class="ra-hours__axis">' +
@@ -258,12 +297,15 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
   // Live-toggle the dimmed state of every bar from the current `brushed` set (no rebuild during drag).
   function refreshBarsOff() {
     const any = brushed.size > 0;
-    el.hours.querySelectorAll('.ra-bar').forEach(b =>
-      b.classList.toggle('ra-bar--off', any && !brushed.has(+b.dataset.hour)));
+    el.hours.querySelectorAll('.ra-bar').forEach(b => {
+      const selected = brushed.has(+b.dataset.hour);
+      b.classList.toggle('ra-bar--off', any && !selected);
+      b.setAttribute('aria-pressed', String(selected));
+    });
   }
 
   // Click a bar to toggle that hour; press-and-drag to paint a run of hours (add or remove, decided
-  // by the bar the drag starts on). Map + note recompute only on release (redraw), not mid-drag.
+  // by the bar the drag starts on). Map + note recompute only on release.
   function wireHourBrush() {
     let dragging = false, mode = 'add';
     const barAt = (x, y) => { const t = document.elementFromPoint(x, y); return t && t.closest ? t.closest('.ra-bar') : null; };
@@ -278,9 +320,17 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       paint(h);
     });
     el.hours.addEventListener('pointermove', e => { if (dragging) { const b = barAt(e.clientX, e.clientY); if (b) paint(+b.dataset.hour); } });
-    const end = () => { if (dragging) { dragging = false; redraw(); } };
+    const end = () => { if (dragging) { dragging = false; updateSelection(); } };
     document.addEventListener('pointerup', end);
     document.addEventListener('pointercancel', end);
+    // Keyboard and assistive clicks have no pointer gesture.
+    el.hours.addEventListener('click', e => {
+      const b = e.target.closest('.ra-bar');
+      if (!b || e.detail !== 0) return;
+      const h = +b.dataset.hour;
+      if (brushed.has(h)) brushed.delete(h); else brushed.add(h);
+      updateSelection();
+    });
   }
 
   // ── clickable hexbin density map ──
@@ -290,7 +340,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
     L.tileLayer(isDark() ? TILE_DARK : TILE_LIGHT, TILE_OPTS).addTo(map);
     hexLayer = L.layerGroup().addTo(map);
     setTimeout(() => map.invalidateSize(), 0);   // in case the container just un-hid
-    map.on('moveend zoomend', () => drawHexes(inWindow()));
+    map.on('moveend zoomend', drawHexes);
     window.addEventListener('themechange', () => {
       map.eachLayer(l => { if (l.setUrl) l.setUrl(isDark() ? TILE_DARK : TILE_LIGHT); });
       redraw();
@@ -303,12 +353,11 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
     if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
     return [rx, rz];
   }
-  function drawHexes(rows) {
+  function drawHexes() {
     if (!hexLayer) return;
     hexLayer.clearLayers();
-    const pts = brushed.size ? rows.filter(r => brushed.has(r.hour)) : rows;
     const bins = new Map();
-    pts.forEach(n => {
+    mappedRows.forEach(n => {
       const p = map.latLngToLayerPoint([n.lat, n.lng]);
       const q = (2 / 3 * p.x) / HEXR;
       const rr = (-1 / 3 * p.x + Math.sqrt(3) / 3 * p.y) / HEXR;
@@ -329,13 +378,13 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       }
       const rowsHtml = [...b.corners.entries()].sort((a, c) => c[1] - a[1])
         .map(([nm, c]) => `<tr><td>${nm || '<em>unnamed</em>'}</td><td class="n">${c}</td></tr>`).join('');
-      const popup = `<div class="ra-pop"><strong>${b.count} report${b.count > 1 ? 's' : ''}</strong>` +
+      const popup = `<div class="ra-pop"><strong>${b.count} ${units(sig, b.count)}</strong>` +
         `<span class="sub"> · ${b.corners.size} location${b.corners.size > 1 ? 's' : ''}</span>` +
-        `<table><thead><tr><th>Location</th><th class="n">Reports</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+        `<table><thead><tr><th>Location</th><th class="n">Count</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
       L.polygon(verts, {
         className: 'ra-hex', color: isDark() ? '#1e293b' : '#ffffff', weight: 1,
         fillColor: rampColor(b.count / max), fillOpacity: 0.82,
-      }).bindTooltip(`${b.count} report${b.count > 1 ? 's' : ''} — click for locations`)
+      }).bindTooltip(`${b.count} ${units(sig, b.count)} — click for locations`)
         .bindPopup(popup, { maxWidth: 280 })
         .addTo(hexLayer);
     });
@@ -357,7 +406,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
 
   function wireSearch() {
     if (!el.search) return;
-    // Local tier = corners with reports in the CURRENT window (matches the hexes on screen); city tier
+    // Local tier = corners in the current map selection. City tier
     // = the baked SF corner index, gated to this district so a hit outside it is rejected, not panned to.
     const inDistrict = (lat, lng) => inFeature(lng, lat);
     wireSearchBox({
@@ -366,19 +415,21 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       onClear: clearSearchPin,
       onSearch: async (query, { setStatus }) => {
         if (!map) { setStatus('Map still loading — try again in a moment', true); return; }
-        const r = await resolveIntersection(query, { localIndex: buildLocalIndex(inWindow()), inDistrict });
+        const selection = mappedRows;
+        const r = await resolveIntersection(query, { localIndex: buildLocalIndex(selection), inDistrict });
+        if (selection !== mappedRows || !anchor) return;
         switch (r.status) {
           case 'need-two':
             setStatus('Enter two cross streets (e.g. 16th & Mission)', true); break;
           case 'local':
             dropSearchPin(r.lat, r.lng, r.name);
-            setStatus(`${r.count} report${r.count === 1 ? '' : 's'} at ${r.name} in this window`); break;
+            setStatus(`${r.count} ${units(sig, r.count)} at ${r.name} in this selection`); break;
           case 'city':
             // Block-level attribution (CFS snaps to the nearest named node) means a busy corner's
             // reports can land one node over — soften instead of implying it's clean.
             dropSearchPin(r.lat, r.lng, r.name);
             setStatus(r.nearby ? 'None logged at this exact corner — see nearby hexes'
-                               : 'No recent reports at this corner'); break;
+                               : 'No reports at this corner in this selection'); break;
           case 'out-of-district':
             setStatus(`That corner is outside ${titleCase(districtName)} — this map covers only ${titleCase(districtName)}.`, true); break;
           case 'none':

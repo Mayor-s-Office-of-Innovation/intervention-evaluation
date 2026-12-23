@@ -24,7 +24,7 @@ import {
 import { classifyCells } from '../../shared/classify.js';
 import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
-import { initRecentActivity } from '../../shared/recent-activity.js';
+import { initRecentActivity, recentActivityMethod } from '../../shared/recent-activity.js';
 import { CITYWIDE, fromHash, isCitywide } from '../../shared/districts.js';
 
 // Evergreen recent-activity signal — mirrors drug/build/signals.py `_CFS_DRUG_WHERE` verbatim.
@@ -38,7 +38,7 @@ const RECENT_SIGNALS = [{
       .join(' OR ') + ')',
   geo: { kind: 'point', col: 'intersection_point' },
   nameCol: 'intersection_name',
-  label: 'Drug-related dispatch records',
+  label: 'Drug-related dispatch records', unit: 'dispatch record',
 }];
 
 const $ = sel => document.querySelector(sel);
@@ -477,21 +477,10 @@ function renderMethodology() {
     </ul>
 
     ${hotspotMethod(TMETA.knobs)}
-    <h3>“Where reports are appearing recently” — the evergreen operational view</h3>
-    <p>The recent activity map has its own dates. It is
-      <strong>queried live from DataSF</strong> each time you open it (the same public dispatch dataset
-      and drug-activity filter as the <strong>${AGG.signals.cfs_drug.label}</strong> metric —
-      <code>${s.cfs_drug.dataset_id}</code>, ${q(s.cfs_drug.query_url)}), so it is <strong>evergreen</strong>
-      and can be a day or two newer than the rest of this page (which is a fixed, validated snapshot).</p>
-    <ul class="meth-list">
-      <li><strong>Window</strong> — the last 1–8 weeks, anchored to the most recent report in the data
-        (not your device clock), so a slow data day never silently shortens it.</li>
-      <li><strong>District</strong> — scoped to this page’s district by point-in-polygon against the same
-        boundary the map draws, matching the rest of the dashboard (not the dataset’s own, less reliable,
-        police-district field).</li>
-      <li><strong>Location.</strong> Dispatch records use the nearest named intersection.
-        Several locations can share an intersection, so the map shows approximate areas.</li>
-    </ul>
+    ${recentActivityMethod}
+    <p>The map uses the same drug-related dispatch criteria as the headline count.
+      The hour shows when dispatch received the report. Several locations can share
+      the same named intersection, so each hexagon marks an approximate area.</p>
 
     <h3>The Day / Night filter — read shares and trends, not raw day-vs-night totals</h3>
     <p>The time-of-day chips split every report into <strong>Day (6am–8pm, 14 hours)</strong> and

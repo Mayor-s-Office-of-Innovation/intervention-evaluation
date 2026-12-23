@@ -280,14 +280,14 @@ test('View reports by time of day opens five filters and keeps the popup open wh
 // offline CI run (hop-② convention: no live network on the PR path). ──
 const RA_ROWS = JSON.parse(readFileSync(join(DRUG, 'tests', 'fixtures', 'recent-activity.json'), 'utf8'));
 
-async function stubDataSF(page, { fail = false } = {}) {
+async function stubDataSF(page, { fail = false, rows = RA_ROWS } = {}) {
   await page.route('**/data.sf.gov/**', (route) => {
     if (fail) return route.abort();
     const u = decodeURIComponent(route.request().url());
     if (u.includes('max(received_datetime)')) {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ mx: '2026-07-14T18:14:30.000' }]) });
     }
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(RA_ROWS) });
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(rows) });
   });
 }
 
@@ -318,9 +318,20 @@ test('phone layout keeps the recency buttons and chart dates readable', async ({
   }
 });
 
-test('recent-activity: heatmap + hex map render from the live query (stubbed); chips + brush work', async ({ page }) => {
+test('recent-activity: the caption and mapped counts follow the selected hours and weeks', async ({ page }) => {
   const errors = trackErrors(page);
-  await stubDataSF(page);
+  const queries = [];
+  page.on('request', request => {
+    const u = new URL(request.url());
+    if (u.hostname === 'data.sf.gov' && u.searchParams.has('$order')) queries.push(u);
+  });
+  await stubDataSF(page, { rows: [
+    ...RA_ROWS,
+    // Inside the query rectangle but across the district line in Northern.
+    { ...RA_ROWS[0], intersection_point: { coordinates: [-122.419, 37.779] } },
+    // A newer record must not slip into the window after the anchor query.
+    { ...RA_ROWS[0], received_datetime: '2026-07-14T18:14:30.001' },
+  ] });
   await page.goto(url('tenderloin'), { waitUntil: 'networkidle' });
   await revealRecent(page);
 
@@ -331,18 +342,59 @@ test('recent-activity: heatmap + hex map render from the live query (stubbed); c
   await expect(page.locator('#ra-note')).toContainText('Tenderloin');
   await expect(page.locator('#ra-recency .seg')).toHaveCount(4);
   await expect(page.locator('#ra-recency .seg.is-active')).toHaveText('Last 4 wks');
+  const count = page.locator('#ra-note .ra-count');
+  const source = page.getByRole('link', { name: /View source rows before district and hour filters/ });
+  const hexes = page.locator('#ra-map .ra-hex');
+  const hour = h => page.locator(`#ra-hours .ra-bar[data-hour="${h}"]`);
+  await expect(count).toHaveText('8 dispatch records');
+  const link = new URL(await source.getAttribute('href'));
+  expect(link.searchParams.get('$where')).toContain("received_datetime >= '2026-06-16T18:14:30.000' AND received_datetime <= '2026-07-14T18:14:30.000'");
 
-  // recency chip switches the window
+  // At eight weeks the displayed source link and the actual row request must agree.
   await page.locator('#ra-recency .seg', { hasText: 'Last 8 wks' }).click();
   await expect(page.locator('#ra-note')).toContainText('last 8 weeks');
+  expect(queries).toHaveLength(1);
+  expect(queries[0].searchParams.get('$where')).toContain("received_datetime >= '2026-05-19T18:14:30.000' AND received_datetime <= '2026-07-14T18:14:30.000'");
+  await expect(source).toHaveAttribute('href', queries[0].href);
 
-  // brushing an hour bar filters the map to that hour
-  const litBefore = await page.locator('#ra-map path.leaflet-interactive').count();
-  await page.locator('#ra-hours .ra-bar[data-hour="13"]').click();                      // 13:00 has fixture reports
-  await expect(page.locator('#ra-note')).toContainText('filtered to');
-  await expect(page.locator('.ra-clear')).toBeVisible();                                // "Show all hours" reset
-  const litAfter = await page.locator('#ra-map path.leaflet-interactive').count();
-  expect(litAfter).toBeLessThanOrEqual(litBefore);
+  const allBars = await page.locator('#ra-hours .ra-bar').evaluateAll(bars => bars.map(b => b.title));
+  await hour(13).click();
+  await expect(count).toHaveText('1 of 8 dispatch records between 1 and 2 p.m.');
+  await expect(hexes).toHaveCount(1);
+  await expect(hour(13)).toHaveAttribute('aria-pressed', 'true');
+  await hour(9).press('Enter');
+  await expect(count).toHaveText('2 of 8 dispatch records during selected hours (9a, 1p)');
+  // Both reports are at one corner. Count records, not hexagons.
+  await expect(hexes).toHaveCount(1);
+  await hexes.first().click({ force: true });
+  await expect(page.locator('#ra-map .ra-pop strong')).toHaveText('2 dispatch records');
+  expect(await page.locator('#ra-hours .ra-bar').evaluateAll(bars => bars.map(b => b.title))).toEqual(allBars);
+  await expect(source).toHaveAttribute('href', queries[0].href);
+
+  await page.locator('#ra-recency .seg', { hasText: 'Last 1 wk' }).click();
+  await expect(count).toHaveText('2 of 4 dispatch records during selected hours (9a, 1p)');
+  await page.locator('.ra-clear').click();
+  await expect(count).toHaveText('4 dispatch records');
+  await hour(0).click();
+  await expect(count).toHaveText('0 of 4 dispatch records between midnight and 1 a.m.');
+  await expect(hexes).toHaveCount(0);
+  await page.locator('.ra-clear').click();
+  await expect(count).toHaveText('4 dispatch records');
+  await expect(hexes.first()).toBeVisible();
+  await expect(page.locator('.ra-clear')).toBeHidden();
+  await expect(page.locator('.ra-bar--off')).toHaveCount(0);
+
+  // Drag over noon and 1 p.m. The two morning/evening records stay in the bars.
+  await hour(12).dragTo(hour(13));
+  await expect(count).toHaveText('2 of 4 dispatch records during selected hours (12p, 1p)');
+  await expect(hour(9)).toHaveAttribute('title', /1 dispatch record /);
+  await expect(hour(18)).toHaveAttribute('title', /1 dispatch record /);
+  await page.locator('#ra-search input').fill('Ellis & Leavenworth');
+  await page.locator('#ra-search input').press('Enter');
+  await expect(page.locator('#ra-search .map-search-status')).toContainText('1 dispatch record at ELLIS ST');
+  await page.locator('.ra-clear').click();
+  await expect(page.locator('#ra-search .map-search-status')).toBeEmpty();
+  expect(queries).toHaveLength(1);
 
   expect(errors, errors.join('\n')).toEqual([]);
 });
