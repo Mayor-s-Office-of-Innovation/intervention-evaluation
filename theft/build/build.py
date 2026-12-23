@@ -307,8 +307,8 @@ if __name__ == "__main__":
             f"Reports with citations or arrests ↗</a>.</p>"),
         "axes": {
             "reported": {"where": f"resolution = '{RES_REPORTED}'",
-                         "why": "Reports marked “Open or Active” give an estimate of how often businesses "
-                                "report theft. The status alone doesn’t identify who filed the report."},
+                         "why": "The goals count reports marked “Open or Active” when filed. "
+                                "That status doesn’t identify who filed the report."},
             "arrests": {"where": f"resolution = '{RES_ARREST}'",
                         "why": "Each report marked “Cite or Arrest Adult” counts once, regardless "
                                "of how many people police cited or arrested."},
@@ -324,7 +324,7 @@ if __name__ == "__main__":
             "label": sig["label"], "desc": sig["desc"],
             "context_only": sig.get("context_only", False),
             "no_arrests": sig.get("no_arrests", False),
-            "reported_label": sig.get("reported_label", "Open theft reports"),
+            "reported_label": sig.get("reported_label", "Reports open at filing"),
             "noun": sig.get("noun", "open theft reports"),
             "series": {},
             "series_weekly": {},

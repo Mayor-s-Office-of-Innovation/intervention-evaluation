@@ -24,7 +24,7 @@ test('renders the scorecards: primary reports stat, three comparisons, chart, ve
   await expect(page.locator('#vehicle-cards .scorecard__title')).toHaveText(['Motor vehicle theft reports by recorded location']);
   const shoplifting = page.locator('#cards .scorecard').first();
   await expect(shoplifting.locator('.scorecard__desc')).toHaveText('Theft of goods from a store (Larceny Theft – Shoplifting)');
-  await expect(shoplifting.locator('.primary__eyebrow')).toHaveText('Open theft reports');
+  await expect(page.locator('#cards .primary__eyebrow')).toHaveText(['Reports open at filing', 'Reports open at filing']);
   const mapY = await page.locator('#shoplifting-map-section').boundingBox();
   const vehY = await page.locator('#vehicle-context').boundingBox();
   expect(vehY.y).toBeGreaterThan(mapY.y);   // context sits after the KR map, not beside the KRs
@@ -49,6 +49,9 @@ test('renders the scorecards: primary reports stat, three comparisons, chart, ve
 
   // the context signal (vehicle) is badged and suppresses the arrests axis
   const vehicle = page.locator('.scorecard').nth(2);
+  await expect(vehicle.locator('.scorecard__desc')).toContainText('“Open or Active” when filed');
+  await expect(vehicle.locator('.scorecard__desc')).toContainText('attempted thefts and recovered vehicles');
+  await expect(vehicle.locator('.scorecard__desc')).toContainText('stolen outside San Francisco');
   await expect(vehicle.locator('.badge--context')).toContainText('Context');
   await expect(vehicle.locator('.context')).toHaveCount(0);
 
@@ -261,6 +264,9 @@ test('renders the vehicle-theft detail section: type mix, reported-hour histogra
   await page.goto('/theft/index.html', { waitUntil: 'domcontentloaded' });
   const detail = page.locator('#detail-sections .detail');
   await expect(detail).toHaveCount(1);
+  await expect(detail.locator('.detail__head')).toHaveText('Motor vehicle theft reports in depth · Northern');
+  await expect(detail.locator('.detail__note')).toContainText('from 2018 onward, regardless of their status when filed');
+  await expect(detail.locator('.detail__note')).toContainText('starts in 2021 and includes only reports marked “Open or Active” when filed');
 
   // vehicle-type mix bars (auto/truck/motorcycle/other) + a reported-hour histogram of 24 bars
   await expect(detail.locator('.tbar')).toHaveCount(4);
@@ -283,6 +289,8 @@ test('renders the shoplifting concentration map + scrubber (C/E)', async ({ page
   // the section exists with its mandatory single-store reporting caveat
   const section = page.locator('#shoplifting-map-section');
   await expect(section).toBeVisible();
+  await expect(section.locator('#sm-heading')).toHaveText('Shoplifting reports by intersection');
+  await expect(section.locator('.sm-lead')).toContainText('reports marked “Open or Active” when filed');
   await expect(section.locator('.sm-caveat')).toContainText(/one store/i);
 
   // the map is deferred (IntersectionObserver) — scroll it in, then it initializes
@@ -325,10 +333,13 @@ test('counting footnote opens without losing the district and explains separate 
   await expect(note.locator('summary')).toBeFocused();
   await expect(note.locator('summary')).toBeInViewport();
   await expect(note.getByText('Each police report counts once per measure.')).toBeVisible();
+  await expect(note).toContainText('A later arrest doesn’t change the status on the original report');
+  await expect(note).toContainText('whether the case is still open or who filed the report');
   await expect(note).toContainText('supplemental report');
   await expect(note).toContainText('counts separately');
   await expect(page).toHaveURL(/#mission$/);
   await expect(page.locator('#district-measure')).toContainText('Street robbery');
+  await expect(page.locator('#district-measure')).toContainText('regardless of their status when filed');
   for (const id of ['shoplifting', 'commercial', 'vehicle', 'excluded']) {
     const href = await page.locator(`#fn-${id} a`).getAttribute('href');
     expect(new URL(href).searchParams.get('$query')).toContain('count(distinct incident_id)');

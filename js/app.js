@@ -1,6 +1,6 @@
 import { loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
 import { dispatchBreakdown } from '../shared/dispatch.js';
-import { dealerArrestsNote, theftReportNote } from '../shared/measure-notes.js';
+import { dealerArrestsNote, localReportNote, theftReportNote } from '../shared/measure-notes.js';
 import { DISTRICT_KR3, allowsForLateReports, comparisonDates, comparisonNote, fraudNote,
   periodLabel, reportRevisions, yearChanges, yearRanges } from '../shared/report-changes.js';
 const locationData = {};
@@ -682,13 +682,11 @@ function renderMeasureCounts(id, { signal, label }) {
   const fmt = n => n.toLocaleString('en-US');
   const estimates = n => n ? `, including ${fmt(n)} located by address or intersection` : '';
   const ranges = yearRanges(aggregatesData[id], signal);
-  const cells = [];
   const periods = ranges.map(([start, end], i) => {
     const span = [start, end < cutoff ? end : cutoff];
     const dates = reportDate.formatRange(new Date(start), new Date(shiftDay(span[1], -1)));
     const r = reconcile(data, signal, currentDistrict, span);
     const shortDate = end > cutoff ? dates : periodLabel(span, i < 2).full;
-    cells.push(`<td><strong>${fmt(r.count)}</strong><br>${shortDate}</td>`);
     const local = isCitywide(currentDistrict) ? '' :
       `${fmt(r.count)} in the ${esc(currentDistrict)} district${estimates(r.inferred)}.<br>`;
     const excluded = [
@@ -702,18 +700,30 @@ function renderMeasureCounts(id, { signal, label }) {
       ${inputs.length > 1 ? esc(aggregatesData[id].signals[metric.source].label) + ' · ' : ''}
       <a href="${inputUrl(metric, span)}" target="_blank" rel="noopener">Total before location checks ↗</a> ·
       <a href="${inputUrl(metric, span, null, true)}" target="_blank" rel="noopener">Original records (up to 50,000) ↗</a>`).join('<br>');
-    return `<li><strong>${dates}</strong><br>${local}
-      ${city} ${excluded.length ? 'Excluded citywide · ' + excluded.join(' and ') + '.' : ''}<br>${links}</li>`;
+    return {
+      cell: `<td><strong>${fmt(r.count)}</strong><br>${shortDate}</td>`,
+      excluded: fmt(r.missing + r.outside),
+      detail: `<li><strong>${dates}</strong><br>${local}
+        ${city} ${excluded.length ? 'Excluded citywide · ' + excluded.join(' and ') + '.' : ''}<br>${links}</li>`,
+    };
   });
-  const lengths = ['2 weeks', '1 month', '3 months'];
+  const comparisons = ['2 weeks', '1 month', '3 months'].map((length, i) =>
+    ({ length, latest: periods[2*i], prior: periods[2*i+1] }));
+  const reportNote = DISTRICT_KR3[currentDistrict]?.signal === signal ? localReportNote : theftReportNote;
   return `<details class="location-coverage">
     <summary>${esc(label)}</summary>
     <table class="comparison-counts">
       <caption>${esc(label)} · ${esc(currentDistrict)}</caption>
       <thead><tr><th scope="col">Period</th><th scope="col">Latest</th><th scope="col">A year earlier</th></tr></thead>
-      <tbody>${lengths.map((length, i) => `<tr><th scope="row">${length}</th>${cells[2*i]}${cells[2*i+1]}</tr>`).join('')}</tbody>
+      ${comparisons.map(({ length, latest, prior }) => `<tbody>
+        <tr><th scope="row">${length}</th>${latest.cell}${prior.cell}</tr>
+        <tr class="comparison-exclusions">
+          <th scope="row" aria-label="Excluded citywide, ${length}">Excluded citywide</th>
+          <td>${latest.excluded}</td><td>${prior.excluded}</td>
+        </tr>
+      </tbody>`).join('')}
     </table>
-    ${id === 'theft' ? theftReportNote : ''}
+    ${id === 'theft' ? reportNote : ''}
     ${signal === 'fraud' ? `<p>${fraudNote}</p>` : ''}
     ${signal === 'dealer_arrests' ? dealerArrestsNote : dispatchBreakdown(aggregatesData[id], data, signal, currentDistrict)}
     ${signal === 'encampment' ? `<p>For 311 reports without usable coordinates, the location can come from an
@@ -723,8 +733,8 @@ function renderMeasureCounts(id, { signal, label }) {
       These estimated locations were most common in 2023 and 2024.
       The city changed its 311 reporting categories in June 2025.</p>` : ''}
     <p>The counts use ${sources.join(' and ')}. The live records may have changed since then.</p>
-    ${lengths.map((length, i) =>
-      `<strong>${length} compared with a year earlier</strong><ul>${periods[2*i]}${periods[2*i+1]}</ul>`).join('')}
+    ${comparisons.map(({ length, latest, prior }) =>
+      `<strong>${length} compared with a year earlier</strong><ul>${latest.detail}${prior.detail}</ul>`).join('')}
   </details>`;
 }
 

@@ -31,6 +31,12 @@ const direction = ([n, ref]) => Math.sign(n - ref);
 const pair = ([n, ref]) => `${n} vs ${ref}`;
 const percent = n => n == null ? 'No comparison' : (100 * n).toFixed(1) + '%';
 
+// Editing a card's wording must not clear notices from the last data refresh.
+function withoutCardCopy({ signals, ...data }) {
+  return { ...data, signals: Object.fromEntries(Object.entries(signals).map(
+    ([key, { label, desc, reported_label, noun, ...values }]) => [key, values])) };
+}
+
 export function compareSnapshots(previous, current) {
   const result = { version: VERSION, status: 'baseline', flags: [], coverage: [] };
   if (!previous?.data.revisions) return result;
@@ -41,7 +47,7 @@ export function compareSnapshots(previous, current) {
     return result;
   }
   const { data, locations } = current;
-  if (isDeepStrictEqual(old, data) && isDeepStrictEqual(previous.locations, locations)) {
+  if (isDeepStrictEqual(withoutCardCopy(old), withoutCardCopy(data)) && isDeepStrictEqual(previous.locations, locations)) {
     return revisions; // An offline rebuild of the same release keeps its notices.
   }
   if (data.generated < old.generated) throw Error('Theft inputs predate the committed snapshot');

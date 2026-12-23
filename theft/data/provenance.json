@@ -23,7 +23,7 @@
   "axes": {
     "reported": {
       "where": "resolution = 'Open or Active'",
-      "why": "Reports marked \u201cOpen or Active\u201d give an estimate of how often businesses report theft. The status alone doesn\u2019t identify who filed the report."
+      "why": "The goals count reports marked \u201cOpen or Active\u201d when filed. That status doesn\u2019t identify who filed the report."
     },
     "arrests": {
       "where": "resolution = 'Cite or Arrest Adult'",
@@ -33,7 +33,7 @@
   "signals": {
     "shoplifting": {
       "label": "Shoplifting",
-      "why": "More police patrols can lead to more citations or arrests even if the amount of shoplifting stays the same. The shoplifting total includes only reports marked \u201cOpen or Active.\u201d",
+      "why": "More police patrols can lead to more citations or arrests even if the amount of shoplifting stays the same. The shoplifting total includes only reports marked \u201cOpen or Active\u201d when filed.",
       "filter": "incident_subcategory = 'Larceny Theft - Shoplifting'",
       "dataset_id": "wg3w-h783",
       "citywide_query_url": "https://data.sf.gov/resource/wg3w-h783.json?%24query=SELECT+date_trunc_ym%28incident_date%29+AS+month%2C+count%28distinct+incident_id%29+AS+reports+WHERE+%28%28incident_subcategory+%3D+%27Larceny+Theft+-+Shoplifting%27%29+AND+resolution%3D%27Open+or+Active%27%29+AND+incident_date+%3E%3D+%272021-01-01%27+AND+incident_date+%3C+%272026-12-23%27+GROUP+BY+month+ORDER+BY+month"

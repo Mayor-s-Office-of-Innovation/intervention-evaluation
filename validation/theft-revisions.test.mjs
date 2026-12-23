@@ -47,6 +47,11 @@ test('a new rule, map or query starts a baseline and a repeat build keeps the pr
   saved.data.revisions = review;
   assert.ok(review.flags.length);
   assert.deepEqual(compareSnapshots(saved, now), review);
+  saved.data.signals.vehicle = { desc: 'Earlier wording' };
+  now.data.signals.vehicle = { desc: 'Revised wording' };
+  assert.deepEqual(compareSnapshots(saved, now), review);
+  add(now, 'shoplifting', '2026-05-21', 7);
+  assert.ok(compareSnapshots(saved, now).flags.some(f => f.before === 12 && f.after === 19));
 });
 
 test('the reconstructed June shoplifting change reverses the citywide comparison', () => {

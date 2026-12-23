@@ -4,6 +4,7 @@
 // fails this test. The hypothesis tool is linked statically from index.html.
 import { test, expect } from '../../tests/e2e-base.js';
 import { comparisonDates, yearChanges, yearRanges } from '../../shared/report-changes.js';
+import { reconcile } from '../../shared/locations.js';
 
 const DASHBOARDS = ['drug', 'unhoused', 'theft'];
 
@@ -211,6 +212,27 @@ test('Dates and counts opens the selected district and reconciles both years on 
   await expect(page.locator('#comparison-counts')).toHaveText('Dates and counts · Citywide');
 });
 
+test('shoplifting compares both years of citywide exclusions even in a single district', async ({ page }) => {
+  await page.goto('/#northern');
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  const locations = await (await page.request.get('/theft/data/locations.json')).json();
+  const ranges = yearRanges(data, 'shoplifting');
+  await page.getByRole('link', { name: 'Dates and counts', exact: true }).click();
+  for (const district of ['Northern', 'Citywide']) {
+    if (district === 'Citywide') await page.locator('.district-tab[data-district="Citywide"]').click();
+    const section = page.locator('#coverage-metrics details').filter({ has: page.locator('summary', { hasText: 'Shoplifting' }) });
+    await section.locator('summary').click();
+    await expect(section).toContainText('“Open or Active” when filed');
+    await expect(section).toContainText('A later arrest doesn’t change the status on the original report');
+    const table = section.locator('.comparison-counts');
+    const rows = ranges.map(span => reconcile(locations, 'shoplifting', district, span));
+    await expect(table.locator('td strong')).toHaveText(rows.map(r => r.count.toLocaleString('en-US')));
+    await expect(table.locator('.comparison-exclusions th')).toHaveText(Array(3).fill('Excluded citywide'));
+    await expect(table.locator('.comparison-exclusions td')).toHaveText(
+      rows.map(r => (r.eligible - r.included).toLocaleString('en-US')));
+  }
+});
+
 test('zero, small and unavailable counts stay distinct at every duration', () => {
   const data = { latest_complete_month: '2026-12', latest_complete_week: '2026-12-28',
     signals: { sample: { series: {}, series_weekly: {} } } };
@@ -322,6 +344,8 @@ test('the coverage footnote opens padded footer rows and preserves the selected 
   await expect(disclosure.getByText('Each incident counts once', { exact: true })).toHaveCount(1);
   await metrics.last().locator('summary').click();
   await expect(metrics.last().getByText('Each police report counts once per measure.')).toBeVisible();
+  await expect(metrics.last()).toContainText('regardless of their status when filed');
+  await expect(metrics.last()).not.toContainText('“Open or Active”');
   await expect(metrics.last()).toContainText('supplemental report');
   await expect(dealer).not.toContainText('supplemental report');
   for (const href of await metrics.last().locator('li a').filter({ hasText: 'Total before location checks' })

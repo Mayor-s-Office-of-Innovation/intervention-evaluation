@@ -2,8 +2,8 @@ import { DISTRICT_KR3, fraudNote, reportRevisions, withYearRanges, yearNote, yea
 import { loadLocations, coverage, comparisons, period, method, wireFootnotes } from '../../shared/locations.js';
 import { theftReportNote } from '../../shared/measure-notes.js';
 let locations;
-// Orchestration: render a per-signal card whose PRIMARY stat is theft reported by
-// businesses (latest full month + three reference comparisons + a 12-mo-trend badge),
+// Orchestration: render a per-signal card for reports open at filing
+// (latest full month + three reference comparisons + a 12-mo-trend badge),
 // then the chart, then arrests as secondary context. See ../plan.md §7.1 / D10 / D11.
 // Now supports multiple districts via hash routing (e.g., #central, #mission).
 import { loadAggregates, loadProvenance } from './data.js';
@@ -80,11 +80,11 @@ function renderDistrict() {
     ${yearTags(AGG, locations, extra.signal, active)}
     ${revisionNote(extra.signal)}
     ${coverage(locations, extra.signal, active, yearRanges(AGG, extra.signal), null, extra.label,
-      'These figures allow two full months for late reports. ' + (extra.signal === 'fraud'
+      'These counts include reports regardless of their status when filed and allow two full months for late reports. ' + (extra.signal === 'fraud'
         ? fraudNote + ' The two weeks cover the same weekdays 52 weeks apart. The longer periods compare the same months a year apart.'
         : yearNote))}` : '';
 
-  renderDetailSections(AGG, PROV);
+  renderDetailSections(AGG);
   renderExclusion(AGG);
   renderReportingNote(AGG);
   renderFootnotes(PROV);
@@ -209,7 +209,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const chartBlock = `
     <div class="chart-host" id="chart-${key}"></div>
     <div class="legend">
-      <span class="legend__item"><i style="background:var(--chart-monthly)"></i>Open reports by month</span>
+      <span class="legend__item"><i style="background:var(--chart-monthly)"></i>Reports open at filing</span>
       <span class="legend__item"><i style="background:var(--chart-trend);height:3px"></i>12-month average</span>
       ${noArrests ? '' : `<span class="legend__enforcement">
         <span class="legend__item"><i style="background:var(--chart-arrests)"></i>Reports with a citation or arrest</span>
@@ -277,7 +277,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   charts.push(() => drawChart(
     card.querySelector(`#chart-${key}`), agg.months, lines,
     { unsettledFromIdx: settledIdx + 1,
-      label: `${sig.label}. Monthly open reports and 12-month average.` +
+      label: `${sig.label}. Monthly counts of reports open at filing and 12-month average.` +
         (noArrests ? '' : ` Reports involving a citation or arrest are provisional from ${provisionalLabel} onward.`) },
   ));
 }
@@ -290,18 +290,18 @@ const TYPE_ORDER = [['auto', 'Auto'], ['truck', 'Truck'], ['motorcycle', 'Motorc
 const prettyCorner = s => s.replace(/\s*\\\s*/g, ' & ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 const hourLabel = i => ({ 0: '12a', 6: '6a', 12: '12p', 18: '6p' }[i] || '');
 
-function renderDetailSections(agg, prov) {
+function renderDetailSections(agg) {
   const host = document.getElementById('detail-sections');
   if (!host) return;
   const html = [];
-  for (const [key, sig] of Object.entries(agg.signals)) {
+  for (const sig of Object.values(agg.signals)) {
     const d = sig.detail?.[active];
-    if (d) html.push(detailSection(key, sig, d, prov));
+    if (d) html.push(detailSection(sig, d, agg.months[0].slice(0, 4)));
   }
   host.innerHTML = html.join('');
 }
 
-function detailSection(key, sig, d, prov) {
+function detailSection(sig, d, chartStartYear) {
   const startYear = (d.start || '2018').slice(0, 4);
   const tm = d.type_mix;
   const untypedPct = tm.total ? Math.round((tm.untyped / tm.total) * 100) : 0;
@@ -339,11 +339,11 @@ function detailSection(key, sig, d, prov) {
     </div>`).join('');
 
   const queries = coverage(locations,'vehicle_detail',active,[[d.start,locations.metrics.vehicle_detail.end]],
-    null,'Vehicle detail','All resolutions. Type comes from the incident description. Hour uses the recorded incident time. Top intersections omit blank names.');
-  return `<section class="detail" aria-label="${sig.label} detail — ${active}">
-    <h2 class="detail__head">${sig.label} in depth · ${active}</h2>
-    <p class="detail__note">This breakdown includes all vehicle theft reports since ${startYear},
-      including attempts and recoveries. The trend above uses open reports since 2021.</p>
+    null,'Vehicle detail','Type comes from the incident description. Hour uses the recorded incident time. Top intersections omit blank names.');
+  return `<section class="detail" aria-labelledby="vehicle-detail-heading">
+    <h2 id="vehicle-detail-heading" class="detail__head">${sig.reported_label} in depth · ${active}</h2>
+    <p class="detail__note">This breakdown includes reports from ${startYear} onward, regardless of their status when filed.
+      The chart above starts in ${chartStartYear} and includes only reports marked “Open or Active” when filed.</p>
 
     <div class="detail-grid">
       <div class="dt-panel">

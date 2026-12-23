@@ -11,8 +11,10 @@ readers when the data was refreshed. Each comparison has its own cutoff.
 
 The homepage’s **Dates and counts** link opens the existing footer, focuses
 the selected district’s heading and preserves the district in the URL. Choose
-a measure to see both years in a table. The source links and exclusion counts
-below it give the full dates for each period. Short hover titles remain available.
+a measure to see both years in a table. Each pair of counts has a row for
+[citywide exclusions](theft-report-scope.md#citywide-location-exclusions).
+The details below give the reasons, full dates and source links for each period.
+Short hover titles remain available.
 The full card still opens its dashboard.
 
 | Earlier count | Latest count | Display | Reason |

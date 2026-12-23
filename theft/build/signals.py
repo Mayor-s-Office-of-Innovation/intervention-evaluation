@@ -5,8 +5,8 @@ Two merchant signals (../plan.md D1):
   • commercial  — Burglary-Commercial + Robbery-Commercial, lumped (../plan.md §3.2)
 
 Each is read on two axes (../plan.md §3.5 / D7):
-  • reported = victim/business reports  → resolution = 'Open or Active'   (good = down)
-  • arrests  = enforcement actions       → resolution = 'Cite or Arrest Adult' (good = up)
+  • reported = reports open at filing   → resolution = 'Open or Active'
+  • arrests  = reports of enforcement   → resolution = 'Cite or Arrest Adult'
 """
 
 DATASET = "wg3w-h783"
@@ -30,7 +30,7 @@ SIGNALS = {
         "desc": "Theft of goods from a store (Larceny Theft – Shoplifting)",
         "where": "incident_subcategory = 'Larceny Theft - Shoplifting'",
         "why": "More police patrols can lead to more citations or arrests even if the amount of "
-               "shoplifting stays the same. The shoplifting total includes only reports marked “Open or Active.”",
+               "shoplifting stays the same. The shoplifting total includes only reports marked “Open or Active” when filed.",
     },
     "commercial": {
         "label": "Commercial burglary & robbery",
@@ -49,7 +49,8 @@ SIGNALS = {
     # signals it has no meaningful arrests axis (MVT arrests are near-zero), so the card suppresses arrests.
     "vehicle": {
         "label": "Motor vehicle theft reports by recorded location",
-        "desc": "These reports include attempted thefts and recovered vehicles. A vehicle stolen "
+        "desc": "The chart includes reports marked “Open or Active” when filed. "
+                "These include attempted thefts and recovered vehicles. A vehicle stolen "
                 "outside San Francisco can appear here if police found it in the city.",
         "where": "incident_category = 'Motor Vehicle Theft'",
         "context_only": True,          # not a KR; header does not badge it KR3
