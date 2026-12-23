@@ -119,14 +119,7 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 /* ───────────── Top success cards (compact, clickable → focus the chart) ───────────── */
 /* flex:none so app-main's wa-stack (flex column) can't shrink the grid below its content */
 .summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: .9rem; flex: none; align-items: stretch; }
-.summary-footnotes {
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: .4rem .9rem;
-  font-size: .8rem; margin-top: -.85rem;
-}
-.summary-footnotes a { width: fit-content; color: var(--muted); text-decoration: underline; text-underline-offset: .18em; }
-.summary-footnotes a:hover { color: var(--text); }
-.methodology summary, #queries-311 { scroll-margin-top: 1rem; }
-@media (max-width: 560px) { .summary-footnotes { grid-template-columns: 1fr; } }
+#queries-311 { scroll-margin-top: 1rem; }
 @media (max-width: 560px) { .summary { grid-template-columns: 1fr; } }
 .scard {
   height: auto; min-width: 0; white-space: normal; justify-content: flex-start;
@@ -377,10 +370,6 @@ html.wa-dark .leaflet-popup-close-button:hover { color: var(--text); }
 .methodology p, .meth-list { max-width: 92ch; margin: .5rem 0; }
 .meth-list { padding-left: 1.25rem; }
 .meth-list li + li { margin-top: .35rem; }
-.methodology .location-coverage { font: inherit; }
-.methodology .location-coverage summary { padding-block: .75rem; text-wrap: balance; }
-.methodology .location-coverage summary::after { flex-shrink: 0; }
-.methodology .location-coverage li { margin-bottom: 1rem; }
 .app-footer, .query-links { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; }
 .app-footer { padding-top: 1.25rem; border-top: 1px solid var(--c-line); }
 .app-footer h3 { flex-basis: 100%; margin: 0; }

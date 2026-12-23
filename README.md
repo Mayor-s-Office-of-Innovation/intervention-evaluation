@@ -62,8 +62,8 @@ Safety Pod — OKR Dashboards"* — at `http://localhost:8090/`. It links the li
 
 | Tool | Path | What it is | Plan |
 |------|------|-----------|------|
-| **Drug activity** | [`/drug/`](drug/) | Drug activity by district — community 911 reports (↓) + dealer arrests (↑), arrest-composition, displacement map, **time scrubber** | [drug/plan.md](drug/plan.md) · [plan-scrubber.md](drug/plan-scrubber.md) |
-| **Unhoused presence** | [`/unhoused/`](unhoused/) | Encampment (311) + 911 unhoused calls by district, HSOC response, displacement map, **time scrubber** | [unhoused/plan.md](unhoused/plan.md) |
+| **Drug activity** | [`/drug/`](drug/) | Drug-related dispatch records (↓) and dealer arrests (↑), monthly offense charts and hotspot map | [drug/plan.md](drug/plan.md) · [Dispatch sources](docs/dispatch-sources.md) |
+| **Unhoused presence** | [`/unhoused/`](unhoused/) | 311 reports and unhoused dispatch records by district, HSOC response and hotspot map | [unhoused/plan.md](unhoused/plan.md) · [Dispatch sources](docs/dispatch-sources.md) |
 | **Theft** | [`/theft/`](theft/) | Theft reported by merchants (victim-reported), arrests as context | [theft/plan.md](theft/plan.md) |
 | **Muni stops & shelters** | [`/stops/`](stops/) | Any Muni stop: 311 encampment, 311 shelter maintenance, 911 unhoused, 911 drug at the stop vs. neighbours + routes/boardings/walk-to-next-stop; leadership concern-list overlay | [stops/plan.md](stops/plan.md) |
 | **OKR map** | [`/okr-map/`](okr-map/) | Draft mapping of the OKR spreadsheet → dashboards | — |

@@ -91,6 +91,29 @@ test('scrubbing the window reclassifies the map', async ({ page }) => {
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('headline footnotes open the matching sources and preserve the district and hours', async ({ page }) => {
+  await page.goto(url('mission'));
+  const links = page.locator('#summary-cards + .summary-footnotes a');
+  await expect(links).toHaveText(['How drug-related dispatch records are counted', 'How dealer arrests are counted']);
+  await expect(page.locator('#summary-cards + .coverage-notes')).toHaveCount(0);
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  const before = page.url();
+  for (const [i, id] of ['counts-dispatch', 'counts-dealer'].entries()) {
+    const note = page.locator(`#methodology #${id}`);
+    await expect(note).toHaveJSProperty('open', false);
+    await links.nth(i).press('Enter');
+    await expect(note).toHaveJSProperty('open', true);
+    await expect(note.locator('summary')).toBeFocused();
+    await expect(note.locator('summary')).toBeInViewport();
+    await expect(note.locator('summary')).toContainText('night');
+    await expect(note).toContainText('Mission');
+    await expect(note.locator('a').first()).toHaveAttribute('href', /date_extract_hh/);
+    await expect(page).toHaveURL(before);
+  }
+  await expect(page.locator('#counts-dispatch')).toContainText('311 via HSOC');
+  await expect(page.locator('#counts-dealer')).toContainText(AGG.latest_settled_month + '-01');
+});
+
 test('offense histories stay below both maps and use separate counts on a common scale', async ({ page }) => {
   await page.goto(url('northern'));
   const panel = page.locator('#offense-history');

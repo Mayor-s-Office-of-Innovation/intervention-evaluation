@@ -17,6 +17,7 @@ mkdirSync(data,{recursive:true});
 if (dash !== 'theft') copyFileSync(new URL('../data/police_districts.geojson',import.meta.url),new URL('police_districts.geojson', data));
 
 function assign(key) {
+  const dispatch = ['cfs_homeless','cfs_sitlie','cfs_drug'].includes(key);
   const spec = JSON.parse(readFileSync(file(key+'_source.json')));
   const raw = readFileSync(file(key+'_raw.json'));
   if (spec.sha256 !== sha(raw)) throw Error('Snapshot mismatch: ' + key);
@@ -31,8 +32,11 @@ function assign(key) {
     if (dt.slice(0,10) < spec.start.slice(0,10) || dt.slice(0,10) >= spec.end)
       throw Error('Record outside extract window: '+key);
     const point = {district:null,lat:null,lng:null,...placement(r,reference)};
+    if (dispatch && !['N','HSOC'].includes(r.onview_flag))
+      throw Error('Missing or unknown dispatch source: '+key+' '+id);
     const prior = rows.get(id);
     if (prior) {
+      if (dispatch && prior.origin !== r.onview_flag) throw Error('Conflicting dispatch sources: '+key+' '+id);
       if (!spec.distinct || prior.recorded !== (r.police_district?.toUpperCase() || null) ||
           prior.date !== dt.slice(0,10) || prior.district !== point.district ||
           prior.lat !== point.lat || prior.lng !== point.lng || prior.hour !== Number(dt.slice(11,13)))
@@ -43,6 +47,7 @@ function assign(key) {
     const rec = {id, date:dt.slice(0,10), ym:dt.slice(0,7), hour:Number(dt.slice(11,13)),
       ...point, recorded:r.police_district?.toUpperCase() || null};
     rec.recovered = rec.method === 'address' || rec.method === 'intersection';
+    if (dispatch) rec.origin = r.onview_flag;
     if (spec.detail.length) rec.detail = details;
     if (dash === 'theft') {
       Object.assign(rec, {resolution:r.resolution, description:r.incident_description,
@@ -78,6 +83,7 @@ function assign(key) {
       const pos = names.indexOf(district);
       if (pos < 0) throw Error(district);
       day.districts[pos]++;
+      if (rec.origin === 'HSOC') bump(day.hsoc ??= {}, pos);
       if (recovered) bump(day.inferred, pos);
     } else bump(day.excluded, reason);
     const y = s.years[date.slice(0,4)] ??= {eligible:0, native:{}, previous:{}, direct:{}, final:{},
@@ -108,7 +114,10 @@ function assign(key) {
   for (const [metric, {daily,years}] of Object.entries(sections)) {
     const history = Object.keys(daily).sort().map(k => {
       const {districts,inferred,excluded} = daily[k];
-      return [k,...districts,inferred,excluded];
+      const row = [k,...districts,inferred,excluded];
+      // Only these three dispatch series have exactly two possible sources.
+      if (dispatch) row.push(daily[k].hsoc || {});
+      return row;
     });
     metrics[metric] = {history,years};
   }

@@ -208,9 +208,9 @@ export function setupHotspotPeriods(agg, meta, onChange) {
 
 export function hotspotNote(periods, signal, hot, monthly) {
   const source = {
-    cfs_drug: 'This map uses community reports of drug activity. Arrests are excluded.',
+    cfs_drug: 'This map uses drug-related dispatch records. Arrests are excluded.',
     encampment: 'The 311 total combines encampment and unhoused reports across the mid-2025 category change.',
-    cfs_presence: 'The 911 total includes homeless complaints and sit/lie enforcement calls.',
+    cfs_presence: 'The dispatch total includes Homeless Complaint and Sit/Lie Enforcement records.',
   }[signal];
   let district = 'Each block is compared with the change in its own district.';
   const ratio = monthly && districtTide(monthly, periods.win, periods.base);

@@ -278,7 +278,7 @@ if __name__ == "__main__":
                         f"only after supervisor approval, so the {SETTLE_LAG_MONTHS} most recent complete "
                         f"months under-report and are shown shaded; the arrest cards evaluate the latest "
                         f"settled month ({latest_settled}), and the homepage 2-week figure reflects the "
-                        f"latest settled fortnight ({latest_settled_week}). Community 911 calls and 311 "
+                        f"latest settled fortnight ({latest_settled_week}). Drug-related dispatch records and 311 "
                         f"needle reports are creation-stamped (no lag) — only the in-progress month is partial."),
         "note": "Each signal lists its dataset and a runnable Socrata query so every number ties back to "
                 "source data (plan D7).",

@@ -32,7 +32,7 @@
       <p class="okr-kr-label">Key Results</p>
       <ul class="okr-krs" aria-label="Key results">
         <li class="okr-kr okr-kr--down"><span class="okr-kr__dir" aria-hidden="true">↓</span>
-          <span class="okr-kr__text"><strong>Reduce</strong> 911 drug related complaints</span></li>
+          <span class="okr-kr__text"><strong>Reduce</strong> drug-related dispatch records</span></li>
         <li class="okr-kr okr-kr--up"><span class="okr-kr__dir" aria-hidden="true">↑</span>
           <span class="okr-kr__text"><strong>Increase</strong> dealer arrests that disrupt supply</span></li>
       </ul>
@@ -57,6 +57,11 @@
 
     <!-- Two co-headline cards: drug-activity reports (want DOWN) + dealer arrests (want UP). -->
     <section class="summary" id="summary-cards" aria-label="Headline metrics"></section>
+
+    <nav class="summary-footnotes" aria-label="Report counts and sources">
+      <a href="#counts-dispatch">How drug-related dispatch records are counted</a>
+      <a href="#counts-dealer">How dealer arrests are counted</a>
+    </nav>
 
     <!-- Citywide context for the focused signal — slim, full-width, above the chart. -->
     <section id="citywide-card" class="citywide-card" aria-label="Citywide context"></section>
@@ -110,7 +115,7 @@
         <h2 class="panel__title">Where reports are appearing recently</h2>
         <div class="map-controls" id="ra-recency" role="group" aria-label="Recency window"></div>
       </div>
-      <p class="ra-lead">Community drug-activity calls over the last few weeks, by <strong>place</strong> and <strong>time of day</strong>. Click a hex to see the corners inside it; click or drag across the hour bars to filter the map by time.</p>
+      <p class="ra-lead">Drug-related dispatch records over the last few weeks, by <strong>place</strong> and <strong>time of day</strong>. Click a hex to see the corners inside it. Click or drag across the hour bars to filter the map by time.</p>
       <p class="repro-note">Live map · source coordinates only. Reports located by address or intersection contribute to the historical totals and block map only.</p>
       <div id="ra-status" class="ra-status" hidden></div>
       <div id="ra-body" hidden>
@@ -148,8 +153,8 @@
 
     <div id="status" class="status" hidden></div>
 
-    <section id="methodology" class="methodology">
-      <h2 class="methodology__title">What’s included, what’s left out — and why</h2>
+    <section id="methodology" class="methodology" aria-labelledby="summary-sources">
+      <h2 class="methodology__title" id="summary-sources">Report counts and sources</h2>
       <div id="methodology-body"></div>
     </section>
 

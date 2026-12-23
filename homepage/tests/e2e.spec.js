@@ -117,8 +117,8 @@ test('KR tickers show three YoY change chips (2wk / 1mo / 3mo) on baked cards', 
   const cols = await page.locator('.kr-ticker--header').first().locator('.kr-ticker__col').allTextContents();
   expect(cols.map(c => c.trim())).toEqual(['2wk', '1mo', '3mo']);
 
-  // A baked KR row (drug "911 drug complaints" reads the local aggregates.json) renders three badges.
-  const row = page.locator('.kr-ticker', { hasText: '911 drug complaints' }).first();
+  // A baked KR row (drug "Drug-related dispatch records" reads the local aggregates.json) renders three badges.
+  const row = page.locator('.kr-ticker', { hasText: 'Drug-related dispatch records' }).first();
   const badges = row.locator('.kr-ticker__badge');
   await expect(badges).toHaveCount(3);
   await expect(badges.nth(0)).toHaveAttribute('title', /^The latest two weeks compared with a year earlier/);
@@ -164,6 +164,49 @@ test('homepage changes match the same district and dates on each dashboard', asy
       const titles = await tags.evaluateAll(els => els.map(el => el.title));
       row.ranges.forEach((range, i) => expect(titles[Math.floor(i / 2)]).toContain(range));
     }
+  }
+});
+
+test('dispatch sources match both dashboards for all three comparison periods', async ({ page }) => {
+  await page.goto('/index.html#citywide');
+  await page.locator('#location-coverage > summary').click();
+  const measures = [
+    ['cfs_presence', 'unhoused', 'Unhoused dispatch records'],
+    ['cfs_drug', 'drug', 'Drug-related dispatch records'],
+  ];
+  const values = async panel => {
+    const result = [];
+    for (const i of [1, 0, 2]) {
+      await panel.locator('label').nth(i).click();
+      const table = panel.locator('table:visible');
+      await expect(table.locator('tbody th')).toHaveText(['911 dispatch center', '311 via HSOC', 'Total']);
+      const cells = await table.locator('tbody td').allTextContents();
+      const num = i => Number(cells[i].replaceAll(',', ''));
+      for (const j of [0, 1]) expect(num(j) + num(j+3)).toBe(num(j+6));
+      result.push(cells);
+    }
+    return result;
+  };
+  const home = {};
+  for (const [key, , label] of measures) {
+    await expect(page.locator(`[data-signal="${key}"] .kr-ticker__label`)).toHaveText(label);
+    const block = page.locator(`[data-dispatch="${key}"]`);
+    await block.locator('..').locator('summary').click();
+    await expect(block.locator('caption:visible')).toContainText('1 month');
+    home[key] = await values(block);
+  }
+  for (const [key, slug, label] of measures) {
+    await page.goto('/' + slug + '/#citywide');
+    await expect(page.locator(`[data-focus="${key}"] .scard__label`)).toContainText(label);
+    const block = page.locator(`[data-dispatch="${key}"]`);
+    await block.locator('..').locator('summary').click();
+    expect(await values(block)).toEqual(home[key]);
+    await page.locator('#tod-controls [data-tod="night"]').click();
+    await expect(block.locator('caption:visible')).toContainText('Day only · 3 months');
+    const tag = page.locator(`[data-signal="${key}"] .year-tag`).last();
+    const counts = (await tag.getAttribute('title')).split(' · ').slice(1).map(text => text.split(' ')[0]);
+    expect((await block.locator('table:visible tbody tr').last().locator('td').allTextContents()).slice(0,2))
+      .toEqual(counts.reverse());
   }
 });
 

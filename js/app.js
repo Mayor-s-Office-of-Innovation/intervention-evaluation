@@ -1,4 +1,5 @@
 import { loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
+import { dispatchBreakdown } from '../shared/dispatch.js';
 import { DISTRICT_KR3, TWO_WK_MIN_BASE, allowsForLateReports, yearChanges, yearRanges } from '../shared/report-changes.js';
 const locationData = {};
 import { parseTSV, groupBy } from './tsv.js';
@@ -15,7 +16,7 @@ const OKR_DEFS = {
     eyebrow: 'Drug activity',
     dataPath: './drug/data/aggregates.json',
     krs: [
-      { signal: 'cfs_drug', label: '911 drug complaints' },
+      { signal: 'cfs_drug', label: 'Drug-related dispatch records' },
       { signal: 'dealer_arrests', label: 'Dealer arrests' },
     ]
   },
@@ -27,7 +28,7 @@ const OKR_DEFS = {
     dataPath: './unhoused/data/aggregates.json',
     krs: [
       { signal: 'encampment', label: '311 encampment & unhoused reports' },
-      { signal: 'cfs_presence', label: '911 unhoused calls' },
+      { signal: 'cfs_presence', label: 'Unhoused dispatch records' },
     ]
   },
   theft: {
@@ -74,6 +75,9 @@ const WORKING_LABELS = { yes: 'Working', no: 'Not working', inconclusive: 'Incon
 
 // Map KR labels to their parent OKR for color-coding
 const KR_TO_OKR = {
+  'Drug-related dispatch records': 'drug',
+  'Unhoused dispatch records': 'unhoused',
+  // Keep historical intervention labels working.
   '911 drug complaints': 'drug',
   'Dealer arrests': 'drug',
   '311 encampment & unhoused reports': 'unhoused',
@@ -684,6 +688,7 @@ function renderMeasureCounts(id, { signal, label }) {
   });
   return `<details class="location-coverage">
     <summary>${esc(label)}</summary>
+    ${dispatchBreakdown(aggregatesData[id], data, signal, currentDistrict)}
     ${signal === 'encampment' ? `<p>For 311 reports without usable coordinates, the location can come from an
       <a href="https://data.sf.gov/d/3mea-di5p" target="_blank" rel="noopener">address</a> or
       <a href="https://data.sf.gov/d/jfxm-zeee" target="_blank" rel="noopener">intersection</a>.
@@ -736,8 +741,9 @@ function renderMethodology() {
     <p>Dates vary because some reports take longer to arrive. The weekly updates for fraud, dog bites and street robbery
     skip the two most recent full months of SFPD incident reports.
     For those three measures, the 2-week count ends on the last day of the month shown. Other measures use two full Monday–Sunday weeks.</p>
-    <p>911 unhoused calls include community reports that SFPD classified as “Homeless Complaint” or
-    “Sit/Lie Enforcement.” Each call counts once.</p></details>`;
+    <p>Both dispatch measures include records from the 911 dispatch center and 311 requests routed through
+    the Healthy Streets Operations Center (HSOC). Open the dispatch counts above to compare the two sources.
+    A 311 request can also lead to a dispatch, so adding the two unhoused measures can count the same situation twice.</p></details>`;
 }
 
 async function init() {

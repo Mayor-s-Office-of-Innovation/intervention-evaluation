@@ -1,11 +1,12 @@
 import { withYearRanges, yearNote, yearTags } from '../../shared/report-changes.js';
-import { coverage, reconcile, placeCoverage, period, comparisons, method, loadLocations } from '../../shared/locations.js';
+import { dispatchBreakdown } from '../../shared/dispatch.js';
+import { coverage, reconcile, placeCoverage, period, comparisons, method, loadLocations, wireFootnotes } from '../../shared/locations.js';
 let locations;
 // ──────────────────────────────────────────────────────────────────────
 // Orchestration — per-district pages (hash router) over the pre-baked JSON.
 // Consolidated layout (plan D15): two compact SUCCESS cards (Encampments,
-// 911 unhoused calls — want DOWN), one focused chart with a selector
-// (Aggregate=sum · Encampment · 911), a detail strip under it, and HSOC as a
+// unhoused dispatch records — want DOWN), one focused chart with a selector
+// (Aggregate=sum · Encampment · Dispatch), a detail strip under it, and HSOC as a
 // RESPONSE signal below (the theft-arrests analog — not a success target, D8).
 // Plus the interactive transition map (D11/D12) and the methodology footnote (D7).
 // ──────────────────────────────────────────────────────────────────────
@@ -38,7 +39,7 @@ const RECENT_SIGNALS = [
     key: 'cfs_presence', dataset: '2zdj-bwza', dateCol: 'received_datetime',
     where: "call_type_final_desc IN ('SIT/LIE ENFORCEMENT','HOMELESS COMPLAINT') AND onview_flag IN ('N','HSOC') AND dup_cad_number IS NULL",
     geo: { kind: 'point', col: 'intersection_point' }, nameCol: 'intersection_name',
-    label: '911 presence calls (sit/lie + homeless)', chip: '911 presence',
+    label: 'Unhoused dispatch records', chip: 'Unhoused dispatch records',
   },
 ];
 
@@ -100,7 +101,7 @@ const lastIdx = () => monthIndex(AGG, AGG.latest_complete_month);
 const seriesBlock = node => (todFilter === 'both' ? node.series : (node.series_tod?.[todFilter] || node.series));
 const seriesFor = (sigKey, dist) => seriesBlock(AGG.signals[sigKey])[dist];
 const groupSeries = (gKey, dist) => seriesBlock(AGG.groups[gKey])[dist];
-// Aggregate = summed total: encampment union (311) + 911 group. Distinct channels, no overlap (D15).
+// This sum counts records. A 311 request and a dispatch can concern the same situation.
 const aggSeries = dist => seriesFor('encampment', dist).map((v, i) => v + groupSeries('cfs_presence', dist)[i]);
 
 // verdict: lower is better for presence signals
@@ -116,11 +117,11 @@ const dirClass = x => (x == null ? 'delta-flat' : x < -0.005 ? 'delta-good' : x 
 // What the focused chart shows.
 function focusInfo() {
   if (focus === 'aggregate') return {
-    series: aggSeries, label: 'All reports — 311 + 911 combined', breaks: [],
-    note: 'This total adds 311 requests and 911 calls. If someone contacts both services about the same situation, it counts twice.',
+    series: aggSeries, label: 'All reports — 311 requests and dispatch records', breaks: [],
+    note: 'This total adds 311 requests and dispatch records. When a request leads to a dispatch, the same situation can count twice.',
   };
   if (focus === 'cfs_presence') return {
-    series: d => groupSeries('cfs_presence', d), label: '911 unhoused calls', breaks: [],
+    series: d => groupSeries('cfs_presence', d), label: AGG.groups.cfs_presence.label, breaks: [],
     note: AGG.groups.cfs_presence.note,
   };
   const k = encOnly ? 'encampment_only' : 'encampment';
@@ -154,12 +155,13 @@ function renderSummary() {
   const headlines = ['encampment', 'cfs_presence'];
   const notes = placeCoverage($('#summary-sources'), headlines.map(k =>
     coverage(locations, k, active, withYearRanges(comparisons(AGG.months[lastIdx()]), AGG, k), todFilter,
-      `${(AGG.signals[k] || AGG.groups[k]).label} · ${prettyMonth(AGG.latest_complete_month)}`, yearNote, { inMethodology: true })).join(''));
+      `${(AGG.signals[k] || AGG.groups[k]).label} · ${prettyMonth(AGG.latest_complete_month)}`, yearNote,
+      { inMethodology: true, breakdown: dispatchBreakdown(AGG, locations, k, active, todFilter) })).join(''));
   notes.children[0].id = 'counts-311';
   notes.children[1].id = 'counts-911';
   $('#summary-cards').innerHTML =
     summaryCard('encampment', '311 encampment and unhoused reports', seriesFor('encampment', active), 'var(--c-red)') +
-    summaryCard('cfs_presence', '911 unhoused calls', groupSeries('cfs_presence', active), 'var(--c-orange)');
+    summaryCard('cfs_presence', AGG.groups.cfs_presence.label, groupSeries('cfs_presence', active), 'var(--c-orange)');
   $('#summary-cards').querySelectorAll('.scard').forEach(b =>
     b.onclick = () => setFocus(b.dataset.focus));
   updateEncBreakdown();
@@ -248,7 +250,7 @@ function renderFocusChart() {
 }
 
 function buildChartSelector() {
-  const opts = [['aggregate', 'Aggregate'], ['encampment', '311 encampment & unhoused'], ['cfs_presence', '911 unhoused calls']];
+  const opts = [['aggregate', 'Aggregate'], ['encampment', '311 encampment & unhoused'], ['cfs_presence', AGG.groups.cfs_presence.label]];
   $('#chart-selector').innerHTML = opts.map(([k, lab]) =>
     `<button class="seg ${focus === k ? 'is-active' : ''}" data-f="${k}">${lab}</button>`).join('');
   $('#chart-selector').querySelectorAll('.seg').forEach(b => b.onclick = () => setFocus(b.dataset.f));
@@ -282,10 +284,12 @@ function renderHSOC() {
       <span class="rb__role">City response effort · not a success metric</span>
     </div>
     <div class="rb__body">
-      <div class="rb__num">${cur.toLocaleString()}<small>HSOC-routed calls · ${prettyMonth(AGG.latest_complete_month)}</small></div>
+      <div class="rb__num">${cur.toLocaleString()}<small>311 via HSOC · All dispatch types · ${prettyMonth(AGG.latest_complete_month)}</small></div>
       <span class="verdict verdict-context">12-mo ${t ? fmtPct(t.pct) : '—'}</span>
     </div>
-    <p class="rb__note">${read}</p>`;
+    <p class="rb__note">${read}</p>
+    <p class="rb__note">This count includes the “311 via HSOC” records in the unhoused dispatch total.
+      Adding the two totals would count those records twice.</p>`;
 }
 
 // ── render the district ──
@@ -389,11 +393,11 @@ async function renderMap() {
   }
 }
 
-// ── map signal toggle (encampment / 911) ──
+// ── map signal toggle (encampment / dispatch) ──
 function buildMapControls() {
   $('#map-controls').innerHTML = `
     <button class="seg ${mapSignal === 'encampment' ? 'is-active' : ''}" data-s="encampment">311 encampment &amp; unhoused</button>
-    <button class="seg ${mapSignal === 'cfs_presence' ? 'is-active' : ''}" data-s="cfs_presence">911 unhoused calls</button>`;
+    <button class="seg ${mapSignal === 'cfs_presence' ? 'is-active' : ''}" data-s="cfs_presence">${AGG.groups.cfs_presence.label}</button>`;
   $('#map-controls').querySelectorAll('.seg').forEach(b =>
     b.onclick = async () => { mapSignal = b.dataset.s; buildMapControls(); await renderMap(); notifyState(); });
 }
@@ -518,18 +522,21 @@ function renderMethodology() {
       ${query(unhoused_individual, 'Monthly homelessness-related requests')}
     </div>
 
-    <h3>Which 911 calls count?</h3>
-    <p>Each call from the public counts once if police recorded its final type as <strong>Homeless Complaint</strong> or
-      <strong>Sit/Lie Enforcement</strong>. A Sit/Lie call alone does not establish whether someone is unhoused.</p>
+    <h3>Which dispatch records count?</h3>
+    <p>Each dispatch ID counts once if its final type is <strong>Homeless Complaint</strong> or
+      <strong>Sit/Lie Enforcement</strong>. A Sit/Lie record alone cannot establish whether someone is unhoused.</p>
+    <p>These records come from the 911 dispatch center or from 311 via the Healthy Streets Operations Center (HSOC).
+      The counts exclude records marked as duplicates and incidents initiated by officers in the field.</p>
     <div class="query-links">
-      ${query(cfs_homeless, 'Monthly Homeless Complaint calls')}
-      ${query(cfs_sitlie, 'Monthly Sit/Lie Enforcement calls')}
+      ${query(cfs_homeless, 'Monthly Homeless Complaint dispatch records')}
+      ${query(cfs_sitlie, 'Monthly Sit/Lie Enforcement dispatch records')}
     </div>
 
-    <h3>Why are outreach calls shown separately?</h3>
-    <p>The outreach count includes every call routed to the Healthy Streets Operation Center (HSOC), regardless of call type.
-      Some also appear in the 911 total. Adding the two totals would count those calls twice.</p>
-    <div class="query-links">${query(hsoc, 'Monthly calls routed to HSOC')}</div>
+    <h3>Why is HSOC shown separately?</h3>
+    <p>The HSOC count covers all dispatch types routed through HSOC, including both types above.
+      Adding it to the unhoused dispatch total would count those records twice.
+      A dispatch record alone cannot confirm that someone received outreach services.</p>
+    <div class="query-links">${query(hsoc, 'Monthly dispatch records routed through HSOC')}</div>
 
     <h3>Which other 311 reports are excluded?</h3>
     <p>Needles and syringes alone give no indication of a person’s housing situation.
@@ -539,7 +546,7 @@ function renderMethodology() {
     <h3>How the recent activity map works</h3>
     <p>This map loads directly from DataSF each time it opens, so it may show newer reports.
       The last 1, 2, 4 or 8 weeks end on the most recent report date in the data.
-      The map uses the same 311 and 911 categories and shows reports with coordinates in the selected area.
+      The map uses the same 311 and dispatch categories and shows reports with coordinates in the selected area.
       Each hexagon marks an approximate area. Several reports may describe the same event.</p>
 
     <h3>Dates and comparisons</h3>
@@ -575,17 +582,7 @@ async function main() {
     wireSearch();
     buildMapTodFilter();
     renderMethodology();
-    // The URL hash identifies the district. Navigate within this page without replacing it.
-    for (const link of document.querySelectorAll('.summary-footnotes a, #enc-footnote a[href^="#"]')) {
-      link.addEventListener('click', event => {
-        event.preventDefault();
-        const note = $(link.hash);
-        if (note.matches('details')) note.open = true;
-        const target = note.querySelector('summary') || note;
-        target.focus({ preventScroll: true });
-        target.scrollIntoView({ block: 'start', behavior: 'instant' });
-      });
-    }
+    wireFootnotes('.summary-footnotes a, #enc-footnote a[href^="#"]');
     $('#enc-only-toggle').addEventListener('change', (e) => { encOnly = e.target.checked; renderFocusChart(); });
     $('#enc-why').addEventListener('click', () => {
       const fn = $('#enc-footnote'), btn = $('#enc-why'), open = fn.hidden;

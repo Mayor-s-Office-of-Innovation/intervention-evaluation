@@ -70,7 +70,7 @@
   },
   "signals": {
     "cfs_drug": {
-      "label": "Drug-activity reports (911, community)",
+      "label": "Drug-related dispatch records",
       "members": [
         "cfs_drug"
       ],

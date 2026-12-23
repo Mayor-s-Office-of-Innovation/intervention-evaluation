@@ -1,5 +1,6 @@
 // Day and date limits are local calendar dates, with exclusive upper bounds.
-// Rows are [date+time bucket, ten included counts, inferred subset by index, exclusions].
+// Rows are [date+time bucket, ten included counts, inferred subset, exclusions,
+// optional HSOC subset]. Both subsets use sparse district indexes.
 const groups = {
   cfs_presence: ['cfs_sitlie', 'cfs_homeless'],
   aggregate: ['encampment', 'cfs_sitlie', 'cfs_homeless'],
@@ -45,12 +46,16 @@ export function reconcile(data, key, district, [start,end], filter) {
   const pos = data.districts.indexOf(district);
   if (pos < 0 && district !== 'Citywide') throw Error('Unknown district ' + district);
   let included = 0, recovered = 0, outside = 0, missing = 0, local = 0, inferred = 0;
+  let hsoc = 0;
   const inputs = metricInputs(data, key);
   for (const metric of inputs) {
     for (const row of metric.history) {
       const date = row[0].slice(0,10);
       if (date < start || date >= end || !selected(row[0].slice(11),filter)) continue;
       const subset = row[11];
+      if (row[13]) {
+        hsoc += pos < 0 ? Object.values(row[13]).reduce((a,b) => a+b, 0) : row[13][pos] || 0;
+      }
       for (let i=0; i<10; i++) {
         included += row[i+1];
         recovered += subset[i] || 0;
@@ -66,7 +71,8 @@ export function reconcile(data, key, district, [start,end], filter) {
     }
   }
   return { inputs, included, recovered, missing, outside, eligible: included+missing+outside,
-    count: pos < 0 ? included : local, inferred: pos < 0 ? recovered : inferred };
+    count: pos < 0 ? included : local, inferred: pos < 0 ? recovered : inferred,
+    hsoc: inputs.every(m => m.history[0]?.[13]) ? hsoc : null };
 }
 
 const link = (url,label) => `<a target="_blank" rel="noopener" href="${url}">${label}&nbsp;↗</a>`;
@@ -95,7 +101,7 @@ export function method(data, { geographyOnly = false } = {}) {
     Estimated locations are less certain, especially in 2023–24.</p>` : ''}`;
   if (geographyOnly) return `${districts}
     <p>District and citywide totals exclude reports outside all ten districts and reports without a reliable location.
-      Open the 311 or 911 counts above to see how many reports were excluded in each period.</p>
+      Open the 311 or dispatch counts above to see how many reports were excluded in each period.</p>
     <p>${map}. Reference files saved on ${saved}.</p>`;
   return `${districts}
     <p>Reference files pinned ${saved}.
@@ -107,7 +113,7 @@ export function method(data, { geographyOnly = false } = {}) {
 
 const fmt = n => n.toLocaleString('en-US');
 const callTypes = { cfs_homeless: 'Homeless Complaint', cfs_sitlie: 'Sit/Lie Enforcement' };
-export function coverage(data,key,district,ranges,filter,label='',note='',{ inMethodology = false } = {}) {
+export function coverage(data,key,district,ranges,filter,label='',note='',{ inMethodology = false, breakdown = '' } = {}) {
   const cutoff = metricInputs(data, key)[0].end;
   ranges = ranges.map(([a,b]) => [a,b < cutoff ? b : cutoff]);
   const results = ranges.map(span => reconcile(data,key,district,span,filter));
@@ -136,8 +142,25 @@ export function coverage(data,key,district,ranges,filter,label='',note='',{ inMe
     : `${title} · Excluded citywide (${ranges[0][0]} – ${shiftDay(ranges[0][1],-1)}) · ${excluded} · How this figure is calculated`;
   return `<details class="location-coverage">
     <summary>${summary}</summary>
+    ${breakdown}
     <p>${inMethodology ? 'Report counts' : 'Derived'} · ${district} · refreshed ${data.generated}. ${note}</p>
     <ul>${lines}</ul>${inMethodology ? '' : method(data)}</details>`;
+}
+
+// The hash holds the selected district. Resolve the current target on each
+// activation because changing the time filter rebuilds the disclosures.
+export function wireFootnotes(selector = '.summary-footnotes a') {
+  for (const link of document.querySelectorAll(selector)) {
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      const note = document.getElementById(link.hash.slice(1));
+      if (!note) return;
+      if (note.matches('details')) note.open = true;
+      const target = note.querySelector('summary') || note;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }
 }
 
 export function placeCoverage(after,html) {
@@ -148,7 +171,12 @@ export function placeCoverage(after,html) {
     after.after(host);
   }
   const open = [...host.children].map(el => el.open);
+  const selected = host.querySelector('.dispatch-sources input:checked')?.value;
   host.innerHTML = html;
   [...host.children].forEach((el,i) => { el.open = !!open[i]; });
+  if (selected) {
+    const radio = host.querySelector(`.dispatch-sources input[value="${selected}"]`);
+    if (radio) radio.checked = true;
+  }
   return host;
 }

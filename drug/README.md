@@ -3,8 +3,9 @@
 A static dashboard with two goals for San Francisco. See [the design principles](../docs/design-principles.md#drug-activity)
 and [the project plan](plan.md) for the reasoning behind each measure.
 
-- **Drug-activity reports** (`cfs_drug`) — fewer community 911 calls classified as "Suspicious Person"
-  with drug-related notes.
+- **Drug-related dispatch records** (`cfs_drug`) — fewer dispatch records classified as “Suspicious Person”
+  with matching terms in the original or final notes. The [dispatch source breakdown](../docs/dispatch-sources.md)
+  separates the 911 dispatch center from 311 requests routed through HSOC.
 - **Dealer arrests** (`dealer_arrests`) — more incidents in which SFPD records an adult citation or
   arrest for dealing or distribution. Each qualifying incident ID counts once. Possession of drugs
   or paraphernalia alone does not qualify.
@@ -16,7 +17,7 @@ Beyond the two cards:
   several offenses, so each chart counts distinct incident IDs separately. An incident involving
   dealing and paraphernalia counts once in each chart and once toward the dealing goal.
   See the [correction record](../docs/drug-enforcement-breakdown.md).
-- **Hotspot map** — compares monthly community reports for each block with the change across its district.
+- **Hotspot map** — compares monthly drug-related dispatch records for each block with the change across its district.
   The default compares January 2025 onward with 2023–24. Select dates on the chart or map, then compare
   with the preceding period, the same months last year or custom dates. Each period needs at least
   three complete months, and the comparison must end before the selected period starts.
@@ -43,7 +44,7 @@ python3 -m http.server 8090
 
 All signals use the [shared October 2026 assignment](../docs/district-boundaries/README.md).
 Use Python 3.12, Node 24 and curl. Each drug arrest group counts distinct incidents after checking
-repeated charge rows. Only community calls feed the hotspot map and individual markers.
+repeated charge rows. Only drug-related dispatch records feed the hotspot map and individual markers.
 
 ```bash
 # from drug/build/
@@ -54,6 +55,6 @@ python3 04_transitions.py # hot/cold displacement cells (cfs_drug)
 python3 05_markers.py     # individual-report markers for zoom-in (cfs_drug)
 ```
 
-**Two freshness rules:** community 911 calls and 311 needle reports are creation-stamped (only the in-progress
+**Two freshness rules:** dispatch records and 311 needle reports are creation-stamped (only the in-progress
 month is partial). SFPD incident reports settle on supervisor approval — but for drug arrests the measured lag
 is ~0 days (officer-generated, reported same-day), so only a light 1-month hedge is held back.

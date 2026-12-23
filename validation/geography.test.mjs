@@ -69,6 +69,28 @@ test('distance projects onto a segment and the 50 m cutoff is inclusive', () => 
   }
 });
 
+test('dispatch sources count only included records in the selected district and hours', () => {
+  const metric = (part, a, b, via) => ({
+    history: [[`2026-11-01 ${part}`, a,b,0,0,0,0,0,0,0,0, {}, {missing:1}, via]],
+  });
+  const data = { districts: ['Northern', 'Central'], metrics: {
+    cfs_homeless: metric('early', 3, 4, {0:1, 1:3}),
+    cfs_sitlie: metric('late', 2, 1, {0:2}),
+    cfs_drug: metric('late', 1, 2, {}),
+  }};
+  const read = (district, filter, key='cfs_presence') => {
+    const {count, hsoc} = reconcile(data, key, district, period('2026-11'), filter);
+    return [count, hsoc];
+  };
+  assert.deepEqual(read('Citywide', 'both'), [10,6]);
+  assert.deepEqual(read('Northern', 'day'), [3,1]);
+  assert.deepEqual(read('Northern', 'night'), [2,2]);
+  assert.deepEqual(read('Central', 'night'), [1,0]);
+  assert.deepEqual(read('Citywide', 'both', 'cfs_drug'), [3,0]);
+  data.metrics.cfs_drug.history[0].pop();
+  assert.deepEqual(read('Citywide', 'both', 'cfs_drug'), [3,null]);
+});
+
 test('coverage reconciliation preserves early and late evening and the source population', () => {
   const data = load('../unhoused/data/locations.json'), span = period('2023-01');
   const count = filter => reconcile(data,'encampment','Tenderloin',span,filter);

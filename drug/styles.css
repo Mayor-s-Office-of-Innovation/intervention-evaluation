@@ -259,6 +259,10 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
   #ra-recency .seg { white-space: normal; padding-inline: .5rem; }
 }
 .map-controls:empty { display: none; }   /* drug has no signal buttons — don't render an empty pill */
+@media (max-width: 480px) {
+  #chart-selector { max-width: 100%; border-radius: 1rem; }
+  #chart-selector .seg { white-space: normal; padding-inline: .6rem; text-wrap: balance; }
+}
 .split-legend { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: .75rem; font-size: .8rem; color: var(--muted); }
 .split-legend .k { display: inline-flex; align-items: center; gap: .35rem; }
 .split-legend .sw { width: .7rem; height: .7rem; border-radius: 50%; flex: none; }
@@ -331,8 +335,8 @@ html.wa-dark .leaflet-popup-close-button:hover { color: var(--text); }
 .tod-chip.is-active { background: var(--c-blue); color: #fff; border-color: var(--c-blue); }
 
 /* ───────────── Methodology (D7) ───────────── */
-.methodology { margin-top: 1rem; padding-top: 1.25rem; border-top: 1px solid var(--c-line); }
-.methodology__title { font-size: 1.1rem; font-weight: 700; margin: 0 0 .5rem; }
+.methodology { margin-top: 1rem; padding-top: 1.25rem; border-top: 1px solid var(--c-line); font-size: .9375rem; line-height: 1.55; }
+.methodology__title { font-size: 1.3rem; font-weight: 700; margin: 0 0 .75rem; }
 .meth-lead { font-size: .9rem; color: var(--muted); }
 .methodology h3 { font-size: .95rem; margin: 1rem 0 .35rem; }
 .meth-list { font-size: .88rem; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .55rem; }

@@ -1,10 +1,11 @@
 import { withYearRanges, yearNote, yearTags } from '../../shared/report-changes.js';
-import { coverage, placeCoverage, period, comparisons, method, loadLocations } from '../../shared/locations.js';
+import { dispatchBreakdown } from '../../shared/dispatch.js';
+import { coverage, placeCoverage, period, comparisons, method, loadLocations, wireFootnotes } from '../../shared/locations.js';
 let locations;
 // ──────────────────────────────────────────────────────────────────────
 // Drug-activity dashboard — per-district pages (hash router) over pre-baked JSON.
 // TWO co-headline cards with OPPOSITE goals (plan D9):
-//   • Drug-activity reports (cfs_drug)  — community 911, want DOWN
+//   • Drug-related dispatch records (cfs_drug) — want DOWN
 //   • Dealer arrests (dealer_arrests)   — supply disruption, want UP
 // The hotspot map uses community reports. The offense charts below the maps
 // show enforcement context without treating the overlapping groups as a total.
@@ -36,7 +37,7 @@ const RECENT_SIGNALS = [{
       .join(' OR ') + ')',
   geo: { kind: 'point', col: 'intersection_point' },
   nameCol: 'intersection_name',
-  label: 'community drug-activity calls (911 CFS)',
+  label: 'Drug-related dispatch records',
 }];
 
 const $ = sel => document.querySelector(sel);
@@ -117,7 +118,7 @@ function dirClass(key, x) {
 }
 
 const CHART_SIGNALS = [
-  ['cfs_drug', 'Drug reports'],
+  ['cfs_drug', 'Drug-related dispatch records'],
   ['dealer_arrests', 'Dealer arrests'],
 ];
 
@@ -153,11 +154,16 @@ function summaryCard(key, label, accent) {
 }
 function renderSummary() {
   const headlines = ['cfs_drug','dealer_arrests'];
-  placeCoverage($('#summary-cards'), headlines.map(k =>
-    coverage(locations, k, active, withYearRanges(comparisons(AGG.months[evalIdx(k)]), AGG, k), todFilter,
-      (AGG.signals[k] || AGG.groups[k]).label, yearNote)).join(''));
+  const notes = placeCoverage($('#summary-sources'), headlines.map(k => {
+    const month = AGG.months[evalIdx(k)];
+    return coverage(locations, k, active, withYearRanges(comparisons(month), AGG, k), todFilter,
+      `${sig(k).label} · ${prettyMonth(month)}`, yearNote,
+      { inMethodology: true, breakdown: dispatchBreakdown(AGG, locations, k, active, todFilter) });
+  }).join(''));
+  notes.children[0].id = 'counts-dispatch';
+  notes.children[1].id = 'counts-dealer';
   $('#summary-cards').innerHTML =
-    summaryCard('cfs_drug', 'Drug-activity reports', 'var(--c-orange, #e08a3c)') +
+    summaryCard('cfs_drug', sig('cfs_drug').label, 'var(--c-orange, #e08a3c)') +
     summaryCard('dealer_arrests', 'Dealer arrests', 'var(--c-green, #2e9e6b)');
   $('#summary-cards').querySelectorAll('.scard').forEach(b => b.onclick = () => setFocus(b.dataset.focus));
 }
@@ -472,7 +478,7 @@ function renderMethodology() {
     ${hotspotMethod(TMETA.knobs)}
     <h3>“Where reports are appearing recently” — the evergreen operational view</h3>
     <p>The recent activity map has its own dates. It is
-      <strong>queried live from DataSF</strong> each time you open it (the same public 911-CFS dataset
+      <strong>queried live from DataSF</strong> each time you open it (the same public dispatch dataset
       and drug-activity filter as the <strong>${AGG.signals.cfs_drug.label}</strong> metric —
       <code>${s.cfs_drug.dataset_id}</code>, ${q(s.cfs_drug.query_url)}), so it is <strong>evergreen</strong>
       and can be a day or two newer than the rest of this page (which is a fixed, validated snapshot).</p>
@@ -482,9 +488,8 @@ function renderMethodology() {
       <li><strong>District</strong> — scoped to this page’s district by point-in-polygon against the same
         boundary the map draws, matching the rest of the dashboard (not the dataset’s own, less reliable,
         police-district field).</li>
-      <li><strong>Hours, not raw counts of “hot corners.”</strong> These are community <em>reports</em>
-        (demand for service), and calls snap to the nearest named intersection — so a busy hex marks a
-        reported <em>area</em>, approximately, not a verified count at one address.</li>
+      <li><strong>Location.</strong> Dispatch records use the nearest named intersection.
+        Several locations can share an intersection, so the map shows approximate areas.</li>
     </ul>
 
     <h3>The Day / Night filter — read shares and trends, not raw day-vs-night totals</h3>
@@ -526,6 +531,7 @@ async function main() {
     wireSplitToggle({ onChange: enterSplitView });
     wireSearch();
     renderMethodology();
+    wireFootnotes();
     renderDistrict();
   } catch (e) {
     const s = $('#status'); s.hidden = false; s.textContent = 'Failed to load data: ' + e.message;

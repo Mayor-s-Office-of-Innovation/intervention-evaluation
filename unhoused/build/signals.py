@@ -55,7 +55,7 @@ def _cfs(call_type):
         "dataset": "2zdj-bwza", "domain": "data.sf.gov",
         "date_col": "received_datetime", "id_col": "cad_number",
         "geo_kind": "point", "geo_col": "intersection_point",
-        "select": _CFS_SELECT,
+        "select": _CFS_SELECT + ", onview_flag",
         "detail": _CFS_DETAIL,
         "where": f"call_type_final_desc = '{call_type}' AND {_CFS_COMMUNITY}",
     }
@@ -142,22 +142,20 @@ SIGNALS = {
         }],
     },
 
-    # ── TIER 2 · grouped community-reported 911 presence calls (each viewed individually too) ──
+    # ── TIER 2 · dispatch records grouped by final call type ──
     "cfs_sitlie": {
         **_cfs("SIT/LIE ENFORCEMENT"),
-        "label": "911 Sit/Lie Enforcement",
+        "label": "Sit/Lie Enforcement dispatch records",
         "tier": 2,
         "group": "cfs_presence",
-        "caveat": "SFPD Calls for Service, community-reported. ~87% are routed to the Healthy Streets "
-                  "Operation Center (homeless outreach), so this is overwhelmingly an unhoused-presence call.",
+        "caveat": "A Sit/Lie Enforcement record alone cannot establish whether someone is unhoused.",
     },
     "cfs_homeless": {
         **_cfs("HOMELESS COMPLAINT"),
-        "label": "911 Homeless Complaint",
+        "label": "Homeless Complaint dispatch records",
         "tier": 2,
         "group": "cfs_presence",
-        "caveat": "SFPD Calls for Service, community-reported homeless-presence calls. ~84% routed to "
-                  "homeless outreach (HSOC).",
+        "caveat": "Includes dispatch records from the 911 dispatch center and 311 via HSOC.",
     },
 
     # ── TIER 3 · city-response / context signal (caveat-heavy; NOT a success metric, D8) ──
@@ -169,11 +167,8 @@ SIGNALS = {
         "where": "onview_flag='HSOC' AND dup_cad_number IS NULL",
         "label": "HSOC outreach response (city action — context)",
         "tier": 3,
-        "caveat": "A CITY-RESPONSE signal (Healthy Streets Operation Center routing), NOT a measure of "
-                  "need and NOT a success metric. It rises as the program scales. It OVERLAPS the 911 "
-                  "signals above — it's every call routed to Healthy Streets regardless of type, so the "
-                  "majority of it is the same records already counted in Sit/Lie and Homeless Complaint. NEVER sum it "
-                  "with those — you'd double-count.",
+        "caveat": "Includes all dispatch types routed through the Healthy Streets Operations Center. "
+                  "Homeless Complaint and Sit/Lie Enforcement records also appear in the unhoused dispatch count.",
     },
 }
 
@@ -181,11 +176,10 @@ SIGNALS = {
 # no overlap between them). Frontend can decompose to the members on a toggle.
 GROUPS = {
     "cfs_presence": {
-        "label": "911 calls about unhoused presence",
+        "label": "Unhoused dispatch records",
         "members": ["cfs_sitlie", "cfs_homeless"],
         "tier": 2,
-        "note": "Sum of two distinct, non-overlapping SFPD CFS call types (Sit/Lie Enforcement + "
-                "Homeless Complaint), each deduped per call. Summable because they are different "
-                "call_type_final_desc values — unlike HSOC, which re-counts these and is never summed.",
+        "note": "Each dispatch record classified as Homeless Complaint or Sit/Lie Enforcement counts once. "
+                "Includes the 911 dispatch center and 311 via HSOC. Records marked as duplicates are excluded.",
     },
 }

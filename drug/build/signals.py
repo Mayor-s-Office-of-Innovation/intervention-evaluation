@@ -1,7 +1,7 @@
 """Drug signal definitions. Aggregate-only signals are also assigned geographically before counting.
 
 THREE datasets, and TWO freshness rules (../plan.md D8):
-  • SFPD CFS 2zdj-bwza   — community drug-activity calls. Creation-stamped → no settle lag.
+  • SFPD CFS 2zdj-bwza   — drug-related dispatch records. Creation-stamped → no settle lag.
                            Coords in intersection_point (geo). Native police_district is UPPERCASE.
   • SFPD incidents wg3w-h783 — drug arrests. Report-approval SETTLES (theft-style buffer).
                            Native police_district is Title Case. Count DISTINCT incident_id
@@ -52,7 +52,7 @@ _CFS_DRUG_WHERE = (
     "call_type_final_desc = 'SUSPICIOUS PERSON' AND onview_flag IN ('N','HSOC') "
     f"AND {_CFS_DRUG_NOTES}"
 )
-_CFS_SELECT = ("cad_number, received_datetime, intersection_point, intersection_name, "
+_CFS_SELECT = ("cad_number, onview_flag, received_datetime, intersection_point, intersection_name, "
                "call_type_final_desc, call_type_original_desc, call_type_original_notes, "
                "call_type_final_notes, disposition, priority_final")
 # Order = most useful first. The two notes fields are what matched the drug filter (the DRUG/DEALER/
@@ -110,10 +110,11 @@ SIGNALS = {
     # ── CARD 1 · headline presence (↓ good) — the map signal ──
     "cfs_drug": _cfs_point(
         _CFS_DRUG_WHERE,
-        "Drug-activity reports (911, community)",
+        "Drug-related dispatch records",
         tier=1, axis="presence", goal="down",
-        caveat="These are community 911 calls classified as ‘Suspicious Person’ with notes that mention "
-               "drugs, dealers, sales or meth. A call alone doesn’t confirm drug activity.",
+        caveat="Each ‘Suspicious Person’ dispatch record counts once if its original or final notes "
+               "contain DRUG, DEALER, SALES or METH, including within longer words. "
+               "A keyword match alone doesn’t confirm drug activity.",
     ),
 
     # ── CARD 2 · headline enforcement (↑ good) — dealer arrests, the supply-disruption goal (D9) ──

@@ -43,6 +43,7 @@ function check(dash) {
   const bySignal = {};
   for (const [key,metric] of Object.entries(data.metrics)) {
     const {history,years} = metric;
+    const dispatch = ['cfs_sitlie','cfs_homeless','cfs_drug'].includes(key);
     assert.ok(history.length && metric.snapshot && metric.retrieved && metric.where);
     const annual = {}, buckets = new Map();
     const add = (k,col,v) => {
@@ -54,7 +55,13 @@ function check(dash) {
     const unique = new Set();
     for (const row of history) {
       const [day,part] = row[0].split(' '), ym = day.slice(0,7), y = day.slice(0,4);
-      assert(!unique.has(row[0]) && day < metric.end && row.length === 13);
+      assert(!unique.has(row[0]) && day < metric.end && row.length === (dispatch ? 14 : 13));
+      if (dispatch) {
+        assert.match(metric.where, /onview_flag IN \('N','HSOC'\)/);
+        for (const [pos, n] of Object.entries(row[13])) {
+          assert(/^\d$/.test(pos) && Number.isInteger(n) && n > 0 && n <= row[+pos+1]);
+        }
+      }
       unique.add(row[0]);
       assert(theft ? part === 'all' : [...dayParts,'late','overnight'].includes(part));
       const week = monday(day);
@@ -133,6 +140,18 @@ function check(dash) {
       const counts = yearRanges(agg, key).map(range => reconcile(data, key, district, range).count);
       const changes = yearChanges(agg, data, key, district);
       assert.deepEqual(changes.flatMap(c => [c.now, c.prior]), counts, key + ' comparisons ' + district);
+      if (key === 'cfs_presence' || key === 'cfs_drug') {
+        for (const span of yearRanges(agg, key)) {
+          const read = filter => reconcile(data, key, district, span, filter);
+          const all = read('both'), day = read('day'), night = read('night');
+          assert.equal(day.hsoc + night.hsoc, all.hsoc);
+          assert.equal(day.count + night.count, all.count);
+          for (const r of [all, day, night]) assert(Number.isInteger(r.hsoc) && r.hsoc <= r.count);
+          if (key === 'cfs_presence') {
+            assert(all.hsoc <= reconcile(data, 'hsoc', district, span).count);
+          }
+        }
+      }
     }
   }
   for (const [key,s] of Object.entries(meta?.signals || {})) {

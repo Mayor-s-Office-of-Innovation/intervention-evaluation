@@ -3,12 +3,12 @@
 A standalone, static dashboard tracking how community-reported **unhoused presence** is changing across
 all ten SF police districts — each with its own page, measured
 against citywide totals and prior seasons. The **hotspot map** compares changes in monthly 311 reports
-or 911 calls on each block with changes across its district.
+or unhoused dispatch records on each block with changes across its district.
 
 The default compares January 2025 onward with 2023–24. Select dates on the chart or map, then compare
 with the preceding period, the same months last year or custom dates. Each period needs at least
 three complete months, and the comparison must end before the selected period starts.
-Shared links preserve the dates and the choice of 311 or 911. The headline cards and recent activity
+Shared links preserve the dates and the choice of 311 reports or dispatch records. The headline cards and recent activity
 map keep their own dates.
 
 A clean re-scope of [`../districts/`](../districts/): homeless-specific signals only. **Needles** are
@@ -25,8 +25,11 @@ design, all decisions, and data caveats.
 |---|---|---|
 | **Encampment & homelessness reports** (1 · headline) | SF 311 Cases — `vw6y-z8j6` | Dedicated 311 Encampment category **unioned** with the homelessness service-requests it was rerouted into in June 2025; deduped on `service_request_id`. |
 | Encampment category only (1 · sub-view) | `vw6y-z8j6` | The dedicated category alone — exposes the June-2025 reroute cliff. |
-| **911 calls about unhoused presence** (2 · grouped) | SFPD CFS — `2zdj-bwza` | **Sit/Lie Enforcement + Homeless Complaint**, summed (distinct call types, deduped per `cad_number`, no overlap). |
-| HSOC outreach response (3 · context) | `2zdj-bwza` | City-response routing. **Context only, never a success metric** (plan D8); overlaps the 911 signals — never summed with them. |
+| **Unhoused dispatch records** (2 · grouped) | SFPD CFS — `2zdj-bwza` | **Sit/Lie Enforcement + Homeless Complaint** by final type. Count each eligible `cad_number` once and exclude records marked as duplicates. |
+| HSOC outreach response (3 · context) | `2zdj-bwza` | All dispatch types routed through the Healthy Streets Operations Center. Includes the 311 via HSOC portion of the dispatch group. Keep the two counts separate. |
+
+The [dispatch source breakdown](../docs/dispatch-sources.md) distinguishes the 911 dispatch center
+from 311 via HSOC. A 311 request and a resulting dispatch can describe the same situation.
 
 ## Refresh the data
 
@@ -62,7 +65,7 @@ queries can't drift.
 
 | Path | Purpose |
 |---|---|
-| `build/signals.py` | **Registry** — the 5 signals, the 911 group (D14), datasets, filters, runnable-query builder |
+| `build/signals.py` | **Registry** — the 5 signals, the dispatch group (D14), datasets, filters, runnable-query builder |
 | `build/01_pull.py` · `02_assign.py` · `03_rollup.py` | data pipeline (pull → point-in-polygon → rollup) |
 | `build/cache/` | **gitignored** raw + assigned intermediate pulls (regenerable, not used by the page) |
 | `data/aggregates.json` | committed monthly series per signal + group, per district + citywide |

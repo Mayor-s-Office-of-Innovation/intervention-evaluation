@@ -3,7 +3,7 @@
   "districts_geojson": "d4vc-q76h",
   "history_start": "2023-01-01",
   "latest_settled_month": "2026-10",
-  "settle_note": "Dealer/paraphernalia arrest counts come from SFPD incident reports, which appear only after supervisor approval, so the 1 most recent complete months under-report and are shown shaded; the arrest cards evaluate the latest settled month (2026-10), and the homepage 2-week figure reflects the latest settled fortnight (2026-10-19). Community 911 calls and 311 needle reports are creation-stamped (no lag) \u2014 only the in-progress month is partial.",
+  "settle_note": "Dealer/paraphernalia arrest counts come from SFPD incident reports, which appear only after supervisor approval, so the 1 most recent complete months under-report and are shown shaded; the arrest cards evaluate the latest settled month (2026-10), and the homepage 2-week figure reflects the latest settled fortnight (2026-10-19). Drug-related dispatch records and 311 needle reports are creation-stamped (no lag) \u2014 only the in-progress month is partial.",
   "note": "Each signal lists its dataset and a runnable Socrata query so every number ties back to source data (plan D7).",
   "signals": {
     "cfs_drug": {
@@ -14,7 +14,7 @@
       "records": 28534,
       "axis": "presence",
       "goal": "down",
-      "caveat": "These are community 911 calls classified as \u2018Suspicious Person\u2019 with notes that mention drugs, dealers, sales or meth. A call alone doesn\u2019t confirm drug activity."
+      "caveat": "Each \u2018Suspicious Person\u2019 dispatch record counts once if its original or final notes contain DRUG, DEALER, SALES or METH, including within longer words. A keyword match alone doesn\u2019t confirm drug activity."
     },
     "dealer_arrests": {
       "dataset_id": "wg3w-h783",

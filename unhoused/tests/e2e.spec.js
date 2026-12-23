@@ -108,11 +108,11 @@ test('transition map signal toggle (encampment / 911) works', async ({ page }) =
   await page.goto(url('mission'), { waitUntil: 'networkidle' });
   await page.locator('#map-controls .seg[data-s="cfs_presence"]').click();
   await page.waitForTimeout(400);
-  await expect(page.locator('#map-controls .seg.is-active')).toHaveText('911 unhoused calls');
+  await expect(page.locator('#map-controls .seg.is-active')).toHaveText('Unhoused dispatch records');
   await page.locator('#hotspot-periods [data-preset="3mo"]').click();
   await page.locator('[data-compare="previous"]').click();
   await page.reload();
-  await expect(page.locator('#map-controls .seg.is-active')).toHaveText('911 unhoused calls');
+  await expect(page.locator('#map-controls .seg.is-active')).toHaveText('Unhoused dispatch records');
   await expectMapWindow(page, { dashboard: 'unhoused', signal: 'cfs_presence', district: 'Mission', preset: '3mo', compare: 'previous' });
   await expect(page.locator('#map path.leaflet-interactive').first()).toBeVisible();
 });
@@ -229,7 +229,7 @@ test('footnotes explain district assignment and label the 311, 911 and outreach 
   const meth = page.locator('#methodology-body');
   await expect(meth.getByRole('heading', { name: /assigned to the 2026 police districts/ })).toBeVisible();
   await expect(meth).toContainText('outside all ten districts');
-  await expect(meth).toContainText('count those calls twice');
+  await expect(meth).toContainText('count those records twice');
   await expect(meth).toContainText('Needles');
   await expect(meth).toContainText('human');
   const links = meth.locator('.query-links a');
@@ -294,7 +294,7 @@ test('View reports by time of day opens five filters and keeps the popup open wh
 });
 
 // ── Recent-activity section (evergreen live DataSF query) — network STUBBED (offline CI). Two
-// signals: encampment (311, vw6y-z8j6, default) + 911 presence (CFS, 2zdj-bwza). ──
+// signals: encampment (311, vw6y-z8j6, default) + Unhoused dispatch records (CFS, 2zdj-bwza). ──
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -320,7 +320,7 @@ async function revealRecent(page) {
   await page.waitForFunction(() => document.querySelectorAll('#ra-hours .ra-bar').length > 0, null, { timeout: 15000 });
 }
 
-test('recent-activity: renders (stubbed); signal picker switches encampment ↔ 911 presence', async ({ page }) => {
+test('recent-activity: renders (stubbed); signal picker switches encampment ↔ Unhoused dispatch records', async ({ page }) => {
   const errors = trackErrors(page);
   await stubDataSF(page);
   await page.goto(url('tenderloin'), { waitUntil: 'networkidle' });
@@ -334,10 +334,10 @@ test('recent-activity: renders (stubbed); signal picker switches encampment ↔ 
   await expect(page.locator('#ra-signal .seg.is-active')).toHaveClass(/test-sig-encampment/);
   await expect(page.locator('#ra-note')).toContainText('encampment');
 
-  // switch to the 911-presence signal (different dataset)
+  // switch to the dispatch signal (different dataset)
   await page.locator('#ra-signal .seg.test-sig-cfs_presence').click();
   await expect(page.locator('#ra-signal .seg.is-active')).toHaveClass(/test-sig-cfs_presence/);
-  await expect(page.locator('#ra-note')).toContainText('911 presence');
+  await expect(page.locator('#ra-note')).toContainText('Unhoused dispatch records');
   await expect(page.locator('#ra-hours .ra-bar')).toHaveCount(24);
 
   // brush an hour bar → map filters

@@ -3689,7 +3689,7 @@
       }
     },
     "cfs_presence": {
-      "label": "911 calls about unhoused presence",
+      "label": "Unhoused dispatch records",
       "members": [
         "cfs_sitlie",
         "cfs_homeless"
