@@ -124,20 +124,26 @@
       </div>
     </wa-card>
 
-    <!-- The centerpiece: what the drug-arrest volume is actually made of (dealer vs churn). Below the
-         map so drug + unhoused share one cards → chart → map → dashboard-specific-panel spine. -->
+    <!-- Enforcement context stays below both maps. See docs/design-principles.md. -->
     <div class="section-break">
       <h2 class="section-break__title">Behind the arrest count</h2>
-      <p class="section-break__sub">The dealer-arrest metric counts only dealing charges — this is what the rest of the drug-arrest volume actually is.</p>
+      <p class="section-break__sub">Only incidents involving dealing or distribution count toward the enforcement goal.
+        Possession of drugs or paraphernalia alone does not count.</p>
     </div>
-    <wa-card class="panel">
+    <wa-card class="panel" id="offense-history">
       <div slot="header" class="panel__header">
-        <h2 class="panel__title">What drug arrests are made of</h2>
-        <div class="map-controls" id="composition-controls"></div>
+        <h3 class="panel__title">Monthly incidents by offense</h3>
+        <div class="map-controls" id="composition-controls" role="group" aria-label="Area for monthly incidents"></div>
       </div>
-      <div id="composition-lead" class="composition-lead"></div>
-      <div id="composition-chart" class="chart-host"></div>
-      <small id="composition-note" class="repro-note"></small>
+      <p class="composition-lead">One incident can involve several offenses. For example, if a report lists
+        both drug dealing and possession of paraphernalia, the incident counts once in each of those two charts.
+        SFPD records adult citations and arrests together.</p>
+      <p id="composition-period" aria-live="polite"></p>
+      <div id="composition-chart"></div>
+      <details class="offense-data">
+        <summary>Counts, sources and exclusions</summary>
+        <div id="composition-table"></div>
+      </details>
     </wa-card>
 
     <div id="status" class="status" hidden></div>

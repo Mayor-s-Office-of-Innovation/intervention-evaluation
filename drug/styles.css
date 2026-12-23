@@ -349,11 +349,40 @@ html.wa-dark .leaflet-popup-close-button:hover { color: var(--text); }
 
 /* ── drug dashboard additions ── */
 .scard__goal { font-weight: 600; opacity: .7; font-size: .72em; white-space: nowrap; }
-.composition-lead { margin: 0 0 .4rem; font-size: .95rem; line-height: 1.5; }
-.composition-lead p { margin: 0; }
-/* stacked composition bars */
-.chart-stack { shape-rendering: crispEdges; }
-.chart-stack--partial { opacity: .45; }
+.composition-lead { margin: 0; font-size: .93rem; }
+#composition-period { margin: .55rem 0 1rem; font-size: .85rem; color: var(--muted); }
+.offense-row {
+  display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 1rem; align-items: center;
+  margin: 0; padding: 1rem 0; border-top: 1px solid var(--c-line);
+}
+.offense-row figcaption { display: grid; gap: .15rem; font-size: .94rem; font-variant-numeric: tabular-nums; }
+.offense-current, .offense-prior { color: var(--muted); font-size: .85rem; }
+.offense-current b { color: var(--text); font-size: 1.45rem; font-weight: 650; }
+.offense-row .chart-host { touch-action: pan-y; }
+.offense-row .chart-bar { fill: #71849a; }
+.offense-row[data-offense="dealer_arrests"] .chart-bar { fill: #3175bc; }
+.wa-dark .offense-row .chart-bar { fill: #94a3b8; }
+.wa-dark .offense-row[data-offense="dealer_arrests"] .chart-bar { fill: #7dbbfa; }
+.offense-data { font-size: .86rem; }
+.offense-data > summary { cursor: pointer; font-weight: 600; }
+.offense-data .location-coverage { padding: 0 1rem; }
+.offense-data .location-coverage > summary {
+  margin-inline: -1rem; padding: .85rem 1rem; border-radius: inherit;
+}
+.offense-data .location-coverage > summary::after { flex-shrink: 0; }
+#composition-table { max-height: 24rem; overflow: auto; }
+#composition-table table { width: 100%; font-variant-numeric: tabular-nums; font-size: .83rem; }
+#composition-table caption { padding-block: .5rem; text-align: left; }
+#composition-table :is(th, td) { padding: .35rem .5rem; text-align: right; border-bottom: 1px solid var(--c-line); }
+#composition-table th:first-child { position: sticky; left: 0; background: var(--surface); text-align: left; white-space: nowrap; }
+#composition-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+#composition-table thead th:first-child { z-index: 2; }
+@media (max-width: 680px) {
+  .offense-row { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+  .offense-row figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem 1rem; }
+  .offense-row strong { flex-basis: 100%; }
+  #offense-history .panel__header { gap: .5rem; }
+}
 /* "still settling" band on the focused chart (report-approval lag months) */
 .chart-unsettled { fill: var(--c-ink, #1a1a1a); opacity: .05; }
 .chart-unsettled-label { fill: var(--muted); font-size: .68rem; font-style: italic; }

@@ -1,20 +1,21 @@
 # Drug activity in San Francisco — by district
 
-A static dashboard tracking **drug activity in San Francisco** and whether enforcement is reaching
-**dealers** rather than churning through users. Read on **two co-headline axes** (see [`plan.md`](plan.md)
-for the full design, decisions, and data caveats):
+A static dashboard with two goals for San Francisco. See [the design principles](../docs/design-principles.md#drug-activity)
+and [the project plan](plan.md) for the reasoning behind each measure.
 
-- **Drug-activity reports** (`cfs_drug`) — community 911 "suspicious person, drug-noted" calls. **Want ↓.**
-  The problem signal; robust to how hard the city is enforcing.
-- **Dealer arrests** (`dealer_arrests`) — SFPD drug arrests narrowed to *dealing/distribution* charges,
-  counted as distinct incidents. **Want ↑.** Given the fentanyl crisis, supply disruption is a goal, not
-  just context (plan D9) — with the reflexivity caveat kept in a footnote.
+- **Drug-activity reports** (`cfs_drug`) — fewer community 911 calls classified as "Suspicious Person"
+  with drug-related notes.
+- **Dealer arrests** (`dealer_arrests`) — more incidents in which SFPD records an adult citation or
+  arrest for dealing or distribution. Each qualifying incident ID counts once. Possession of drugs
+  or paraphernalia alone does not qualify.
 
 Beyond the two cards:
 
-- **"What drug arrests are made of"** — a stacked composition (dealer vs **paraphernalia** vs other) that
-  exposes the central finding: the recent drug-enforcement surge is overwhelmingly paraphernalia
-  catch-and-release, while dealer arrests are flat-to-down.
+- **Behind the arrest count** — three monthly charts show dealing or distribution, paraphernalia
+  and other drug offenses on the same scale through the latest settled month. One report can list
+  several offenses, so each chart counts distinct incident IDs separately. An incident involving
+  dealing and paraphernalia counts once in each chart and once toward the dealing goal.
+  See the [correction record](../docs/drug-enforcement-breakdown.md).
 - **Hotspot map** — compares monthly community reports for each block with the change across its district.
   The default compares January 2025 onward with 2023–24. Select dates on the chart or map, then compare
   with the preceding period, the same months last year or custom dates. Each period needs at least
@@ -23,9 +24,8 @@ Beyond the two cards:
 - **Needles** (`needles`) — shown **citywide only and excluded from the trend read** (route shift from
   injection to fentanyl smoking; plan D5), with a visible caveat.
 
-Two arrest types — **paraphernalia** and **possession/use/loitering** — are deliberately **left out** of the
-dealer metric (catch-and-release that rarely leads to charges), with a visible footnote explaining why and the
-honesty caveat that the dataset records the *arrest*, not the DA's charging decision.
+SFPD combines adult citations and arrests in one category. These records cannot establish how
+many people were booked, whether prosecutors filed charges or whether street conditions improved.
 
 ## Launch the dashboard
 

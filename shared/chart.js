@@ -53,9 +53,12 @@ function linePath(values, x, y, band, yMax) {
 function paint(host, model) {
   const { months, values, partialIdx, unsettledFromIdx, overlays = {}, breaks = [], noun = 'report',
           window: win, onBrush, minSel = 0, maxSel, minWin = 3 } = model;
-  const W = Math.max(320, host.clientWidth || 900);
-  const H = 340;
-  const M = { top: 18, right: 16, bottom: 42, left: 44 };
+  // Small multiples share a scale and use a caption in place of a repeated legend.
+  const { compact = false, scaleMax = 0, chartLabel } = model;
+  const W = Math.max(compact ? 220 : 320, host.clientWidth || 900);
+  const H = compact ? 128 : 340;
+  const M = compact ? { top: 9, right: 14, bottom: 24, left: 36 }
+                    : { top: 18, right: 16, bottom: 42, left: 44 };
   const innerW = W - M.left - M.right;
   const innerH = H - M.top - M.bottom;
   if (!months.length) { host.innerHTML = ''; return; }
@@ -63,8 +66,8 @@ function paint(host, model) {
   // y-axis from bars + any visible overlay lines (so lines don't clip)
   const lineVals = [overlays.trend, overlays.priorYear, overlays.citywideScaled]
     .filter(Boolean).flat().filter(v => v != null);
-  const maxN = Math.max(1, ...values, ...lineVals);
-  const step = niceStep(maxN / 4);
+  const maxN = Math.max(1, scaleMax, ...values, ...lineVals);
+  const step = compact ? Math.max(1, niceStep(maxN / 5)) : niceStep(maxN / 4);
   const yMax = Math.ceil(maxN / step) * step;
   const yTicks = [];
   for (let v = 0; v <= yMax; v += step) yTicks.push(v);
@@ -156,7 +159,7 @@ function paint(host, model) {
   if (overlays.trend) legend.push(['line-trend', '12-mo average (trend)']);
   if (overlays.priorYear) legend.push(['line-prioryear', 'A year earlier']);
   if (overlays.citywideScaled) legend.push(['line-citywide', 'Citywide (scaled)']);
-  const legendHTML =
+  const legendHTML = compact ? '' :
     `<div class="chart-legend">${legend.map(([k, lab]) =>
       `<span class="cl-item">${legendSwatch(k)}<span>${lab}</span></span>`).join('')}</div>`;
 
@@ -164,6 +167,7 @@ function paint(host, model) {
     `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${noun} reports over time">${parts.join('')}</svg>` +
     legendHTML +
     `<div class="chart-tip" hidden></div>`;
+  if (chartLabel) host.querySelector('svg').setAttribute('aria-label', chartLabel);
 
   const tip = host.querySelector('.chart-tip');
   host.querySelectorAll('rect[data-i]').forEach(rect => {
@@ -174,9 +178,11 @@ function paint(host, model) {
       const partial = i === partialIdx ? ' (partial)' : '';
       const pyLine = py != null ? `<br>${py} a year earlier` : '';
       tip.innerHTML = `<strong>${labelLong(months[i])}${partial}</strong>${n} ${noun}${n === 1 ? '' : 's'}${pyLine}`;
-      tip.style.left = `${x(i) + band / 2}px`;
-      tip.style.top = `${y(Math.min(n, yMax)) - 8}px`;
       tip.hidden = false;
+      const center = x(i) + band / 2;
+      const half = compact ? tip.offsetWidth / 2 : 0;
+      tip.style.left = `${Math.max(half, Math.min(W - half, center))}px`;
+      tip.style.top = `${y(Math.min(n, yMax)) - 8}px`;
     });
     rect.addEventListener('mouseleave', () => { tip.hidden = true; });
   });
@@ -262,87 +268,4 @@ function legendSwatch(kind) {
 function labelLong(ym) {
   const [y, m] = ym.split('-').map(Number);
   return `${MONTH_ABBR[m - 1]} ${y}`;
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// Stacked monthly bars — used by the "what drug arrests are made of" panel.
-// layers = [{ values:[…aligned to months], color, label }] stacked bottom→top.
-// ──────────────────────────────────────────────────────────────────────
-export function renderStacked(host, model) {
-  if (host._chartRO) host._chartRO.disconnect();
-  const draw = () => paintStacked(host, model);
-  draw();
-  const ro = new ResizeObserver(draw);
-  ro.observe(host);
-  host._chartRO = ro;
-}
-
-function paintStacked(host, model) {
-  const { months, layers, partialIdx } = model;
-  if (!months.length) { host.innerHTML = ''; return; }
-  const W = Math.max(320, host.clientWidth || 900);
-  const H = 320;
-  const M = { top: 16, right: 16, bottom: 42, left: 44 };
-  const innerW = W - M.left - M.right;
-  const innerH = H - M.top - M.bottom;
-
-  const totals = months.map((_, i) => layers.reduce((s, l) => s + (l.values[i] || 0), 0));
-  const maxN = Math.max(1, ...totals);
-  const step = niceStep(maxN / 4);
-  const yMax = Math.ceil(maxN / step) * step;
-  const yTicks = [];
-  for (let v = 0; v <= yMax; v += step) yTicks.push(v);
-
-  const band = innerW / months.length;
-  const barW = Math.max(1, Math.min(band * 0.72, 40));
-  const labelStep = monthLabelStep(months.length, innerW);
-  const x = i => M.left + i * band;
-  const y = v => M.top + innerH - (v / yMax) * innerH;
-
-  const parts = ['<g class="chart-grid">'];
-  for (const v of yTicks) parts.push(`<line x1="${M.left}" y1="${y(v)}" x2="${M.left + innerW}" y2="${y(v)}"/>`);
-  parts.push('</g><g class="chart-axis">');
-  for (const v of yTicks) parts.push(`<text x="${M.left - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
-  months.forEach((ym, i) => {
-    if (i % labelStep === 0) parts.push(`<text x="${x(i) + band / 2}" y="${M.top + innerH + 16}" text-anchor="middle">${labelFor(ym)}</text>`);
-  });
-  parts.push('</g>');
-
-  months.forEach((ym, i) => {
-    const bx = x(i) + (band - barW) / 2;
-    let acc = 0;
-    const partial = i === partialIdx ? ' chart-stack--partial' : '';
-    layers.forEach(l => {
-      const v = l.values[i] || 0;
-      if (v <= 0) { return; }
-      const yTop = y(acc + v), yBot = y(acc);
-      acc += v;
-      parts.push(`<rect class="chart-stack${partial}" x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, yBot - yTop).toFixed(1)}" fill="${l.color}"/>`);
-    });
-    parts.push(`<rect data-i="${i}" x="${x(i)}" y="${M.top}" width="${band}" height="${innerH}" fill="transparent"/>`);
-  });
-
-  const legendHTML = `<div class="chart-legend">${layers.map(l =>
-    `<span class="cl-item"><svg class="cl-sw" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="${l.color}"/></svg><span>${l.label}</span></span>`).join('')}</div>`;
-
-  host.innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="drug arrest composition over time">${parts.join('')}</svg>` +
-    legendHTML + `<div class="chart-tip" hidden></div>`;
-
-  const tip = host.querySelector('.chart-tip');
-  host.querySelectorAll('rect[data-i]').forEach(rect => {
-    rect.addEventListener('mouseenter', () => {
-      const i = +rect.dataset.i, tot = totals[i];
-      const rows = layers.map(l => {
-        const v = l.values[i] || 0;
-        const pct = tot ? Math.round(v / tot * 100) : 0;
-        return `<br><span style="color:${l.color}">■</span> ${l.label}: ${v} (${pct}%)`;
-      }).join('');
-      tip.innerHTML = `<strong>${labelLong(months[i])}${i === partialIdx ? ' (partial)' : ''}</strong> · ${tot} arrests${rows}`;
-      tip.style.left = `${x(i) + band / 2}px`;
-      tip.style.top = `${y(tot) - 8}px`;
-      tip.hidden = false;
-    });
-    rect.addEventListener('mouseleave', () => { tip.hidden = true; });
-  });
 }

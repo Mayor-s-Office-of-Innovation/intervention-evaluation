@@ -120,27 +120,25 @@ SIGNALS = {
     "dealer_arrests": _incident_agg(
         f"{_ARREST_GATE} AND {_DEALER_LIKE}",
         "Dealer arrests (SFPD)",
-        tier=1, axis="enforcement", goal="up", group="arrest_mix", weekly=True,
+        tier=1, axis="enforcement", goal="up", weekly=True,
         caveat="Each incident involving a citation or arrest for drug dealing or distribution counts once, "
                "even if it involves several charges. An increase can reflect changes in police activity.",
     ),
 
-    # ── composition / context: what the rest of the drug-arrest volume actually is ──
+    # Supporting context only. An incident ID may match several offense filters.
     "paraphernalia": _incident_agg(
         f"{_ARREST_GATE} AND {_PARA_LIKE}",
         "Paraphernalia-possession arrests",
-        tier=2, axis="enforcement", goal="context", group="arrest_mix",
-        caveat="Arrests for possessing drug paraphernalia (pipes, needles, etc.). Catch-and-release that "
-               "rarely leads to charges — NOT a measure of supply disruption. Shown to expose what the "
-               "drug-arrest surge is actually made of: this category tripled while dealer arrests fell.",
+        tier=2, axis="enforcement", goal="context",
+        caveat="Incidents involving possession of drug paraphernalia. This offense alone does not count "
+               "toward the dealing or distribution goal.",
     ),
     "other_drug_arrests": _incident_agg(
         f"{_ARREST_GATE} AND NOT ({_PARA_LIKE} OR {_DEALER_LIKE})",
         "Other drug arrests (possession / use / loitering)",
-        tier=2, axis="enforcement", goal="context", group="arrest_mix",
-        caveat="The remaining drug arrests — simple/ambiguous possession, under-the-influence, and "
-               "loitering-where-sold. Like paraphernalia, these are user-level churn, not supplier "
-               "disruption, and are excluded from the dealer-arrest metric.",
+        tier=2, axis="enforcement", goal="context",
+        caveat="Incidents involving other drug offenses, including possession and being under the influence. "
+               "An incident can also include a separately recorded dealing or paraphernalia offense.",
     ),
 
     # ── needles — kept in the build for PROVENANCE ONLY (the methodology footnote links its query).
@@ -169,17 +167,8 @@ SIGNALS = {
     },
 }
 
-# Composition group — the "what the drug-arrest surge is made of" stacked view (dealer vs churn).
-GROUPS = {
-    "arrest_mix": {
-        "label": "What drug arrests are made of",
-        "members": ["dealer_arrests", "paraphernalia", "other_drug_arrests"],
-        "note": "All three are distinct-incident counts under the same arrest gate (Drug Offense, "
-                "initial report, resolved Cite or Arrest Adult). A small number of incidents carry both a "
-                "dealer and a paraphernalia charge (~1%), so the stacked total slightly exceeds unique "
-                "incidents; the shape is unaffected.",
-    },
-}
+# The rollup sums group members. The offense series overlap, so keep them separate.
+GROUPS = {}
 
 # Signals the transition/displacement map is built on — PRESENCE only, never enforcement (D2).
 MAP_SIGNALS = {

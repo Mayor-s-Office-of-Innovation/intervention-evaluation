@@ -91,14 +91,84 @@ test('scrubbing the window reclassifies the map', async ({ page }) => {
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('composition panel sits BELOW the map; methodology has runnable queries', async ({ page }) => {
-  await page.goto(url('northern'), { waitUntil: 'networkidle' });
-  const order = await page.evaluate(() => {
-    const m = document.querySelector('#map'), c = document.querySelector('#composition-chart');
-    return (m.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'map-first' : 'composition-first';
-  });
-  expect(order).toBe('map-first');
+test('offense histories stay below both maps and use separate counts on a common scale', async ({ page }) => {
+  await page.goto(url('northern'));
+  const panel = page.locator('#offense-history');
+  const keys = ['dealer_arrests', 'paraphernalia', 'other_drug_arrests'];
+  const idx = AGG.months.indexOf(AGG.latest_settled_month);
+  await expect(panel.locator('figure')).toHaveCount(3);
+  expect(await page.locator('#map, #recent-activity, #offense-history').evaluateAll(els => els.map(el => el.id)))
+    .toEqual(['map', 'recent-activity', 'offense-history']);
+  await expect(panel.locator('.chart-stack, .verdict, .chip, .scard__goal')).toHaveCount(0);
+  await expect(panel.locator('#composition-chart')).not.toContainText('%');
+  expect(AGG.groups?.arrest_mix).toBeUndefined();
   await expect(page.locator('#methodology-body a')).not.toHaveCount(0);
+
+  async function check(area, time) {
+    const series = keys.map(k => {
+      const s = AGG.signals[k];
+      return (time ? s.series_tod[time] : s.series)[area];
+    });
+    const counts = i => series.map(s => s[i].toLocaleString('en-US'));
+    await expect(panel.locator('.offense-current b')).toHaveText(counts(idx));
+    await expect(panel.locator('tbody tr')).toHaveCount(idx + 1);
+    await expect(panel.locator('tbody tr').first().locator('td')).toHaveText(counts(idx));
+    await expect(panel.locator('tbody tr').nth(12).locator('td')).toHaveText(counts(idx - 12));
+    const axes = await panel.locator('.chart-axis').allTextContents();
+    expect(axes).toHaveLength(3);
+    expect(new Set(axes).size).toBe(1);
+    for (const [i, key] of keys.entries()) {
+      const row = panel.locator(`[data-offense="${key}"]`);
+      await expect(row.locator('.chart-bar')).toHaveCount(idx + 1);
+      await row.locator('rect[data-i]').last().hover();
+      const n = series[i][idx];
+      await expect(row.locator('.chart-tip')).toHaveText(new RegExp(`${n} incident${n === 1 ? '' : 's'}$`));
+    }
+  }
+  await check('Northern');
+  await panel.locator('[data-c="citywide"]').click();
+  await check('Citywide');
+  await page.locator('[data-tod="night"]').click();
+  await check('Citywide', 'day');
+  await panel.locator('.offense-data > summary').click();
+  const headings = panel.locator('.location-coverage > summary');
+  await expect(headings).toHaveCount(3);
+  expect(await headings.evaluateAll(nodes => nodes.every(node => {
+    const style = getComputedStyle(node);
+    return [style.paddingTop, style.paddingBottom, style.paddingLeft, style.paddingRight]
+      .every(padding => parseFloat(padding) >= 12);
+  }))).toBe(true);
+  await headings.first().click();
+  await page.locator('[data-tod="night"]').click();
+  await page.locator('[data-tod="day"]').click();
+  await panel.locator('[data-c="district"]').click();
+  await check('Northern', 'night');
+  await expect(panel.locator('.location-coverage[open]')).toContainText('Northern');
+  await expect(panel.locator('.location-coverage[open] a').first()).toHaveAttribute('href', /date_extract_hh/);
+});
+
+test('additional paraphernalia incidents cannot improve homepage or dashboard results', async ({ page }) => {
+  const idx = AGG.months.indexOf(AGG.latest_settled_month);
+  const data = structuredClone(AGG);
+  await page.route('**/interventions', route => route.fulfill({ json: { items: [] } }));
+  await page.route('**/drug/data/aggregates.json', route => route.fulfill({ json: data }));
+  async function results() {
+    await page.goto('/index.html#citywide');
+    const home = page.locator('a.okr-card[href="./drug/#citywide"]');
+    await expect(home.locator('.kr-ticker__badge')).toHaveCount(6);
+    const badges = await home.innerHTML();
+    await page.goto(url('citywide'));
+    const count = page.locator('[data-offense="paraphernalia"] .offense-current b');
+    await expect(count).toHaveText(data.signals.paraphernalia.series.Citywide[idx].toLocaleString('en-US'));
+    return { badges, cards: await page.locator('#summary-cards').innerHTML() };
+  }
+  const before = await results();
+  // Both a new paraphernalia-only incident and a newly recorded paraphernalia
+  // offense on an existing dealing incident add one only to the context series.
+  for (let i = 0; i < 2; i++) {
+    data.signals.paraphernalia.series.Citywide[idx]++;
+    expect(await results()).toEqual(before);
+  }
 });
 
 test('Fillmore and Oak shows the November rebound alongside the lower three-month average', async ({ page }) => {
@@ -207,8 +277,10 @@ test('phone layout keeps the recency buttons and chart dates readable', async ({
     btn.getBoundingClientRect().right <= btn.closest('.panel__header').getBoundingClientRect().right + 1
   ))).toBe(true);
 
-  for (const id of ['chart', 'composition-chart']) {
-    const ticks = page.locator(`#${id} .chart-axis [text-anchor="middle"]`);
+  const charts = page.locator('#chart, #composition-chart .chart-host');
+  await expect(charts).toHaveCount(4);
+  for (const chart of await charts.all()) {
+    const ticks = chart.locator('.chart-axis [text-anchor="middle"]');
     await expect(ticks.first()).toBeVisible();
     const gaps = await ticks.evaluateAll(labels => labels.slice(1).map((label, i) =>
       label.getBoundingClientRect().left - labels[i].getBoundingClientRect().right));

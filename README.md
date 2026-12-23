@@ -3,9 +3,44 @@
 A set of static, data-backed **OKR dashboards** for San Francisco neighborhood-safety interventions,
 plus a self-serve hypothesis-checking tool. The goal: track whether the city's neighborhood
 interventions are actually moving the numbers that matter, using public SF OpenData. The three dashboards use
-[October 2026 police districts for every period](docs/district-boundaries/README.md).
+[October 2026 police districts for every period](#how-reports-are-assigned-to-police-districts).
 Reader-facing links connect eligible [DataSF](https://data.sf.gov) inputs to mapped totals, estimated
 locations and exclusions. The separate recent-activity maps query DataSF at view time.
+
+See [Dashboard design principles](docs/design-principles.md) for the distinction between
+performance measures and supporting context on the Drug Activity dashboard.
+
+## How reports are assigned to police districts
+
+The homepage and all three dashboards use the same [October 2026 district map](shared/data/police_districts.geojson)
+for every year. This keeps the areas comparable over time. The source district label can reflect
+older boundaries, so it never determines placement, even when coordinates are missing.
+
+| Location in the source record | How the report counts |
+|---|---|
+| Valid coordinates inside a district | Count it in that district, even if the source says `Out of SF` or names another district. |
+| Coordinates on a shared boundary | Count it once in the district with the lowest official ID. |
+| Valid coordinates outside all ten districts | Exclude it from district and citywide totals. A local address or district label cannot override the coordinates. |
+| Missing or invalid coordinates | Exclude it from both totals unless it qualifies for the 311 exception below. |
+
+If source coordinate fields conflict or district interiors overlap at a point, the build stops for review.
+
+**311 exception.** Only the combined 311 encampment and unhoused measure and its encampment-only
+subset allow an estimated location. The address or intersection must match exactly one location
+in the reference files after normalization. The ZIP code must not conflict, and the location
+must be at least 50 meters inside a district. Estimates count in totals and hotspot calculations.
+Individual map records require source coordinates. Police reports and dispatch records have no
+address or district-label fallback.
+
+**Citywide is the sum of the ten districts.** For each measure and period, the source count before
+location checks equals the citywide total plus reports without a reliable location and reports
+outside the map. The location notes show these exclusions separately. Check both periods when
+comparing counts because the share of reports with usable locations can change.
+
+Review the [placement rules](shared/build/recovery.mjs), [boundary checks](shared/geography.js)
+and [assignment code](shared/build/assign.mjs). The [migration review](docs/district-boundaries/README.md)
+documents the original comparison. With the build caches present, run `node validation/replay.mjs`
+to check the assignments independently.
 
 ## Run it locally
 

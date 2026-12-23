@@ -34,7 +34,7 @@
       "records": 9933,
       "axis": "enforcement",
       "goal": "context",
-      "caveat": "Arrests for possessing drug paraphernalia (pipes, needles, etc.). Catch-and-release that rarely leads to charges \u2014 NOT a measure of supply disruption. Shown to expose what the drug-arrest surge is actually made of: this category tripled while dealer arrests fell."
+      "caveat": "Incidents involving possession of drug paraphernalia. This offense alone does not count toward the dealing or distribution goal."
     },
     "other_drug_arrests": {
       "dataset_id": "wg3w-h783",
@@ -44,7 +44,7 @@
       "records": 5200,
       "axis": "enforcement",
       "goal": "context",
-      "caveat": "The remaining drug arrests \u2014 simple/ambiguous possession, under-the-influence, and loitering-where-sold. Like paraphernalia, these are user-level churn, not supplier disruption, and are excluded from the dealer-arrest metric."
+      "caveat": "Incidents involving other drug offenses, including possession and being under the influence. An incident can also include a separately recorded dealing or paraphernalia offense."
     },
     "needles": {
       "dataset_id": "vw6y-z8j6",
@@ -57,24 +57,5 @@
       "caveat": "A route-specific injection-drug indicator, shown citywide only and EXCLUDED from the trend read: needle reports have fallen year-over-year (and ~4\u00d7 since 2018) as drug use shifted from injection to fentanyl smoking, so using them in a Lurie-era comparison would falsely inflate 'improvement' (D5). Shown for transparency, never summed into the headline."
     }
   },
-  "groups": {
-    "arrest_mix": {
-      "label": "What drug arrests are made of",
-      "note": "All three are distinct-incident counts under the same arrest gate (Drug Offense, initial report, resolved Cite or Arrest Adult). A small number of incidents carry both a dealer and a paraphernalia charge (~1%), so the stacked total slightly exceeds unique incidents; the shape is unaffected.",
-      "members": {
-        "dealer_arrests": {
-          "label": "Dealer arrests (SFPD)",
-          "query_url": "https://data.sf.gov/resource/wg3w-h783.json?%24query=SELECT+date_trunc_ym%28incident_datetime%29+AS+month%2C+count%28distinct+incident_id%29+AS+reports+WHERE+%28incident_category+%3D+%27Drug+Offense%27+AND+report_type_description+%3D+%27Initial%27+AND+resolution+%3D+%27Cite+or+Arrest+Adult%27+AND+%28upper%28incident_description%29+LIKE+%27%25FOR+SALE%25%27+OR+upper%28incident_description%29+LIKE+%27%25SALE%25%27+OR+upper%28incident_description%29+LIKE+%27%25SALES%25%27+OR+upper%28incident_description%29+LIKE+%27%25TRANSPORT%25%27+OR+upper%28incident_description%29+LIKE+%27%25FURNISH%25%27+OR+upper%28incident_description%29+LIKE+%27%25DELIV%25%27+OR+upper%28incident_description%29+LIKE+%27%25MANUFACTUR%25%27+OR+upper%28incident_description%29+LIKE+%27%25TRAFFIC%25%27+OR+upper%28incident_description%29+LIKE+%27%25CULTIVAT%25%27+OR+upper%28incident_description%29+LIKE+%27%25MAINTAIN+PREMISE%25%27+OR+upper%28incident_description%29+LIKE+%27%25MONEY+OFFENSE%25%27+OR+upper%28incident_description%29+LIKE+%27%25DRUG+LAB+APPARATUS%25%27%29%29+AND+incident_datetime+%3E%3D+%272023-01-01T00%3A00%3A00%27+AND+incident_datetime+%3C+%272026-12-23%27+GROUP+BY+month+ORDER+BY+month"
-        },
-        "paraphernalia": {
-          "label": "Paraphernalia-possession arrests",
-          "query_url": "https://data.sf.gov/resource/wg3w-h783.json?%24query=SELECT+date_trunc_ym%28incident_datetime%29+AS+month%2C+count%28distinct+incident_id%29+AS+reports+WHERE+%28incident_category+%3D+%27Drug+Offense%27+AND+report_type_description+%3D+%27Initial%27+AND+resolution+%3D+%27Cite+or+Arrest+Adult%27+AND+upper%28incident_description%29+LIKE+%27%25PARAPHERNALIA%25%27%29+AND+incident_datetime+%3E%3D+%272023-01-01T00%3A00%3A00%27+AND+incident_datetime+%3C+%272026-12-23%27+GROUP+BY+month+ORDER+BY+month"
-        },
-        "other_drug_arrests": {
-          "label": "Other drug arrests (possession / use / loitering)",
-          "query_url": "https://data.sf.gov/resource/wg3w-h783.json?%24query=SELECT+date_trunc_ym%28incident_datetime%29+AS+month%2C+count%28distinct+incident_id%29+AS+reports+WHERE+%28incident_category+%3D+%27Drug+Offense%27+AND+report_type_description+%3D+%27Initial%27+AND+resolution+%3D+%27Cite+or+Arrest+Adult%27+AND+NOT+%28upper%28incident_description%29+LIKE+%27%25PARAPHERNALIA%25%27+OR+%28upper%28incident_description%29+LIKE+%27%25FOR+SALE%25%27+OR+upper%28incident_description%29+LIKE+%27%25SALE%25%27+OR+upper%28incident_description%29+LIKE+%27%25SALES%25%27+OR+upper%28incident_description%29+LIKE+%27%25TRANSPORT%25%27+OR+upper%28incident_description%29+LIKE+%27%25FURNISH%25%27+OR+upper%28incident_description%29+LIKE+%27%25DELIV%25%27+OR+upper%28incident_description%29+LIKE+%27%25MANUFACTUR%25%27+OR+upper%28incident_description%29+LIKE+%27%25TRAFFIC%25%27+OR+upper%28incident_description%29+LIKE+%27%25CULTIVAT%25%27+OR+upper%28incident_description%29+LIKE+%27%25MAINTAIN+PREMISE%25%27+OR+upper%28incident_description%29+LIKE+%27%25MONEY+OFFENSE%25%27+OR+upper%28incident_description%29+LIKE+%27%25DRUG+LAB+APPARATUS%25%27%29%29%29+AND+incident_datetime+%3E%3D+%272023-01-01T00%3A00%3A00%27+AND+incident_datetime+%3C+%272026-12-23%27+GROUP+BY+month+ORDER+BY+month"
-        }
-      }
-    }
-  }
+  "groups": {}
 }

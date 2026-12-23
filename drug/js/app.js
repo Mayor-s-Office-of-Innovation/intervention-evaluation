@@ -6,12 +6,11 @@ let locations;
 // TWO co-headline cards with OPPOSITE goals (plan D9):
 //   • Drug-activity reports (cfs_drug)  — community 911, want DOWN
 //   • Dealer arrests (dealer_arrests)   — supply disruption, want UP
-// A focused chart (reports · dealer arrests · needles), the "what drug arrests
-// are made of" composition (dealer vs paraphernalia vs other), and the interactive
-// displacement map built on presence only (D2). Methodology footnotes per D5/D7/D9.
+// The hotspot map uses community reports. The offense charts below the maps
+// show enforcement context without treating the overlapping groups as a total.
 // ──────────────────────────────────────────────────────────────────────
 import { loadAggregates, loadProvenance, loadTransitionMeta, loadTransitions, loadMarkers } from '../../shared/data.js';
-import { renderChart, renderStacked } from '../../shared/chart.js';
+import { renderChart } from '../../shared/chart.js';
 import {
   monthIndex, prettyMonth, trend12, trailing12Line, priorYearLine, fmtPct, momentumN,
 } from '../../shared/rollup.js';
@@ -41,13 +40,11 @@ const RECENT_SIGNALS = [{
 }];
 
 const $ = sel => document.querySelector(sel);
-const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// composition layer colors (dealer = good/green, the rest = churn)
-const COMP = [
-  { key: 'dealer_arrests', label: 'Dealer (supply)', color: 'var(--c-green, #2e9e6b)' },
-  { key: 'paraphernalia', label: 'Paraphernalia', color: 'var(--c-red, #d64545)' },
-  { key: 'other_drug_arrests', label: 'Possession / use / other', color: 'var(--c-gray, #9aa0a6)' },
+const OFFENSES = [
+  { key: 'dealer_arrests', label: 'Dealing or distribution' },
+  { key: 'paraphernalia', label: 'Paraphernalia' },
+  { key: 'other_drug_arrests', label: 'Other drug offenses' },
 ];
 
 let AGG, PROV, TMETA, GEO;
@@ -242,41 +239,72 @@ function setFocus(f) {
   renderFocusChart();
 }
 
-// ── composition: what drug arrests are made of (dealer vs churn) ──
-function buildCompositionControls() {
-  // Citywide focus: district and citywide scopes are identical, so the toggle is redundant — hide it.
-  if (isCitywide(active)) { $('#composition-controls').innerHTML = ''; return; }
-  const opts = [['district', active], ['citywide', 'Citywide']];
-  $('#composition-controls').innerHTML = opts.map(([k, lab]) =>
-    `<button class="seg ${compScope === k ? 'is-active' : ''}" data-c="${k}">${lab}</button>`).join('');
-  $('#composition-controls').querySelectorAll('.seg').forEach(b =>
-    b.onclick = () => { compScope = b.dataset.c; renderComposition(); });
+// Keep chart hosts and scope buttons mounted when filters change. Each host
+// owns one resize observer, and the selected button keeps its keyboard focus.
+function initComposition() {
+  $('#composition-chart').innerHTML = OFFENSES.map(({ key, label }) => `
+    <figure class="offense-row" data-offense="${key}">
+      <figcaption>
+        <strong>${label}</strong>
+        <span class="offense-current"></span>
+        <span class="offense-prior"></span>
+      </figcaption>
+      <div class="chart-host"></div>
+    </figure>`).join('');
+  const controls = $('#composition-controls');
+  controls.hidden = isCitywide(active);
+  if (controls.hidden) return;
+  controls.innerHTML = [['district', active], ['citywide', 'Citywide']].map(([key, label]) =>
+    `<button class="seg" data-c="${key}">${label}</button>`).join('');
+  controls.querySelectorAll('button').forEach(btn => {
+    btn.onclick = () => { compScope = btn.dataset.c; renderComposition(); };
+  });
 }
-function renderComposition() {
-  buildCompositionControls();
-  const dist = compScope === 'citywide' ? 'Citywide' : active;
-  const months = AGG.months, partialIdx = months.indexOf(AGG.current_partial_month);
-  const layers = COMP.map(c => ({ label: c.label, color: c.color, values: seriesBlock(AGG.signals[c.key])[dist] }));
-  renderStacked($('#composition-chart'), { months, layers, partialIdx });
 
+function renderComposition() {
+  const dist = compScope === 'citywide' ? CITYWIDE : active;
+  $('#composition-controls').querySelectorAll('button').forEach(btn => {
+    const selected = btn.dataset.c === compScope;
+    btn.classList.toggle('is-active', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  });
+
+  // The same incident can have several offenses. Never sum these series or
+  // use their sum as a denominator. Keep the same dates and scale in all rows.
   const idx = monthIndex(AGG, AGG.latest_settled_month);
-  placeCoverage($('#composition-note'), COMP.map(c =>
-    coverage(locations, c.key, dist, comparisons(months[idx]), todFilter, c.label,
-      'Each charge group counts distinct incidents separately. A single incident can appear in multiple groups.')).join(''));
-  const dealer = seriesBlock(AGG.signals.dealer_arrests)[dist];
-  const para = seriesBlock(AGG.signals.paraphernalia)[dist];
-  const total = COMP.reduce((s, c) => s + seriesBlock(AGG.signals[c.key])[dist][idx], 0);
-  const dealerShare = total ? Math.round(dealer[idx] / total * 100) : 0;
-  const paraShare = total ? Math.round(para[idx] / total * 100) : 0;
-  const dT = trend12(dealer, idx), pT = trend12(para, idx);
-  $('#composition-lead').innerHTML = `
-    <p>In <strong>${prettyMonth(AGG.months[idx])}</strong>, ${(compScope === 'citywide' || isCitywide(active)) ? 'citywide' : active}
-      drug arrests were <strong style="color:var(--c-red,#d64545)">${paraShare}% paraphernalia</strong>
-      and only <strong style="color:var(--c-green,#2e9e6b)">${dealerShare}% dealer</strong>.
-      Over the past year, dealer arrests are ${dT ? fmtPct(dT.pct) : '—'} and paraphernalia arrests are
-      ${pT ? fmtPct(pT.pct) : '—'} — most of the enforcement volume is low-level possession and paraphernalia
-      arrests, not supply disruption.</p>`;
-  $('#composition-note').textContent = AGG.groups.arrest_mix.note;
+  const months = AGG.months.slice(0, idx + 1);
+  const series = OFFENSES.map(item => ({
+    ...item, values: seriesFor(item.key, dist).slice(0, idx + 1),
+  }));
+  const scaleMax = Math.max(...series.flatMap(s => s.values));
+  const hours = todFilter === 'both' ? 'All hours' : todFilter === 'day' ? 'Day only' : 'Night only';
+  const scope = `${dist} · ${hours} · ${prettyMonth(months[0])}–${prettyMonth(months[idx])}`;
+  $('#composition-period').textContent = scope;
+  const fmt = n => n.toLocaleString('en-US');
+  for (const { key, label, values } of series) {
+    const row = $(`[data-offense="${key}"]`);
+    row.querySelector('.offense-current').innerHTML =
+      `<b>${fmt(values[idx])}</b> in ${prettyMonth(months[idx])}`;
+    row.querySelector('.offense-prior').textContent =
+      idx >= 12 ? `${fmt(values[idx - 12])} in ${prettyMonth(months[idx - 12])}` : '';
+    renderChart(row.querySelector('.chart-host'), {
+      months, values, compact: true, scaleMax, noun: 'incident',
+      chartLabel: `${label}, monthly incidents · ${scope}`,
+    });
+  }
+
+  const spans = [period(months[idx])];
+  if (idx >= 12) spans.push(period(months[idx - 12]));
+  spans.push(period(months[0], months[idx]));
+  placeCoverage($('.offense-data > summary'), series.map(({ key, label }) =>
+    coverage(locations, key, dist, spans, todFilter, label, sig(key).caveat)
+  ).join(''));
+  $('#composition-table').innerHTML = `<table>
+    <caption>Monthly incidents · ${scope}</caption>
+    <thead><tr><th scope="col">Month</th>${series.map(s => `<th scope="col">${s.label}</th>`).join('')}</tr></thead>
+    <tbody>${months.map((ym, i) => `<tr><th scope="row">${prettyMonth(ym)}</th>${
+      series.map(s => `<td>${fmt(s.values[i])}</td>`).join('')}</tr>`).reverse().join('')}</tbody>
+  </table>`;
 }
 
 // ── transition / displacement map (presence only) ──
@@ -493,6 +521,7 @@ async function main() {
     if (pendingRestore && pendingRestore.sig === 'cfs_drug') mapSignal = pendingRestore.sig;
     onMapState(onMapStateChange);
     initDistrict();
+    initComposition();
     wireTodToggles();
     wireSplitToggle({ onChange: enterSplitView });
     wireSearch();

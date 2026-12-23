@@ -1,6 +1,6 @@
 # October 2026 police districts · migration review
 
-**Local build, December 22, 2026** · Stakeholder review before publication
+**Local build, December 22, 2026** · Stakeholder review before publication · [Current district assignment and missing-coordinate rules](../../README.md#how-reports-are-assigned-to-police-districts)
 
 All years use the [October 2026 district map](https://data.sf.gov/d/d4vc-q76h). Historical figures answer what happened *within today's geography*. They cannot establish which station was responsible at the time. Saved interventions, radius analysis and Muni stop metrics are unchanged.
 
