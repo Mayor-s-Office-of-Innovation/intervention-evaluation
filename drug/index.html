@@ -16,8 +16,10 @@
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="../shared/hotspot-periods.css" />
   <link rel="stylesheet" href="../shared/map-search.css" />
   <link rel="stylesheet" href="../shared/locations.css">
+  <link rel="stylesheet" href="../shared/report-changes.css">
 </head>
 <body>
   <header class="app-header">
@@ -70,21 +72,22 @@
         <div class="scrubber__label" id="scrubber-label"></div>
       </div>
       <div id="chart" class="chart-host"></div>
-      <small id="chart-hint" class="scrubber__hint">Drag across the chart to set the window the map analyzes.</small>
+      <small id="chart-hint" class="scrubber__hint">Drag across at least three complete months to set the hotspot map dates. Choose the comparison period on the map below.</small>
       <small id="chart-note" class="repro-note"></small>
     </wa-card>
 
     <!-- Transition / displacement map (built on community drug-activity reports only).
-         Driven by the time scrubber on the chart above; the spine is cards → chart → map → panel. -->
+         Shares its dates with the chart above; the spine is cards → chart → map → panel. -->
     <wa-card class="panel">
       <div slot="header" class="panel__header">
-        <h2 class="panel__title">Hotspots: what moved in the selected window</h2>
+        <h2 class="panel__title">Hotspots: what changed</h2>
         <div class="map-controls-row">
           <div class="map-search" id="map-search"></div>
           <div class="map-controls" id="map-controls"></div>
           <div class="map-controls" id="map-view-toggle"></div>
         </div>
       </div>
+      <div class="hotspot-periods" id="hotspot-periods"></div>
       <div class="map-legend" id="map-legend"></div>
       <!-- Day vs night split legend (shown only in split view) -->
       <div class="split-legend" id="split-legend" hidden>

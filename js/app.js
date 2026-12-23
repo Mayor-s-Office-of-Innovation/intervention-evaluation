@@ -1,4 +1,5 @@
-import { loadLocations, inputUrl, reconcile, period, shiftMonth, shiftDay } from '../shared/locations.js';
+import { loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
+import { DISTRICT_KR3, TWO_WK_MIN_BASE, allowsForLateReports, yearChanges, yearRanges } from '../shared/report-changes.js';
 const locationData = {};
 import { parseTSV, groupBy } from './tsv.js';
 import { listInterventions, closeIntervention, reopenIntervention, updateIntervention, getIntervention, photoSrc, openPhotoWidget, onPhotosUpdated } from './interventions-client.js';
@@ -14,8 +15,8 @@ const OKR_DEFS = {
     eyebrow: 'Drug activity',
     dataPath: './drug/data/aggregates.json',
     krs: [
-      { signal: 'cfs_drug', label: '911 drug complaints', goal: 'down' },
-      { signal: 'dealer_arrests', label: 'Dealer arrests', goal: 'up' },
+      { signal: 'cfs_drug', label: '911 drug complaints' },
+      { signal: 'dealer_arrests', label: 'Dealer arrests' },
     ]
   },
   unhoused: {
@@ -25,8 +26,8 @@ const OKR_DEFS = {
     eyebrow: 'Unhoused presence',
     dataPath: './unhoused/data/aggregates.json',
     krs: [
-      { signal: 'encampment', label: '311 encampment & unhoused reports', goal: 'down' },
-      { signal: 'cfs_homeless', label: '911 homeless complaints', goal: 'down' },
+      { signal: 'encampment', label: '311 encampment & unhoused reports' },
+      { signal: 'cfs_presence', label: '911 unhoused calls' },
     ]
   },
   theft: {
@@ -36,19 +37,10 @@ const OKR_DEFS = {
     eyebrow: 'Property & street crime',
     dataPath: './theft/data/aggregates.json',
     krs: [
-      { signal: 'shoplifting', label: 'Shoplifting', goal: 'down' },
-      { signal: 'commercial', label: 'Commercial burglary & robbery', goal: 'down' },
+      { signal: 'shoplifting', label: 'Shoplifting' },
+      { signal: 'commercial', label: 'Commercial burglary & robbery' },
     ]
   },
-};
-
-// District-specific KR #3 for property & street crime
-// Each district tracks shoplifting + commercial (shared) plus one emerging local issue
-const DISTRICT_KR3 = {
-  Northern: { signal: 'fraud', label: 'Fraud reports', goal: 'down' },
-  Central: { signal: 'dog_bites', label: 'Dog bites', goal: 'down' },
-  Mission: { signal: 'street_robbery', label: 'Street robbery', goal: 'down' },
-  Tenderloin: { signal: 'dog_bites', label: 'Dog bites', goal: 'down' },
 };
 
 // Build district-specific OKRs. The bespoke 3rd theft KR only exists for the
@@ -94,8 +86,6 @@ const KR_TO_OKR = {
   'Street robbery': 'theft',
 };
 
-const EMERGING_SIGNALS = new Set(Object.values(DISTRICT_KR3).map(kr => kr.signal));
-
 let currentDistrict = 'Northern';
 let editingId = null;             // id of the row being edited inline (only one at a time)
 let interventionsByDistrict = {};
@@ -119,150 +109,35 @@ function esc(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// A 2-week YoY off a tiny year-ago base is noise; we still show it (freshness) but MARK it below this floor.
-const TWO_WK_MIN_BASE = 20;
-
-function sumLast(arr, n) {
-  if (!arr || arr.length < n) return null;
-  return arr.slice(-n).reduce((a, b) => a + b, 0);
-}
-
-function pctChange(current, previous) {
-  if (!previous || previous === 0) return null;
-  return Math.round(((current - previous) / previous) * 100);
-}
-
-// Find the week index whose Monday-start date is closest to (isoWeek + dayOffset days). Used to pair a
-// week with its ~52-week-prior partner via a −364-day lookup — date-based so it survives 53-week ISO
-// years where a fixed idx−52 would mis-pair. −364 is a multiple of 7, so on a contiguous axis it lands
-// exactly on a prior Monday.
-function nearestWeekIndex(weeks, isoWeek, dayOffset) {
-  if (!weeks || !weeks.length) return -1;
-  const target = new Date(isoWeek + 'T00:00:00Z');
-  target.setUTCDate(target.getUTCDate() + dayOffset);
-  const t = target.getTime();
-  let best = -1, bestDiff = Infinity;
-  for (let i = 0; i < weeks.length; i++) {
-    const diff = Math.abs(new Date(weeks[i] + 'T00:00:00Z').getTime() - t);
-    if (diff < bestDiff) { bestDiff = diff; best = i; }
-  }
-  return best;
-}
-
-function getKRData(okrId, kr, district) {
-  if (EMERGING_SIGNALS.has(kr.signal)) {
-    if (!locationData.theft) return null;
-    const [last2,prior2,last1,prior1,last3,prior3] = tickerRanges(okrId,kr.signal)
-      .map(range => reconcile(locationData.theft,kr.signal,district,range).count);
-    return { change1mo:pctChange(last1,prior1), change3mo:pctChange(last3,prior3),
-      change2wk:pctChange(last2,prior2), lowBase2wk:prior2<TWO_WK_MIN_BASE,
-      base2wk:prior2, goal:kr.goal, settles:true };
-  }
-
-  const data = aggregatesData[okrId];
-  if (!data) return null;
-
-  const signal = data.signals?.[kr.signal];
-  if (!signal) return null;
-
-  // Handle different data structures:
-  // - drug/unhoused: signal.series[district] is an array
-  // - theft: signal.series[district].reported is an array
-  let series = signal.series?.[district] ?? (isCitywide(district) ? signal.citywide : null);
-  if (series && typeof series === 'object' && !Array.isArray(series)) {
-    series = series.reported;
-  }
-  if (!series) {
-    const districtKey = district.toLowerCase();
-    series = signal[districtKey]?.reported;
-  }
-
-  if (!series || series.length < 13) return null;
-
-  // Per-signal settle: drug bakes an explicit `settles` per signal (community-911 is creation-stamped
-  // even though the dashboard also carries laggy arrest signals); theft/unhoused don't, so fall back to
-  // whether the dashboard has a settled-month pointer at all (theft yes, unhoused no).
-  const settles = signal.settles ?? (data.latest_settled_month != null);
-
-  // Anchor every chip to the latest SETTLED month for laggy signals (theft ~2mo, drug arrests ~1mo),
-  // else the latest complete month. endIdx is the count up to & including the anchor month.
-  const anchorMonth = (settles && data.latest_settled_month) || data.latest_complete_month || data.current_partial_month;
-  const mi = data.months ? data.months.indexOf(anchorMonth) : -1;
-  const endIdx = mi >= 0 ? mi + 1 : (data.current_partial_month != null ? series.length - 1 : series.length);
-
-  // 1-month change: compare last settled month vs same month last year
-  const last1 = series[endIdx - 1];
-  const prior1 = series[endIdx - 13];
-  const change1mo = pctChange(last1, prior1);
-
-  // 3-month change: compare last 3 months vs same 3 months last year
-  const last3 = sumLast(series.slice(0, endIdx), 3);
-  const prior3 = sumLast(series.slice(0, endIdx - 12), 3);
-  const change3mo = pctChange(last3, prior3);
-
-  // 2-week change: latest settled fortnight vs the same fortnight ~52 weeks prior (YoY, from series_weekly).
-  let change2wk = null, base2wk = null;
-  let weekly = signal.series_weekly?.[district] ?? (isCitywide(district) ? signal.citywide_weekly : null);
-  if (weekly && typeof weekly === 'object' && !Array.isArray(weekly)) weekly = weekly.reported;   // theft shape
-  const weeks = data.weeks;
-  const anchorWeek = (settles && data.latest_settled_week) || data.latest_complete_week;
-  if (weekly && weeks && anchorWeek) {
-    const wEnd = weeks.indexOf(anchorWeek);
-    const pIdx = nearestWeekIndex(weeks, anchorWeek, -364);
-    if (wEnd >= 1 && pIdx >= 1) {
-      const last2 = sumLast(weekly.slice(0, wEnd + 1), 2);
-      const prior2 = sumLast(weekly.slice(0, pIdx + 1), 2);
-      change2wk = pctChange(last2, prior2);
-      base2wk = prior2;   // year-ago fortnight base — used to flag (not hide) small-N chips
-    }
-  }
-  const lowBase2wk = base2wk != null && base2wk < TWO_WK_MIN_BASE;
-
-  return { change1mo, change3mo, change2wk, lowBase2wk, base2wk, goal: kr.goal, settles };
-}
-
-function renderChangeBadge(change, goal, label, opts = {}) {
-  if (change === null) {
-    return `<span class="kr-ticker__badge kr-ticker--nodata" title="${label}">—</span>`;
-  }
-  const isUp = change > 0;
-  const isDown = change < 0;
-  const isGood = (goal === 'down' && isDown) || (goal === 'up' && isUp);
-  const arrow = isUp ? '↑' : (isDown ? '↓' : '→');
-  const cls = isGood ? 'kr-ticker--good' : 'kr-ticker--bad';
-  // Low-base 2wk chips are still shown (freshness) but marked ~ + dotted, with a caveat tooltip —
-  // we intentionally discard the usual reliability floor here; a small fortnight base is noisy.
-  const low = opts.lowBase;
-  const title = low
-    ? `${label}. The same two weeks last year had ${opts.base} ${opts.base === 1 ? 'report' : 'reports'}. With fewer than ${TWO_WK_MIN_BASE} reports, a small change can look large.`
+function badgeTitle({ length, low, prior }, data, signal) {
+  if (length === '1 mo') return '1 month vs last year';
+  if (length === '3 mo') return '3 months vs last year';
+  const label = allowsForLateReports(data, signal)
+    ? 'Two weeks compared with a year earlier, allowing time for late reports'
+    : 'The latest two weeks compared with a year earlier';
+  return low
+    ? `${label}. The same two weeks last year had ${prior} ${prior === 1 ? 'report' : 'reports'}. With fewer than ${TWO_WK_MIN_BASE} reports, a small change can look large.`
     : label;
-  return `<span class="kr-ticker__badge ${cls}${low ? ' kr-ticker--lowbase' : ''}" title="${title}">${low ? '~' : ''}${arrow}${Math.abs(change)}%</span>`;
 }
 
 function renderKRTicker(okr, district) {
+  const data = aggregatesData[okr.id];
   const items = okr.krs.map(kr => {
-    const data = getKRData(okr.id, kr, district);
-    if (!data) {
-      return `<div class="kr-ticker"><span class="kr-ticker__label">${esc(kr.label)}</span><span class="kr-ticker__badges"><span class="kr-ticker__badge kr-ticker--nodata">—</span></span></div>`;
-    }
-
-    return `
-      <div class="kr-ticker">
-        <span class="kr-ticker__label">${esc(kr.label)}</span>
-        <span class="kr-ticker__badges">
-          ${renderChangeBadge(data.change2wk, data.goal, data.settles
-            ? 'Two weeks compared with a year earlier, allowing time for late reports'
-            : 'The latest two weeks compared with a year earlier', { lowBase: data.lowBase2wk, base: data.base2wk })}
-          ${renderChangeBadge(data.change1mo, data.goal, '1 month vs last year')}
-          ${renderChangeBadge(data.change3mo, data.goal, '3 months vs last year')}
-        </span>
-      </div>
-    `;
+    const changes = yearChanges(data, locationData[okr.id], kr.signal, district);
+    const badges = changes?.map(change => {
+      const title = badgeTitle(change, data, kr.signal);
+      const cls = `kr-ticker--${change.tone}${change.low ? ' kr-ticker--lowbase' : ''}`;
+      return `<span class="kr-ticker__badge ${cls}" title="${title}">${change.text}</span>`;
+    }).join('') ?? '<span class="kr-ticker__badge kr-ticker--nodata">—</span>';
+    return `<div class="kr-ticker" data-signal="${kr.signal}">
+      <span class="kr-ticker__label">${esc(kr.label)}</span>
+      <span class="kr-ticker__badges">${badges}</span>
+    </div>`;
   });
 
   const header = `
     <div class="kr-ticker kr-ticker--header" aria-hidden="true">
-      <span class="kr-ticker__label"></span>
+      <span class="kr-ticker__label">vs last year</span>
       <span class="kr-ticker__badges">
         <span class="kr-ticker__col" title="Two weeks compared with the same weekdays 52 weeks earlier">2wk</span>
         <span class="kr-ticker__col">1mo</span>
@@ -768,20 +643,6 @@ async function loadAggregates() {
   }
 }
 
-// The emerging indicators retain the trailing 14 days ending at the two-month settlement boundary.
-function tickerRanges(id,key) {
-  const data = aggregatesData[id];
-  const lag = data.signals[key]?.settles ?? !!data.latest_settled_month;
-  const emerging = EMERGING_SIGNALS.has(key);
-  const month = emerging ? shiftMonth(data.generated.slice(0,7),-3)
-    : lag ? data.latest_settled_month : data.latest_complete_month;
-  const end = emerging ? shiftMonth(month,1)+'-01'
-    : shiftDay(lag ? data.latest_settled_week : data.latest_complete_week,7);
-  const prior = shiftMonth(month,-12);
-  return [[shiftDay(end,-14),end], [shiftDay(end,-378),shiftDay(end,-364)],
-    period(month),period(prior),period(shiftMonth(month,-2),month),period(shiftMonth(prior,-2),prior)];
-}
-
 function openCoverage() {
   const section = document.getElementById('location-coverage');
   section.open = true;
@@ -795,11 +656,14 @@ const reportDate = new Intl.DateTimeFormat('en-US', {
 
 function renderMeasureCounts(id, { signal, label }) {
   const data = locationData[id];
-  const metric = data.metrics[signal];
+  const inputs = metricInputs(data, signal);
+  const cutoff = inputs.map(m => m.end).sort()[0];
+  const sources = [...new Set(inputs.map(m =>
+    `<a href="https://data.sf.gov/d/${m.dataset}" target="_blank" rel="noopener">DataSF records</a> from ${reportDate.format(new Date(m.retrieved))}`))];
   const fmt = n => n.toLocaleString('en-US');
   const estimates = n => n ? `, including ${fmt(n)} located by address or intersection` : '';
-  const periods = tickerRanges(id, signal).map(([start, end]) => {
-    const span = [start, end < metric.end ? end : metric.end];
+  const periods = yearRanges(aggregatesData[id], signal).map(([start, end]) => {
+    const span = [start, end < cutoff ? end : cutoff];
     const dates = reportDate.formatRange(new Date(start), new Date(shiftDay(span[1], -1)));
     const r = reconcile(data, signal, currentDistrict, span);
     const local = isCitywide(currentDistrict) ? '' :
@@ -811,10 +675,12 @@ function renderMeasureCounts(id, { signal, label }) {
     const city = r.eligible
       ? `Citywide totals include ${fmt(r.included)} of ${fmt(r.eligible)} (${(100 * r.included / r.eligible).toFixed(1)}%)${estimates(r.recovered)}.`
       : 'There were no reports citywide for these dates.';
-    return `<li><strong>${dates}</strong><br>${local}
-      ${city} ${excluded.length ? 'Excluded citywide · ' + excluded.join(' and ') + '.' : ''}<br>
+    const links = inputs.map(metric => `
+      ${inputs.length > 1 ? esc(aggregatesData[id].signals[metric.source].label) + ' · ' : ''}
       <a href="${inputUrl(metric, span)}" target="_blank" rel="noopener">Total before location checks ↗</a> ·
-      <a href="${inputUrl(metric, span, null, true)}" target="_blank" rel="noopener">Original records (up to 50,000) ↗</a></li>`;
+      <a href="${inputUrl(metric, span, null, true)}" target="_blank" rel="noopener">Original records (up to 50,000) ↗</a>`).join('<br>');
+    return `<li><strong>${dates}</strong><br>${local}
+      ${city} ${excluded.length ? 'Excluded citywide · ' + excluded.join(' and ') + '.' : ''}<br>${links}</li>`;
   });
   return `<details class="location-coverage">
     <summary>${esc(label)}</summary>
@@ -824,8 +690,7 @@ function renderMeasureCounts(id, { signal, label }) {
       The match must be unique, exact and at least 50 meters inside a district, with no conflicting ZIP code.
       These estimated locations were most common in 2023 and 2024.
       The city changed its 311 reporting categories in June 2025.</p>` : ''}
-    <p>The counts use <a href="https://data.sf.gov/d/${metric.dataset}" target="_blank" rel="noopener">DataSF records</a>
-      from ${reportDate.format(new Date(metric.retrieved))}. The live records may have changed since then.</p>
+    <p>The counts use ${sources.join(' and ')}. The live records may have changed since then.</p>
     ${['2 weeks', '1 month', '3 months'].map((length, i) =>
       `<strong>${length} compared with a year earlier</strong><ul>${periods[2*i]}${periods[2*i+1]}</ul>`).join('')}
   </details>`;
@@ -870,9 +735,9 @@ function renderMethodology() {
     A ~ means there were fewer than ${TWO_WK_MIN_BASE} reports in the earlier two weeks, so a small change can look large.</p>
     <p>Dates vary because some reports take longer to arrive. The weekly updates for fraud, dog bites and street robbery
     skip the two most recent full months of SFPD incident reports.
-    The 2-week count ends on the last day of the month shown.</p>
-    <p>On this page, 911 homeless complaints include only calls classified as “Homeless Complaint.”
-    The unhoused dashboard also groups these calls with “Sit/Lie Enforcement.”</p></details>`;
+    For those three measures, the 2-week count ends on the last day of the month shown. Other measures use two full Monday–Sunday weeks.</p>
+    <p>911 unhoused calls include community reports that SFPD classified as “Homeless Complaint” or
+    “Sit/Lie Enforcement.” Each call counts once.</p></details>`;
 }
 
 async function init() {

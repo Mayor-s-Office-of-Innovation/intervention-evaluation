@@ -16,8 +16,10 @@
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="../shared/hotspot-periods.css" />
   <link rel="stylesheet" href="../shared/map-search.css" />
   <link rel="stylesheet" href="../shared/locations.css">
+  <link rel="stylesheet" href="../shared/report-changes.css">
 </head>
 <body>
   <header class="app-header">
@@ -57,6 +59,11 @@
     <!-- Success metrics — we want these to go DOWN. Click a card to focus the chart. -->
     <section class="summary" id="summary-cards" aria-label="Success metrics"></section>
 
+    <nav class="summary-footnotes" aria-label="Report counts and sources">
+      <a href="#counts-311">How 311 reports are counted</a>
+      <a href="#counts-911">How 911 calls are counted</a>
+    </nav>
+
     <!-- Decomposition of the combined 311 headline + expandable "why combined" footnote. -->
     <div class="enc-breakdown">
       <p class="enc-breakdown__line">
@@ -67,22 +74,17 @@
       </p>
       <div id="enc-footnote" class="enc-footnote" hidden>
         <h3>Why are these 311 reports combined?</h3>
-        <p>Before mid-2025, 311 used “Encampment” for both encampments and concerns about individual people.
-          The older records don’t distinguish between the two. Combining both categories keeps the totals comparable over time.</p>
-        <p><strong>How 311 distinguishes the two categories</strong></p>
+        <p>In mid-2025, SF 311 began separating reports about individuals from reports about encampments.
+          Earlier encampment reports could describe either situation. Adding both categories helps account for that change.</p>
         <ul>
-          <li><strong>Encampment</strong> — a more permanent situation: tents, structures, tarps, mattresses, or many large items.</li>
-          <li><strong>Unhoused individual concern</strong> — just a person, or a person with a few small items.</li>
+          <li><strong>Encampment reports</strong> include reports of tents, structures or large belongings.</li>
+          <li><strong>Homelessness-related requests</strong> include requests for services, complaints and follow-ups.
+            Some concern a person with few belongings.</li>
         </ul>
-        <p>The total counts reports. Several people can report the same encampment.
-          To see reports about tents and structures, select <strong>Encampment only</strong> and look at July 2025 onward.</p>
-        <p><strong>The exact queries (SF 311, dataset <code>vw6y-z8j6</code>):</strong></p>
-        <ul>
-          <li>Encampments: <code>service_name IN ('Encampment','Encampments')</code></li>
-          <li>Unhoused individuals: <code>service_name='General Request' AND lower(service_subtype) LIKE '%homeless%'</code></li>
-          <li>The combined total counts each <code>service_request_id</code> once.</li>
-        </ul>
-        <p class="enc-footnote__foot">Runnable versions of each are linked in the methodology below.</p>
+        <p>Each 311 request counts once. Several requests can describe the same person or encampment.
+          To focus on tents and structures, select the 311 chart and show only the <strong>Encampment</strong> category from July 2025 onward.</p>
+        <p class="enc-footnote__foot"></p>
+        <a href="#queries-311">See the 311 categories and monthly counts</a>
       </div>
     </div>
 
@@ -104,7 +106,7 @@
         <div class="scrubber__label" id="scrubber-label"></div>
       </div>
       <div id="chart" class="chart-host"></div>
-      <small id="chart-hint" class="scrubber__hint">Drag across the chart to set the window the map analyzes.</small>
+      <small id="chart-hint" class="scrubber__hint">Drag across at least three complete months to set the hotspot map dates. Choose the comparison period on the map below.</small>
       <small id="chart-note" class="repro-note"></small>
     </wa-card>
 
@@ -118,6 +120,7 @@
           <div class="map-controls" id="map-view-toggle"></div>
         </div>
       </div>
+      <div class="hotspot-periods" id="hotspot-periods"></div>
       <div id="map-tod-filter" class="map-tod-filter"></div>
       <div class="map-legend" id="map-legend"></div>
       <!-- Day vs night split legend (shown only in split view) -->
@@ -176,18 +179,16 @@
 
     <div id="status" class="status" hidden></div>
 
-    <section id="methodology" class="methodology">
-      <h2 class="methodology__title">What’s included, what’s left out — and why</h2>
+    <section id="methodology" class="methodology" aria-labelledby="summary-sources">
+      <h2 class="methodology__title" id="summary-sources">Report counts and sources</h2>
       <div id="methodology-body"></div>
     </section>
 
     <footer class="app-footer">
-      <small>
-        Sources: SF 311 Cases (<a href="https://data.sf.gov/d/vw6y-z8j6" target="_blank" rel="noopener">vw6y-z8j6</a>),
-        SFPD Calls for Service (<a href="https://data.sf.gov/d/2zdj-bwza" target="_blank" rel="noopener">2zdj-bwza</a>),
-        district boundaries (<a href="https://data.sf.gov/d/d4vc-q76h" target="_blank" rel="noopener">d4vc-q76h</a>).
-        Observational, not a causal claim.
-      </small>
+      <h3>Source datasets</h3>
+      <a href="https://data.sf.gov/d/vw6y-z8j6" target="_blank" rel="noopener">SF 311 cases&nbsp;↗</a>
+      <a href="https://data.sf.gov/d/2zdj-bwza" target="_blank" rel="noopener">Law enforcement calls for service&nbsp;↗</a>
+      <a href="https://data.sf.gov/d/d4vc-q76h" target="_blank" rel="noopener">Police district boundaries&nbsp;↗</a>
     </footer>
   </main>
 

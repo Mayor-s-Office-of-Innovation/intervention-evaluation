@@ -2,8 +2,14 @@
 
 A standalone, static dashboard tracking how community-reported **unhoused presence** is changing across
 all ten SF police districts — each with its own page, measured
-against citywide totals and prior seasons, plus a per-intersection **hot/cold transition map** anchored on
-the Lurie inauguration (Jan 8 2025).
+against citywide totals and prior seasons. The **hotspot map** compares changes in monthly 311 reports
+or 911 calls on each block with changes across its district.
+
+The default compares January 2025 onward with 2023–24. Select dates on the chart or map, then compare
+with the preceding period, the same months last year or custom dates. Each period needs at least
+three complete months, and the comparison must end before the selected period starts.
+Shared links preserve the dates and the choice of 311 or 911. The headline cards and recent activity
+map keep their own dates.
 
 A clean re-scope of [`../districts/`](../districts/): homeless-specific signals only. **Needles** are
 deferred to a separate drug-use project and **human/animal waste** to a cleanliness project (it could not

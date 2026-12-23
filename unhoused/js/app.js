@@ -1,3 +1,4 @@
+import { withYearRanges, yearNote, yearTags } from '../../shared/report-changes.js';
 import { coverage, reconcile, placeCoverage, period, comparisons, method, loadLocations } from '../../shared/locations.js';
 let locations;
 // ──────────────────────────────────────────────────────────────────────
@@ -6,7 +7,7 @@ let locations;
 // 911 unhoused calls — want DOWN), one focused chart with a selector
 // (Aggregate=sum · Encampment · 911), a detail strip under it, and HSOC as a
 // RESPONSE signal below (the theft-arrests analog — not a success target, D8).
-// Plus the fixed-Lurie transition map (D11/D12) and the methodology footnote (D7).
+// Plus the interactive transition map (D11/D12) and the methodology footnote (D7).
 // ──────────────────────────────────────────────────────────────────────
 import { loadAggregates, loadProvenance, loadTransitionMeta, loadTransitions, loadMarkers } from '../../shared/data.js';
 import { renderChart } from '../../shared/chart.js';
@@ -14,11 +15,12 @@ import {
   monthIndex, prettyMonth, trend12, trailing12Line, priorYearLine, fmtPct, momentumN,
 } from '../../shared/rollup.js';
 import {
-  CATEGORY, focusDistrict, renderCells, setSparkMeta, setMarkers,
+  CATEGORY, focusDistrict, renderCells, setMarkers,
   onMapState, notifyState, queueRestore, restoreMapView, setTodFilter,
   TIME_BUCKETS, setMapTodFilter, setSplitView, getSplitView,
 } from '../../shared/transition-map.js';
-import { classifyCells, ymRange, districtTide } from '../../shared/classify.js';
+import { classifyCells } from '../../shared/classify.js';
+import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
 import { initRecentActivity } from '../../shared/recent-activity.js';
 import { DISTRICTS, CITYWIDE, fromHash, isCitywide } from '../../shared/districts.js';
@@ -44,35 +46,28 @@ const $ = sel => document.querySelector(sel);
 
 // ── deep-linkable map state (query string; the district stays in the hash) ──
 // Written with replaceState so panning/zooming/opening cell popups never piles up Back-button history,
-// but the URL is always shareable. Only populated while a block/intersection cell is pinned (emitState).
+// but the URL is always shareable. Only the zoom and center require a pinned block.
 let pendingRestore = null;   // a parsed {center,zoom,sig,cell} to apply on first map render
 let lastMapState = null;
 function parseUrlParams() {
   const p = new URLSearchParams(location.search);
-  const out = { win: null, map: null };
-  const w = p.get('w');
-  if (w && w.includes('_')) {
-    const [a, b] = w.split('_');
-    const lo = AGG.months.indexOf(a), hi = AGG.months.indexOf(b);
-    if (lo >= 0 && hi >= lo) out.win = { lo, hi };
-  }
+  const out = { map: null, signal: p.get('sig') };
   if (p.has('z') && p.has('ll')) {
     const [lat, lng] = (p.get('ll') || '').split(',').map(Number);
     const zoom = parseInt(p.get('z'), 10);
     if ([lat, lng, zoom].every(Number.isFinite))
-      out.map = { center: { lat, lng }, zoom, sig: p.get('sig'), cell: p.get('cl') };
+      out.map = { center: { lat, lng }, zoom, cell: p.get('cl') };
   }
   return out;
 }
 // One writer for both the analysis window (w=startYM_endYM) and the pinned-cell map view (z/ll/sig/cl).
 function syncUrl() {
   const p = new URLSearchParams();
-  if (win && !(win.lo === lurieIdx && win.hi === latestCompleteIdx))
-    p.set('w', `${AGG.months[win.lo]}_${AGG.months[win.hi]}`);
+  periods.write(p);
+  if (lastMapState || mapSignal !== 'encampment') p.set('sig', mapSignal);
   if (lastMapState) {
     p.set('z', String(lastMapState.zoom));
     p.set('ll', `${lastMapState.center.lat.toFixed(5)},${lastMapState.center.lng.toFixed(5)}`);
-    p.set('sig', mapSignal);
     if (lastMapState.cell) p.set('cl', lastMapState.cell);
   }
   const qs = p.toString();
@@ -96,15 +91,7 @@ let mapTodFilter = null;           // null = all, or Set of bucket names
 const sumArrays = arrays =>
   arrays.reduce((acc, a) => acc.map((v, i) => v + (a[i] || 0)), new Array(TMETA.months.length).fill(0));
 
-// ── global time window (the scrubber) — indices into AGG.months. Drives ONLY the map; the chart hosts
-// it (band); the cards ignore it. Baseline is the FIXED pre-Lurie normal (TMETA.pre_window). ──
-let win = null;
-let lurieIdx = 0, latestCompleteIdx = 0; const MIN_WIN = 3;
-let PRESETS = [];
-const clampToAxis = r => ({
-  lo: Math.max(0, r.lo),
-  hi: r.hi < 0 ? TMETA.months.length - 1 : Math.min(TMETA.months.length - 1, r.hi),
-});
+let periods;
 
 // ── series helpers ──
 const lastIdx = () => monthIndex(AGG, AGG.latest_complete_month);
@@ -144,12 +131,12 @@ function focusInfo() {
 // Decoupled "where things stand now" header — always the latest month, never the scrubber window.
 // One verdict (12-mo trend) + a subordinate row of 1/3/12-mo momentum chips (presence: down = good).
 function momentumChips(series, idx) {
-  const horizons = [['month', 1], ['3-mo', 3], ['yr', 12]];
-  return `<span class="scard__chips">` + horizons.map(([lab, n]) => {
+  const horizons = [['1 mo', 1], ['3 mo', 3], ['1 yr', 12]];
+  return `<span class="period-changes"><span class="change-label">Compared with the previous period</span><span class="scard__chips">` + horizons.map(([lab, n]) => {
     const pct = momentumN(series, idx, n);
     const tip = n < 12 ? ' title="recent momentum — not season-adjusted"' : ' title="12-mo trend — season-neutral"';
     return `<span class="chip ${dirClass(pct)}"${tip}><span class="chip__h">${lab}</span> ${fmtPct(pct)}</span>`;
-  }).join('') + `</span>`;
+  }).join('') + `</span></span>`;
 }
 function summaryCard(focusKey, label, series, accent) {
   const idx = lastIdx(), cur = series[idx], v = verdict(series, idx);
@@ -157,14 +144,19 @@ function summaryCard(focusKey, label, series, accent) {
     <span class="scard__label">${label}</span>
     <span class="scard__num">${cur.toLocaleString()}<small>${prettyMonth(AGG.latest_complete_month)}</small></span>
     <span class="verdict ${v.cls}">${v.label}${v.pct != null ? ` · 12-mo ${fmtPct(v.pct)}` : ''}</span>
-    ${momentumChips(series, idx)}
+    <span class="scard__comparisons">
+      ${yearTags(AGG, locations, focusKey, active, todFilter)}
+      ${momentumChips(series, idx)}
+    </span>
   </button>`;
 }
 function renderSummary() {
-  const headlines = ['encampment','cfs_presence'];
-  placeCoverage($('#summary-cards'), headlines.map(k =>
-    coverage(locations, k, active, comparisons(AGG.months[lastIdx()]), todFilter,
-      (AGG.signals[k] || AGG.groups[k]).label)).join(''));
+  const headlines = ['encampment', 'cfs_presence'];
+  const notes = placeCoverage($('#summary-sources'), headlines.map(k =>
+    coverage(locations, k, active, withYearRanges(comparisons(AGG.months[lastIdx()]), AGG, k), todFilter,
+      `${(AGG.signals[k] || AGG.groups[k]).label} · ${prettyMonth(AGG.latest_complete_month)}`, yearNote, { inMethodology: true })).join(''));
+  notes.children[0].id = 'counts-311';
+  notes.children[1].id = 'counts-911';
   $('#summary-cards').innerHTML =
     summaryCard('encampment', '311 encampment and unhoused reports', seriesFor('encampment', active), 'var(--c-red)') +
     summaryCard('cfs_presence', '911 unhoused calls', groupSeries('cfs_presence', active), 'var(--c-orange)');
@@ -173,26 +165,27 @@ function renderSummary() {
   updateEncBreakdown();
 }
 
-// D7 — decompose the combined headline in place so viewers see it's a union of two 311 report
-// types (the mid-2025 encampment/unhoused split), not just "encampments". Individuals = union −
-// encampment-only (the two filters are mutually exclusive, so no overlap to subtract).
+// The two 311 categories are mutually exclusive, so subtraction gives the General Request count.
 function updateEncBreakdown() {
   const el = $('#enc-breakdown-text');
   if (!el) return;
   const idx = lastIdx();
   const union = seriesFor('encampment', active)[idx];
   const only = seriesFor('encampment_only', active)[idx];
-  const indiv = Math.max(0, union - only);
+  const requests = Math.max(0, union - only);
   const selected = period(AGG.months[idx]);
   const part = reconcile(locations,'encampment_only',active,selected,todFilter);
   const all = reconcile(locations,'encampment',active,selected,todFilter);
+  const breakdown = (total, enc) =>
+    `${enc.toLocaleString()} encampment report${enc === 1 ? '' : 's'} and ` +
+    `${(total - enc).toLocaleString()} homelessness-related request${total - enc === 1 ? '' : 's'}`;
   $('#enc-footnote .enc-footnote__foot').textContent =
-    `Citywide exclusions in this selection · encampments (${part.missing} unresolved, ${part.outside} outside the map), ` +
-    `individual concerns (${all.missing-part.missing} unresolved, ${all.outside-part.outside} outside). ` +
-    'Individual concerns equal the combined total minus encampments. Source queries are in the methodology.';
+    `The citywide total for ${prettyMonth(AGG.latest_complete_month)} excludes ` +
+    `${breakdown(all.missing, part.missing)} without a reliable location. ` +
+    `It also excludes ${breakdown(all.outside, part.outside)} outside all ten districts.`;
   el.innerHTML =
-    `<strong>${union.toLocaleString()}</strong> = ${only.toLocaleString()} encampment ` +
-    `<span class="enc-breakdown__sub">(tents/structures)</span> + ${indiv.toLocaleString()} unhoused individual ` +
+    `<strong>${union.toLocaleString()}</strong> = ${only.toLocaleString()} encampment report${only === 1 ? '' : 's'} ` +
+    `+ ${requests.toLocaleString()} homelessness-related request${requests === 1 ? '' : 's'} ` +
     `<span class="enc-breakdown__sub">· ${prettyMonth(AGG.latest_complete_month)}, ${active}</span>`;
 }
 
@@ -227,7 +220,8 @@ function renderCitywide(fi) {
 // ── the focused chart ──
 function chartCoverage() {
   const key = focus === 'encampment' && encOnly ? 'encampment_only' : focus;
-  const spans = [period(AGG.months[win.lo], AGG.months[win.hi])];
+  const { win } = periods;
+  const spans = [period(...periods.selected)];
   if (win.lo >= 12) spans.push(period(AGG.months[win.lo-12], AGG.months[win.hi-12]));
   placeCoverage($('#chart-note'), coverage(locations, key, active, spans, todFilter, focusInfo().label));
 }
@@ -247,52 +241,10 @@ function renderFocusChart() {
       citywideScaled: isCitywide(active) ? null : city.map(v => v * (maxD / maxC)),
     },
     breaks: fi.breaks || [], noun: 'report',
-    window: win, onBrush: onChartBrush, maxSel: latestCompleteIdx, minWin: MIN_WIN,
+    ...periods.chartOptions(),
   });
   $('#chart-note').textContent = fi.note || '';
   renderCitywide(fi);
-}
-
-// ── the time scrubber ───────────────────────────────────────────────────
-const clampWin = (lo, hi) => {
-  lo = Math.max(0, Math.min(lo, latestCompleteIdx));
-  hi = Math.max(lo, Math.min(hi, latestCompleteIdx));
-  if (hi - lo + 1 < MIN_WIN) hi = Math.min(latestCompleteIdx, lo + MIN_WIN - 1);
-  return { lo, hi };
-};
-function buildPresets() {
-  const L = latestCompleteIdx;
-  PRESETS = [
-    { id: 'lurie', label: 'Since Lurie', lo: lurieIdx, hi: L },
-    { id: '12mo', label: 'Last 12 mo', lo: Math.max(0, L - 11), hi: L },
-    { id: '3mo', label: 'Last 3 mo', lo: Math.max(0, L - 2), hi: L },
-    { id: 'all', label: 'All time', lo: 0, hi: L },
-  ];
-}
-function renderScrubber() {
-  const activePreset = PRESETS.find(p => p.lo === win.lo && p.hi === win.hi);
-  $('#scrubber-presets').innerHTML = PRESETS.map(p =>
-    `<button class="seg ${activePreset && activePreset.id === p.id ? 'is-active' : ''}" data-preset="${p.id}">${p.label}</button>`
-    ).join('') + (activePreset ? '' : '<span class="seg is-custom" aria-disabled="true">Custom</span>');
-  $('#scrubber-presets').querySelectorAll('button[data-preset]').forEach(b =>
-    b.onclick = () => { const p = PRESETS.find(x => x.id === b.dataset.preset); setWindow(p.lo, p.hi); });
-  const span = `${prettyMonth(AGG.months[win.lo])} – ${prettyMonth(AGG.months[win.hi])}`;
-  const n = win.hi - win.lo + 1;
-  $('#scrubber-label').innerHTML =
-    `<strong>Analyzing ${span}</strong> <small>(${n} mo)</small> · map compares this to the ` +
-    `<strong>pre-Lurie 2023–24 baseline</strong>`;
-}
-function setWindow(lo, hi) {
-  win = clampWin(lo, hi);
-  renderScrubber();
-  renderFocusChart();
-  renderMap();
-  syncUrl();
-}
-function onChartBrush(lo, hi, committed) {
-  win = clampWin(lo, hi);
-  renderScrubber();
-  if (committed) { chartCoverage(); renderMap(); syncUrl(); }
 }
 
 function buildChartSelector() {
@@ -377,9 +329,7 @@ async function renderMap() {
 
   const sigMeta = TMETA.signals[mapSignal];
   const knobs = { hot: sigMeta.hot_rate_per_month, floor: TMETA.knobs.floor, band: TMETA.knobs.tide_band };
-  const winSpan = [AGG.months[win.lo], AGG.months[win.hi]];
-  const w = clampToAxis(ymRange(TMETA.months, winSpan));
-  const b = ymRange(TMETA.months, TMETA.pre_window);
+  const { win: w, base: b } = periods;
 
   setTodFilter(todFilter);        // marker layer + cell-details honor the page-level filter…
   setMapTodFilter(mapTodFilter);  // …unless the granular map filter overrides it (transition-map.js)
@@ -411,12 +361,12 @@ async function renderMap() {
     },0) || 0;
     cell.recovered = [inferred(b),inferred(w)];
   }
-  const counts = renderCells(classified, active, visibleCats, winSpan);
+  const counts = renderCells(classified, active, visibleCats, periods);
   placeCoverage($('#map'), coverage(locations, mapSignal, active,
-    [period(TMETA.months[w.lo], TMETA.months[w.hi]), period(...TMETA.pre_window)],
+    [period(...periods.selected), period(...periods.comparison)],
     mapTodFilter || todFilter, 'Block map inputs',
     'These are all inputs before hotspot thresholds. Estimated locations contribute to block counts only. Individual details use source coordinates.'));
-  setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell "See details" breakdown
+  setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell report breakdown
   $('#map-legend').innerHTML = Object.entries(CATEGORY).map(([k, m]) => `
     <button class="legend-item ${visibleCats.has(k) ? '' : 'is-off'}" data-cat="${k}"
             style="--cat:${m.color}" title="Click to show/hide on the map" aria-pressed="${visibleCats.has(k)}">
@@ -429,24 +379,7 @@ async function renderMap() {
     </button>`).join('');
   $('#map-legend').querySelectorAll('.legend-item').forEach(b =>
     b.onclick = () => { const c = b.dataset.cat; visibleCats.has(c) ? visibleCats.delete(c) : visibleCats.add(c); renderMap(); });
-  const cw = isCitywide(active);
-  const tide = cw ? null : +districtTide(dm[active], w, b).toFixed(2);
-  const hot = sigMeta.hot_rate_per_month;
-  const span = `${prettyMonth(AGG.months[win.lo])}–${prettyMonth(AGG.months[win.hi])}`;
-  const normNote = cw
-    ? `each block <strong>normalized against its own district’s overall change</strong> (baseline→window) so the mid-2025 ` +
-      `311 encampment/unhoused category split and citywide growth don’t read as local change. `
-    : `<strong>normalized against ${active}’s overall change</strong> (×${tide} baseline→window) so the mid-2025 ` +
-      `311 encampment/unhoused category split and citywide growth don’t read as local change. `;
-  $('#map-note').innerHTML =
-    `Each dot is a ~block (≈110 m) that reaches at least <strong>${hot} ${mapSignal === 'encampment' ? 'reports' : 'calls'}/month</strong>, ` +
-    `classified by how its rate over <strong>${span}</strong> compares to its <strong>pre-Lurie (2023–24) baseline</strong>, ` +
-    normNote +
-    `Built on presence reports only (not HSOC). ` +
-    (mapSignal === 'encampment'
-      ? 'This 311 signal spans the mid-2025 category split — the split-free “911 calls” view corroborates the pattern. '
-      : 'The 911 calls signal has no reporting change (a clean pre/post comparison), and uses a lower hotspot threshold because it is lower-volume. ') +
-    '<strong>Drag the chart above</strong> to change the window; <strong>click a block</strong> for its monthly trend, a breakdown of report types, and a shareable link.';
+  $('#map-note').innerHTML = hotspotNote(periods, mapSignal, knobs.hot, isCitywide(active) ? null : dm[active]);
 
   // Deep-link restore (once): scroll to the map, then re-center/zoom (the queued cell opens as cells draw).
   if (pendingRestore) {
@@ -560,61 +493,59 @@ function initDistrict() {
 
 // ── methodology (D7) — what's in/out, why, and the runnable queries ──
 function renderMethodology() {
-  const s = PROV.signals, g = PROV.groups;
-  const q = url => `<a href="${url}" target="_blank" rel="noopener">eligible citywide query ↗</a>`;
-  const scoped = p => p.query_url;
-  const sigRow = (key, why) => {
-    const p = s[key];
-    let parts = '';
-    if (p.components) {
-      parts = '<ul class="meth-parts">' + Object.entries(p.components).map(([n, c]) =>
-        `<li><code>${n}</code>: ${q(scoped(c))}</li>`).join('') + '</ul>';
-    }
-    return `<li><strong>${AGG.signals[key].label}</strong> — ${why}
-      <br><small>${p.dataset_name} (<code>${p.dataset_id}</code>) · ${q(scoped(p))}${p.dedup_note ? ' · ' + p.dedup_note : ''}</small>${parts}</li>`;
-  };
-  const grp = g.cfs_presence;
-  const grpRow = `<li><strong>${grp.label}</strong> — two distinct, non-overlapping SFPD call types, summed.
-    <br><small>${grp.note}</small>
-    <ul class="meth-parts">${Object.values(grp.members).map(m =>
-      `<li>${m.label}: ${m.dataset_name} (<code>${m.dataset_id}</code>) · ${q(scoped(m))}</li>`).join('')}</ul></li>`;
+  const { encampment, hsoc } = PROV.signals;
+  const { encampment_only, unhoused_individual } = encampment.components;
+  const { cfs_homeless, cfs_sitlie } = PROV.groups.cfs_presence.members;
+  const query = (source, label) => `<a href="${source.query_url}" target="_blank" rel="noopener">${label}&nbsp;↗</a>`;
 
-  document.getElementById('methodology-body').innerHTML = `
-    ${method(locations)}
-    <h3>Which reports count toward the two goals?</h3>
-    <ul class="meth-list">
-      ${sigRow('encampment', '311 began separating reports about encampments from concerns about individuals in mid-2025. The total includes both categories so earlier and later months are comparable.')}
-      ${grpRow}
-    </ul>
-    <h3>Response signal — shown below, not a success target</h3>
-    <ul class="meth-list">
-      <li><strong>${AGG.signals.hsoc.label}</strong> — calls routed to the city’s outreach team. Some already appear in the 911 count, so adding the two totals would count those calls twice.
-        <br><small>${s.hsoc.dataset_name} (<code>${s.hsoc.dataset_id}</code>) · ${q(scoped(s.hsoc))}</small></li>
-    </ul>
-    <h3>Which reports are excluded?</h3>
-    <ul class="meth-list meth-list--out">
-      <li><strong>Needles / syringes</strong> — a drug-use signal that co-locates with homelessness but isn’t a measure of it. Covered in a dedicated drug-use project.</li>
-      <li><strong>Waste reports</strong> — 311 groups human and animal waste together. A waste report alone doesn’t indicate whether anyone is living at that location.</li>
-    </ul>
-    <h3>“Where reports are appearing recently” — the evergreen operational view</h3>
-    <p>A different question from the hot/cold map above: not <em>what changed since Lurie</em> but
-      <em>where and when are reports showing up right now</em>, for resource planning. It is
-      <strong>queried live from DataSF</strong> each time you open it, so it is <strong>evergreen</strong>
-      and can be a day or two newer than the rest of this page (a fixed snapshot). Two report types,
-      switchable: <strong>311 encampment and unhoused reports</strong> (SF 311, <code>vw6y-z8j6</code>) and
-      <strong>911 presence calls</strong> (SFPD CFS sit/lie + homeless complaint, <code>2zdj-bwza</code>) —
-      the same filters as the metrics above.</p>
-    <ul class="meth-list">
-      <li><strong>Window</strong> — the last 1–8 weeks, anchored to the most recent report in the data
-        (not your device clock).</li>
-      <li><strong>District</strong> — scoped by point-in-polygon against the same boundary the map draws.</li>
-      <li><strong>Hours, not verified counts.</strong> These are community <em>reports</em> (demand for
-        service); a busy hex marks a reported <em>area</em>, approximately, not a confirmed count at one address.</li>
-    </ul>
+  $('#methodology-body').innerHTML = `
+    <h3>How reports are assigned to the 2026 police districts</h3>
+    ${method(locations, { geographyOnly: true })}
 
-    <p class="meth-foot">Data current to ${PROV.generated}. History from ${PROV.history_start}. Seasonality-aware,
-      observational (not causal). Recent complete months are reliable — these datasets are creation-stamped,
-      so unlike police incident reports there is no approval-lag backfill (only the in-progress month is partial).</p>`;
+    <h3 id="queries-311" tabindex="-1">Which 311 reports count?</h3>
+    <p>Each request counts once. In June 2025, SF 311 began recording some reports about individuals separately from encampments.
+      Combining both categories makes it easier to compare months before and after that change.</p>
+    <ul class="meth-list">
+      <li><strong>Encampment reports</strong> include requests filed under “Encampment” or “Encampments”.</li>
+      <li><strong>Homelessness-related requests</strong> are cases filed under “General Request” with “homeless” anywhere in the service subtype.
+        This includes “homelessness” in the subtype. The search skips the request description.</li>
+    </ul>
+    <p>The monthly links below show citywide counts from DataSF before location checks.
+      DataSF may have updated these counts since the dashboard was last refreshed.</p>
+    <div class="query-links">
+      ${query(encampment, 'Monthly totals for both 311 categories')}
+      ${query(encampment_only, 'Monthly encampment reports')}
+      ${query(unhoused_individual, 'Monthly homelessness-related requests')}
+    </div>
+
+    <h3>Which 911 calls count?</h3>
+    <p>Each call from the public counts once if police recorded its final type as <strong>Homeless Complaint</strong> or
+      <strong>Sit/Lie Enforcement</strong>. A Sit/Lie call alone does not establish whether someone is unhoused.</p>
+    <div class="query-links">
+      ${query(cfs_homeless, 'Monthly Homeless Complaint calls')}
+      ${query(cfs_sitlie, 'Monthly Sit/Lie Enforcement calls')}
+    </div>
+
+    <h3>Why are outreach calls shown separately?</h3>
+    <p>The outreach count includes every call routed to the Healthy Streets Operation Center (HSOC), regardless of call type.
+      Some also appear in the 911 total. Adding the two totals would count those calls twice.</p>
+    <div class="query-links">${query(hsoc, 'Monthly calls routed to HSOC')}</div>
+
+    <h3>Which other 311 reports are excluded?</h3>
+    <p>Needles and syringes alone give no indication of a person’s housing situation.
+      SF 311 groups human and animal waste together, so these reports also tell little about who lives at a location.</p>
+
+    ${hotspotMethod(TMETA.knobs)}
+    <h3>How the recent activity map works</h3>
+    <p>This map loads directly from DataSF each time it opens, so it may show newer reports.
+      The last 1, 2, 4 or 8 weeks end on the most recent report date in the data.
+      The map uses the same 311 and 911 categories and shows reports with coordinates in the selected area.
+      Each hexagon marks an approximate area. Several reports may describe the same event.</p>
+
+    <h3>Dates and comparisons</h3>
+    <p>The dashboard covers ${PROV.history_start} through ${PROV.generated}. The current month is incomplete.
+      To calculate percentage change, divide the change in reports by the earlier count and multiply by 100.
+      The trends alone cannot show what caused a change.</p>`;
 }
 
 // ── boot ──
@@ -626,20 +557,16 @@ async function main() {
     GEO = await fetch('./data/police_districts.geojson').then(r => r.json());
     $('#data-asof').textContent =
       `Data current to ${AGG.generated} · evaluating ${prettyMonth(AGG.latest_complete_month)} (latest complete month)`;
-    setSparkMeta(TMETA.months, TMETA.lurie_month);
-
-    // window setup: indices into AGG.months; default = full Lurie era (since-Lurie preset)
-    lurieIdx = Math.max(0, AGG.months.indexOf(TMETA.lurie_month));
-    latestCompleteIdx = AGG.months.indexOf(AGG.latest_complete_month);
-    buildPresets();
+    periods = setupHotspotPeriods(AGG, TMETA, () => {
+      renderFocusChart();
+      renderMap();
+      syncUrl();
+    });
     const parsed = parseUrlParams();
-    win = parsed.win ? clampWin(parsed.win.lo, parsed.win.hi) : { lo: lurieIdx, hi: latestCompleteIdx };
 
     // Adopt any deep-linked map state before the first render (signal must be set before the map builds).
     pendingRestore = parsed.map;
-    if (pendingRestore && (pendingRestore.sig === 'encampment' || pendingRestore.sig === 'cfs_presence')) {
-      mapSignal = pendingRestore.sig;
-    }
+    if (parsed.signal === 'cfs_presence') mapSignal = parsed.signal;
     onMapState(onMapStateChange);
     initDistrict();
     wireTodToggles();
@@ -647,8 +574,18 @@ async function main() {
     wireSplitToggle({ onChange: enterSplitView });
     wireSearch();
     buildMapTodFilter();
-    renderScrubber();
     renderMethodology();
+    // The URL hash identifies the district. Navigate within this page without replacing it.
+    for (const link of document.querySelectorAll('.summary-footnotes a, #enc-footnote a[href^="#"]')) {
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        const note = $(link.hash);
+        if (note.matches('details')) note.open = true;
+        const target = note.querySelector('summary') || note;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
+    }
     $('#enc-only-toggle').addEventListener('change', (e) => { encOnly = e.target.checked; renderFocusChart(); });
     $('#enc-why').addEventListener('click', () => {
       const fn = $('#enc-footnote'), btn = $('#enc-why'), open = fn.hidden;

@@ -119,7 +119,16 @@ test('KR tickers show three YoY change chips (2wk / 1mo / 3mo) on baked cards', 
 
   // A baked KR row (drug "911 drug complaints" reads the local aggregates.json) renders three badges.
   const row = page.locator('.kr-ticker', { hasText: '911 drug complaints' }).first();
-  await expect(row.locator('.kr-ticker__badge')).toHaveCount(3);
+  const badges = row.locator('.kr-ticker__badge');
+  await expect(badges).toHaveCount(3);
+  await expect(badges.nth(0)).toHaveAttribute('title', /^The latest two weeks compared with a year earlier/);
+  await expect(badges.nth(1)).toHaveAttribute('title', '1 month vs last year');
+  await expect(badges.nth(2)).toHaveAttribute('title', '3 months vs last year');
+  const arrests = page.locator('[data-signal="dealer_arrests"] .kr-ticker__badge').first();
+  await expect(arrests).toHaveAttribute('title', /^Two weeks compared with a year earlier, allowing time for late reports/);
+  for (const badge of await page.locator('.kr-ticker--lowbase').all()) {
+    await expect(badge).toHaveAttribute('title', /The same two weeks last year had \d+ reports?\. With fewer than 20 reports, a small change can look large\.$/);
+  }
 
   await expect(page.locator('.kr-ticker', { hasText: 'Fraud reports' }).locator('.kr-ticker__badge')).toHaveCount(3);
   expect(await page.evaluate(() => performance.getEntriesByType('resource')
@@ -127,6 +136,35 @@ test('KR tickers show three YoY change chips (2wk / 1mo / 3mo) on baked cards', 
 
   // No undefined series_weekly/weeks access anywhere during render.
   expect(errors).toEqual([]);
+});
+
+test('homepage changes match the same district and dates on each dashboard', async ({ page }) => {
+  await page.goto('/index.html#northern');
+  await expect(page.locator('#coverage-metrics details')).toHaveCount(7);
+  // The homepage shows short tooltips. Its source disclosures carry the exact date ranges.
+  const ranges = await page.locator('#coverage-metrics details').evaluateAll(notes =>
+    notes.map(note => [...note.querySelectorAll('li > strong')].map(el => el.textContent)));
+  const allRows = await page.locator('.kr-ticker[data-signal]').evaluateAll((rows, ranges) => rows.map((row, i) => ({
+    signal: row.dataset.signal,
+    path: row.closest('a').pathname,
+    changes: [...row.querySelectorAll('.kr-ticker__badge')].map(b => b.textContent),
+    ranges: ranges[i],
+  })), ranges);
+  expect(allRows).toHaveLength(7);
+  expect(allRows.map(row => row.signal)).toContain('cfs_presence');
+  for (const slug of DASHBOARDS) {
+    await page.goto('/' + slug + '/#northern');
+    const expected = allRows.filter(row => row.path === '/' + slug + '/');
+    await expect(page.locator('.year-changes')).toHaveCount(expected.length);
+    for (const row of expected) {
+      const tags = page.locator(`.year-changes[data-signal="${row.signal}"] .year-tag`);
+      await expect(tags).toHaveCount(3);
+      await expect(tags.locator('strong')).toHaveText(row.changes);
+      expect(row.ranges).toHaveLength(6);
+      const titles = await tags.evaluateAll(els => els.map(el => el.title));
+      row.ranges.forEach((range, i) => expect(titles[Math.floor(i / 2)]).toContain(range));
+    }
+  }
 });
 
 test('the coverage footnote opens padded footer rows and preserves the selected district', async ({ page }) => {

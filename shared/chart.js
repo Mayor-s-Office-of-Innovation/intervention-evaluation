@@ -52,7 +52,7 @@ function linePath(values, x, y, band, yMax) {
 
 function paint(host, model) {
   const { months, values, partialIdx, unsettledFromIdx, overlays = {}, breaks = [], noun = 'report',
-          window: win, onBrush, maxSel, minWin = 3 } = model;
+          window: win, onBrush, minSel = 0, maxSel, minWin = 3 } = model;
   const W = Math.max(320, host.clientWidth || 900);
   const H = 340;
   const M = { top: 18, right: 16, bottom: 42, left: 44 };
@@ -182,14 +182,14 @@ function paint(host, model) {
   });
 
   if (onBrush && hasWin)
-    wireBrush(host, { Mleft: M.left, band, W, top: M.top, innerH,
+    wireBrush(host, { Mleft: M.left, band, W, top: M.top, innerH, minSel,
                       maxSel: Number.isInteger(maxSel) ? maxSel : months.length - 1, minWin, onBrush, win, tip });
 }
 
 // ── chart-as-scrubber: drag across the plot to set a new window; drag an edge handle to nudge it.
 // Updates the band/handles live (cheap DOM writes — no repaint); fires onBrush(lo,hi,committed).
 function wireBrush(host, geom) {
-  const { Mleft, band, W, top, innerH, maxSel, minWin, onBrush, tip } = geom;
+  const { Mleft, band, W, top, innerH, minSel, maxSel, minWin, onBrush, tip } = geom;
   const svg = host.querySelector('svg');
   if (!svg) return;
   let win = { ...geom.win };
@@ -201,7 +201,7 @@ function wireBrush(host, geom) {
   const idxAt = clientX => {
     const r = svg.getBoundingClientRect();
     const sx = (clientX - r.left) * (W / r.width);
-    return Math.max(0, Math.min(maxSel, Math.floor((sx - Mleft) / band)));
+    return Math.max(minSel, Math.min(maxSel, Math.floor((sx - Mleft) / band)));
   };
   const redraw = () => {
     const wx = xOf(win.lo), ex = xOf(win.hi + 1);
@@ -222,8 +222,10 @@ function wireBrush(host, geom) {
     else if (mode === 'hi') win = { lo: win.lo, hi: Math.max(i, win.lo) };
     else win = { lo: Math.min(anchor, i), hi: Math.max(anchor, i) };
     if (win.hi - win.lo + 1 < minWin) {                  // enforce the min-window guard
-      if (mode === 'lo') win.lo = Math.max(0, win.hi - (minWin - 1));
-      else win.hi = Math.min(maxSel, win.lo + (minWin - 1));
+      if (mode === 'lo' || win.lo + minWin - 1 > maxSel) {
+        win.lo = Math.max(minSel, win.hi - minWin + 1);
+      }
+      win.hi = win.lo + minWin - 1;
     }
     redraw();
     onBrush(win.lo, win.hi, false);

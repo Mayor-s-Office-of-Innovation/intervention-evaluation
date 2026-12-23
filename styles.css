@@ -130,6 +130,7 @@ a { color: var(--c-blue); }
   font-size: .82rem;
   color: var(--muted);
 }
+.kr-ticker--header .kr-ticker__label { font-size: .7rem; font-weight: 600; }
 .kr-ticker__badges {
   display: flex;
   gap: .25rem;

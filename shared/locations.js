@@ -37,11 +37,15 @@ export function comparisons(month, theft = false) {
   return [...spans, period(shiftMonth(month,-11),month), period(shiftMonth(month,-23),shiftMonth(month,-12))];
 }
 
+export function metricInputs(data, key) {
+  return (groups[key] || [key]).map(k => data.metrics[k]);
+}
+
 export function reconcile(data, key, district, [start,end], filter) {
   const pos = data.districts.indexOf(district);
   if (pos < 0 && district !== 'Citywide') throw Error('Unknown district ' + district);
   let included = 0, recovered = 0, outside = 0, missing = 0, local = 0, inferred = 0;
-  const inputs = (groups[key] || [key]).map(k => data.metrics[k]);
+  const inputs = metricInputs(data, key);
   for (const metric of inputs) {
     for (const row of metric.history) {
       const date = row[0].slice(0,10);
@@ -65,7 +69,7 @@ export function reconcile(data, key, district, [start,end], filter) {
     count: pos < 0 ? included : local, inferred: pos < 0 ? recovered : inferred };
 }
 
-const link = (url,label) => `<a target="_blank" rel="noopener" href="${url}">${label} ↗</a>`;
+const link = (url,label) => `<a target="_blank" rel="noopener" href="${url}">${label}&nbsp;↗</a>`;
 export function inputUrl(metric, [start,end], filter, rows=false) {
   const { date, dataset, count, where } = metric;
   const hh = `date_extract_hh(${date})`;
@@ -77,36 +81,47 @@ export function inputUrl(metric, [start,end], filter, rows=false) {
   return `https://data.sf.gov/resource/${dataset}.json?${new URLSearchParams({ '$query': sql })}`;
 }
 
-export function method(data) {
-  const ref = data.reference;
-  const source = (id,label) => link('https://data.sf.gov/d/'+id,label + ' ' + id);
-  return `<p>All periods use the ${source('d4vc-q76h','October 2026 police districts')}.
+export function method(data, { geographyOnly = false } = {}) {
+  const source = (id,label) => link('https://data.sf.gov/d/'+id, geographyOnly ? label : label + ' ' + id);
+  const map = link(new URL('data/police_districts.geojson',import.meta.url),'Download the map');
+  const saved = data.reference.retrieved.slice(0,10);
+  const districts = `<p>All periods use the ${source('d4vc-q76h','October 2026 police districts')}.
     A report’s coordinates determine its district, even when the report says “Out of SF”.
     A point on a shared boundary counts once, in the district with the lower ID number.
     The citywide total adds up all ten districts. Applying the same map to earlier years can change past totals.</p>
     ${data.metrics.encampment ? `<p>For 311 unhoused reports without usable coordinates, an
     ${source('3mea-di5p','address')} or ${source('jfxm-zeee','intersection')} can provide an estimated location.
     It must match exactly one location at least 50 meters inside a district, with no conflicting ZIP code.
-    These estimates carry uncertainty, especially in 2023–24.
-    The 311 reporting categories also changed in June 2025.</p>` : ''}
-    <p>Reference files pinned ${ref.retrieved.slice(0,10)}.
-    ${link(new URL('data/police_districts.geojson',import.meta.url),'Download the map')}.
+    Estimated locations are less certain, especially in 2023–24.</p>` : ''}`;
+  if (geographyOnly) return `${districts}
+    <p>District and citywide totals exclude reports outside all ten districts and reports without a reliable location.
+      Open the 311 or 911 counts above to see how many reports were excluded in each period.</p>
+    <p>${map}. Reference files saved on ${saved}.</p>`;
+  return `${districts}
+    <p>Reference files pinned ${saved}.
+    ${map}.
     Queries count eligible records citywide before location checks. Live data can change.
     For additional raw pages, increase the query offset in steps of 50,000.
     Percent change uses the difference divided by the earlier count. Shares use the indicated total for the same period.</p>`;
 }
 
 const fmt = n => n.toLocaleString('en-US');
-export function coverage(data,key,district,ranges,filter,label='',note='') {
-  const cutoff = data.metrics[(groups[key] || [key])[0]].end;
+const callTypes = { cfs_homeless: 'Homeless Complaint', cfs_sitlie: 'Sit/Lie Enforcement' };
+export function coverage(data,key,district,ranges,filter,label='',note='',{ inMethodology = false } = {}) {
+  const cutoff = metricInputs(data, key)[0].end;
   ranges = ranges.map(([a,b]) => [a,b < cutoff ? b : cutoff]);
   const results = ranges.map(span => reconcile(data,key,district,span,filter));
   const time = filter instanceof Set ? [...filter].join(', ') + ' (map)' : filter && filter !== 'both' ? filter : '';
   const lines = results.map((r,i) => {
     const [start,end] = ranges[i];
     const last = shiftDay(end,-1);
-    const verify = r.inputs.map(m => `${m.source.replaceAll('_',' ')} · snapshot ${m.retrieved.slice(0,10)} · ${link(inputUrl(m,ranges[i],filter),m.dataset+' eligible')}
-      · ${link(inputUrl(m,ranges[i],filter,true),'source rows (first 50,000)')}`).join('<br>');
+    const verify = r.inputs.map(m => {
+      const name = inMethodology && m.source === 'encampment'
+        ? 'Both 311 categories' : callTypes[m.source] ?? m.source.replaceAll('_',' ');
+      const count = link(inputUrl(m,ranges[i],filter),inMethodology ? 'Citywide count before location checks' : m.dataset+' eligible');
+      const records = link(inputUrl(m,ranges[i],filter,true),inMethodology ? 'View up to 50,000 records' : 'source rows (first 50,000)');
+      return `${name} · snapshot ${m.retrieved.slice(0,10)} · ${count} · ${records}`;
+    }).join('<br>');
     const city = r.eligible ? ` (${(100*r.included/r.eligible).toFixed(1)}%)` : '';
     return `<li><strong>${start} – ${last}</strong> · ${district} ${fmt(r.count-r.inferred)} from source coordinates
       + ${fmt(r.inferred)} estimated = ${fmt(r.count)}.
@@ -114,10 +129,15 @@ export function coverage(data,key,district,ranges,filter,label='',note='') {
       Excluded citywide · ${fmt(r.missing)} without a reliable location and ${fmt(r.outside)} outside the map.<br>${verify}</li>`;
   }).join('');
   const first = results[0];
+  const title = [label,time].filter(Boolean).join(' · ');
+  const excluded = `${fmt(first.missing)} without a reliable location, ${fmt(first.outside)} outside the map`;
+  const summary = inMethodology
+    ? `<span><strong>${title}</strong><br>Excluded citywide · ${excluded}</span>`
+    : `${title} · Excluded citywide (${ranges[0][0]} – ${shiftDay(ranges[0][1],-1)}) · ${excluded} · How this figure is calculated`;
   return `<details class="location-coverage">
-    <summary>${[label,time].filter(Boolean).join(' · ')} · Excluded citywide (${ranges[0][0]} – ${shiftDay(ranges[0][1],-1)}) · ${fmt(first.missing)} without a reliable location, ${fmt(first.outside)} outside the map · How this figure is calculated</summary>
-    <p>Derived · ${district} · refreshed ${data.generated}. ${note}</p>
-    <ul>${lines}</ul>${method(data)}</details>`;
+    <summary>${summary}</summary>
+    <p>${inMethodology ? 'Report counts' : 'Derived'} · ${district} · refreshed ${data.generated}. ${note}</p>
+    <ul>${lines}</ul>${inMethodology ? '' : method(data)}</details>`;
 }
 
 export function placeCoverage(after,html) {
@@ -130,4 +150,5 @@ export function placeCoverage(after,html) {
   const open = [...host.children].map(el => el.open);
   host.innerHTML = html;
   [...host.children].forEach((el,i) => { el.open = !!open[i]; });
+  return host;
 }

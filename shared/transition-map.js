@@ -1,10 +1,11 @@
+import { blockChange, monthlyChart, periodSummary } from './hotspot-chart.js';
+import { formatSpan } from './hotspot-periods.js';
 import { districtLocator } from './geography.js';
 let locate, lastGeo;
 // ──────────────────────────────────────────────────────────────────────
-// Transition map (D11/D12) — per-block hot/cold classification on the FIXED
-// Lurie-inauguration split (difference-in-differences vs the district tide).
+// Hotspot map compares two periods using the change in each block’s district.
 // Classified ~block cells (persistent/cooled/emerged) at every zoom level; the
-// popup carries a monthly sparkline plus a "See details" breakdown of report
+// popup compares monthly counts and offers a breakdown of report
 // types for that block (which lazy-loads the per-report markers dataset).
 // Built on presence signals only (D8). CARTO light/dark tiles follow the OS.
 //
@@ -25,16 +26,14 @@ const TILE_OPTS = {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
 };
 export const CATEGORY = {
-  persistent: { label: 'Persistently hot', color: '#dc2626', blurb: 'Hot before and still hot now' },
-  emerged: { label: 'Newly emerged', color: '#f59e0b', blurb: 'Rose faster than its district since the Lurie inauguration' },
-  cooled: { label: 'Cooled', color: '#2563eb', blurb: 'Was hot, has fallen relative to its district (incl. emerged-then-cooled)' },
+  persistent: { label: 'Persistently hot', color: '#dc2626', blurb: 'Hot in both periods' },
+  emerged: { label: 'Newly emerged', color: '#f59e0b', blurb: 'Crossed the hotspot threshold and rose faster than the district' },
+  cooled: { label: 'Cooled', color: '#2563eb', blurb: 'Hot in the earlier period. Reports fell relative to the district.' },
 };
 
 const isDark = () => document.documentElement.classList.contains('wa-dark');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const titleCase = s => s.charAt(0) + s.slice(1).toLowerCase();
-// Monthly rates come out of the build as raw floats (e.g. 3.235294117647059); show 1 decimal.
-const fmtRate = n => (n == null ? n : Number(n).toFixed(1));
 
 export const TIME_BUCKETS = {
   morning: { label: 'Morning', hours: [6, 7, 8, 9, 10, 11] },
@@ -61,7 +60,7 @@ export function todBucket(hour) {
 }
 let todFilter = 'both';   // 'both' | 'day' | 'night'
 /** Set the global day/night filter. Cell classification is filtered upstream (classify.js); the
- *  per-cell "See details" breakdown recomputes when its popup is (re)opened. */
+ *  per-cell report breakdown recomputes when its popup is (re)opened. */
 export function setTodFilter(f) {
   todFilter = f === 'day' || f === 'night' ? f : 'both';
 }
@@ -83,8 +82,7 @@ export function getSplitView() { return splitView; }
 
 let map = null, tile = null, boundary = null, cellLayer = null;
 let lastCells = [], lastDistrict = '', lastVisible = null;
-let sparkMonths = [], sparkLurieIdx = -1;
-// Markers dataset — lazy-loaded for the per-cell "See details" breakdown (no longer a map layer).
+// Markers dataset — lazy-loaded for the per-cell report breakdown (no longer a map layer).
 let markerKey = null, markerData = null, markerLoader = null, markerLoading = false;
 // Deep-link state: which intersection/block CELL is "expanded" (its popup pinned open), the one
 // queued to re-open on a shared-link load, and the callback that mirrors map state into the URL.
@@ -114,7 +112,9 @@ function ensureMap(el) {
   window.addEventListener('themechange', () => {
     if (tile) tile.setUrl(isDark() ? TILE_DARK : TILE_LIGHT);
   });
-  setTimeout(() => map.invalidateSize(), 0);
+  // Web Awesome adds card padding when it upgrades. Leaflet can otherwise
+  // keep the wider pre-upgrade size, even after the map is visible.
+  new ResizeObserver(() => map.invalidateSize()).observe(el);
 }
 
 // ── URL state sync ──────────────────────────────────────────────────────
@@ -150,6 +150,7 @@ export function restoreMapView(center, zoom) {
  *  Citywide draws every district boundary and fits the whole city. */
 export function focusDistrict(el, geojson, districtName) {
   ensureMap(el);
+  if (boundary && lastDistrict === districtName && lastGeo === geojson) return;
   if (boundary) boundary.remove();
   const upper = districtName.toUpperCase();
   if (lastGeo !== geojson) { lastGeo = geojson; locate = districtLocator(geojson); }
@@ -162,41 +163,25 @@ export function focusDistrict(el, geojson, districtName) {
   if (feats.length) map.fitBounds(boundary.getBounds(), { padding: [16, 16], animate: false });
 }
 
-export function setSparkMeta(months, lurieMonth) {
-  sparkMonths = months || [];
-  sparkLurieIdx = sparkMonths.indexOf(lurieMonth);
-}
-
-/** Tell the map which marker dataset to lazy-load for the per-cell "See details" breakdown. */
+/** Tell the map which marker dataset to lazy-load for the per-cell report breakdown. */
 export function setMarkers(key, loaderFn) {
   if (key !== markerKey) { markerKey = key; markerData = null; markerLoader = loaderFn; }
 }
 
-// ── tiny inline sparkline (monthly counts) with a Lurie-inauguration marker ──
-function sparkline(monthly) {
-  if (!monthly || !monthly.length) return '';
-  const W = 188, H = 40, pad = 2;
-  const max = Math.max(1, ...monthly);
-  const n = monthly.length;
-  const x = i => pad + (i / (n - 1)) * (W - 2 * pad);
-  const y = v => H - pad - (v / max) * (H - 2 * pad);
-  let d = '';
-  monthly.forEach((v, i) => { d += `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `; });
-  const area = `M${x(0).toFixed(1)} ${H - pad} ` + monthly.map((v, i) => `L${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ') + ` L${x(n - 1).toFixed(1)} ${H - pad} Z`;
-  const lurie = sparkLurieIdx >= 0
-    ? `<line x1="${x(sparkLurieIdx).toFixed(1)}" y1="0" x2="${x(sparkLurieIdx).toFixed(1)}" y2="${H}" stroke="#64748b" stroke-width="1" stroke-dasharray="2 2"/>` : '';
-  return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-    <path d="${area}" fill="#f97316" fill-opacity="0.15"/>
-    <path d="${d.trim()}" fill="none" stroke="#f97316" stroke-width="1.5"/>${lurie}
-  </svg><div class="spark-axis"><span>${sparkMonths[0] || ''}</span><span>Lurie ’25</span><span>${sparkMonths[sparkMonths.length - 1] || ''}</span></div>`;
+function popupWidth(expanded = false) {
+  return Math.min(expanded ? 340 : 280, map.getSize().x - 60);
 }
 
 /**
  * Render the transition cells for the active district (zoomed-out view).
  * @returns counts per category (for the active district)
  */
-export function renderCells(cells, districtName, visible, span) {
+export function renderCells(cells, districtName, visible, periods) {
   if (!map) return {};
+  const span = periods.selected;
+  const width = popupWidth();
+  const restore = pendingCellId || selectedCellId;
+  pendingCellId = null;
   intersectionIndex = null;
   lastCells = cells; lastDistrict = districtName; lastVisible = visible;
   cellLayer.clearLayers();
@@ -230,20 +215,29 @@ export function renderCells(cells, districtName, visible, span) {
         radius: r, color: meta.color, weight: 1.5, fillColor: meta.color, fillOpacity: 0.55,
       });
     }
+    const district = titleCase(c.district);
     cm.bindPopup(
       (c.name ? `<div class="cell-loc">${esc(c.name)}</div>` : '') +
-      `<strong>${meta.label}</strong> · ${esc(titleCase(c.district))}` +
-      `<br>Before Lurie: <strong>${fmtRate(c.preRate)}</strong>/mo · Now: <strong>${fmtRate(c.nowRate)}</strong>/mo` +
-      (c.expectedRate != null ? ` <small>(district-tide ${fmtRate(c.expectedRate)})</small>` : '') +
-      (c.recovered?.some(Boolean) ? `<br><small>Estimated locations included · ${c.recovered[0]} baseline, ${c.recovered[1]} selected</small>` : '') +
-      sparkline(c.displaySeries) +
-      `<button class="cell-details-btn" data-lat="${c.lat}" data-lng="${c.lng}">See details</button>` +
-      `<div class="cell-details" hidden></div>`, { maxWidth: 230, autoPan: false }
+      `<strong>${meta.label}</strong> · ${esc(district)}` +
+      periodSummary(c, periods) +
+      '<div class="block-chart"></div>' +
+      `<div class="block-change">${esc(blockChange(c, periods, district))}</div>` +
+      (c.recovered?.some(Boolean) ? `<small>Estimated locations included · ${c.recovered[1]} selected, ${c.recovered[0]} earlier</small>` : '') +
+      `<button class="cell-details-btn" data-lat="${c.lat}" data-lng="${c.lng}">View reports by time of day</button>` +
+      `<div class="cell-details" hidden></div>`, {
+        maxWidth: width, minWidth: width, maxHeight: map.getSize().y - 150,
+        autoPanPaddingTopLeft: L.point(6, 80), // keep clear of the zoom buttons
+      }
     );
     cm.on('popupopen', () => {
       selectedCellId = cellId; emitState();   // click → pin + shareable URL
-      const popupEl = cm.getPopup()?.getElement();
-      // Keep clicks on the popup's own controls (See details, the tod-chip filters injected by
+      const popupEl = cm.getPopup().getElement();
+      // Only build the chart for the open block, even on a citywide map.
+      const draw = () => fitPopup(cm.getPopup(), c, periods);
+      draw();
+      map.on('resize', draw);
+      cm.once('popupclose', () => map.off('resize', draw));
+      // Keep clicks on the popup's own controls (the breakdown button and the time filters injected by
       // showCellDetails) from bubbling to the map — otherwise Leaflet's closePopupOnClick treats them
       // as a map click and closes the popup instead of running the handler. Leaflet's own
       // disableClickPropagation doesn't cover these (it checks its skip-flag on the direct target
@@ -254,17 +248,17 @@ export function renderCells(cells, districtName, visible, span) {
         L.DomEvent.on(content, 'click', L.DomEvent.stopPropagation);
       }
       const btn = popupEl?.querySelector('.cell-details-btn');
-      btn?.addEventListener('click', () => showCellDetails(c.grid, span, popupEl, cm));
+      btn?.addEventListener('click', () => showCellDetails(c.grid, span, popupEl, draw));
     });
     cm.on('popupclose', () => { if (selectedCellId === cellId) { selectedCellId = null; emitState(); } });
     cm.addTo(cellLayer);
     cellMarkers.set(cellId, cm);   // registry for cross-street search to open this hotspot
-    if (cellId === pendingCellId || `${c.lat.toFixed(4)}_${c.lng.toFixed(4)}` === pendingCellId) { pendingCellId = null; cm.openPopup(); }   // deep-link target
+    if (cellId === restore || `${c.lat.toFixed(4)}_${c.lng.toFixed(4)}` === restore) cm.openPopup();   // deep-link target
   }
   return counts;
 }
 
-// ── cell "See details" panel — incident-type breakdown with time-of-day filtering ──
+// ── cell details panel — incident-type breakdown with time-of-day filtering ──
 function getMarkersForCell(grid, span, data) {
   // Python buckets the original full precision point before any display rounding.
   const epoch = Date.parse(data.epoch);
@@ -297,21 +291,24 @@ function computeBreakdown(markers, fields, hourFilter = null) {
     .slice(0, 8);
 }
 
-function renderBreakdownList(breakdown) {
+function renderBreakdownTable(breakdown) {
   if (!breakdown.length) return '<em class="cell-details__empty">No reports at this location</em>';
   const total = breakdown.reduce((s, [, c]) => s + c, 0);
-  return breakdown.map(([type, count]) => {
+  const rows = breakdown.map(([type, count]) => {
     const pct = Math.round((count / total) * 100);
     return `
-      <div class="breakdown-row">
-        <span class="breakdown-type">${esc(type || '(blank)')}</span>
-        <span class="breakdown-bar" style="--pct:${pct}%"></span>
-        <span class="breakdown-count">${count}</span>
-      </div>`;
+      <tr class="breakdown-row">
+        <th scope="row">${esc(type.replaceAll('_', ' ') || '(blank)')}</th>
+        <td><span class="breakdown-bar" aria-hidden="true" style="--pct:${pct}%"></span><span class="breakdown-count">${count}</span></td>
+      </tr>`;
   }).join('');
+  return `<table class="breakdown-table" aria-label="Reports by type">
+    <thead><tr><th scope="col">Report type</th><th scope="col">Reports</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
 }
 
-async function showCellDetails(grid, span, popupEl, cm) {
+async function showCellDetails(grid, span, popupEl, draw) {
   if (!markerData && markerLoader && !markerLoading) {
     markerLoading = true;
     try { markerData = await markerLoader(); } finally { markerLoading = false; }
@@ -324,7 +321,7 @@ async function showCellDetails(grid, span, popupEl, cm) {
   const cellMarkers = getMarkersForCell(grid, span, markerData);
 
   detailsEl.innerHTML = `
-    <div class="cell-details__header">${cellMarkers.length} source-located report${cellMarkers.length !== 1 ? 's' : ''}</div>
+    <div class="cell-details__header">${formatSpan(span)} · ${cellMarkers.length} source-located report${cellMarkers.length !== 1 ? 's' : ''}</div>
     <div class="cell-details__filter" role="group" aria-label="Time of day">
       <button class="tod-chip is-active" data-tod="all">All</button>
       <button class="tod-chip" data-tod="morning">Morning</button>
@@ -340,7 +337,12 @@ async function showCellDetails(grid, span, popupEl, cm) {
 
   const renderBd = (filter) => {
     const breakdown = computeBreakdown(cellMarkers, markerData.fields, filter);
-    breakdownEl.innerHTML = renderBreakdownList(breakdown);
+    breakdownEl.innerHTML = renderBreakdownTable(breakdown);
+  };
+  // Keep the filters and results in view when the table grows, including after an empty filter.
+  const revealRows = () => {
+    const content = popupEl.querySelector('.leaflet-popup-content');
+    content.scrollTop = content.scrollHeight - Math.max(content.clientHeight, detailsEl.offsetHeight);
   };
 
   filterBtns.forEach(btn => {
@@ -349,23 +351,28 @@ async function showCellDetails(grid, span, popupEl, cm) {
       btn.classList.add('is-active');
       const tod = btn.dataset.tod;
       renderBd(tod === 'all' ? null : [tod]);
+      revealRows();
     };
   });
 
   renderBd(null);
   popupEl.querySelector('.cell-details-btn')?.remove();
+  draw();
+  revealRows();
+}
 
-  // Widen the popup for the panel and reflow. NOTE: do NOT call popup.update() — it re-renders the
-  // popup from the original bound HTML string and would wipe the breakdown DOM we just injected.
-  // _updateLayout/_updatePosition re-fit width + reposition against the *live* DOM, preserving it.
-  // (PR #37 proposed a CSS-class widen instead, but max-width can't override Leaflet's inline width —
-  // measured 231px vs 327px here — so the panel stays cramped. Kept the working approach.)
-  const popup = cm?.getPopup();
-  if (popup) {
-    popup.options.maxWidth = 340;
-    popup._updateLayout?.();
-    popup._updatePosition?.();
-  }
+function fitPopup(popup, cell, periods) {
+  // Leave room for Leaflet's outer margins on narrow maps. Reflow the live DOM
+  // because popup.update() would restore the original HTML and erase the details.
+  if (!popup.isOpen()) return;
+  const el = popup.getElement();
+  const width = popupWidth(!!el.querySelector('.cell-details:not([hidden])'));
+  popup.options.minWidth = popup.options.maxWidth = width;
+  // Use the full expanded width without stretching the chart vertically over the report rows.
+  el.querySelector('.block-chart').innerHTML = monthlyChart(cell.displaySeries, periods, width);
+  popup._updateLayout?.();
+  popup._updatePosition?.();
+  popup._adjustPan?.();
 }
 
 // ── Cross-street search (local activity data first, then the baked authoritative SF corner index) ──

@@ -1,5 +1,5 @@
 import { test, expect } from '../../tests/e2e-base.js';
-import { expectMapWindow } from '../../tests/map-window.js';
+import { expectMapWindow, checkHotspotPeriods } from '../../tests/map-window.js';
 
 const DISTRICTS = ['northern', 'mission', 'tenderloin', 'central'];
 const url = (d) => `/unhoused/index.html#${d}`;
@@ -52,6 +52,30 @@ test('#citywide opens a first-class citywide focus (cards, whole-city map, no re
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('headline footnotes open the matching counts at the bottom without replacing the district', async ({ page }) => {
+  await page.goto('/unhoused/?w=2026-09_2026-11&compare=previous#mission');
+  await expect(page.locator('.summary-footnotes a')).toHaveCount(2);
+  await expect(page.locator('#summary-cards + .coverage-notes')).toHaveCount(0);
+  const calls = page.locator('[data-signal="cfs_presence"] .year-tag');
+  await expect(calls).toHaveCount(3);
+  const both = await calls.first().getAttribute('title');
+  await page.locator('#tod-controls [data-tod="night"]').click();
+  await expect(calls.first()).not.toHaveAttribute('title', both);
+  const before = page.url();
+  for (const source of ['311', '911']) {
+    const link = page.locator(`.summary-footnotes a[href="#counts-${source}"]`);
+    const note = page.locator(`#methodology #counts-${source}`);
+    await expect(note).toHaveJSProperty('open', false);
+    await link.press('Enter');
+    await expect(note).toHaveJSProperty('open', true);
+    await expect(note.locator('summary')).toBeFocused();
+    await expect(note.locator('summary')).toBeInViewport();
+    await expect(note.locator('summary')).toContainText('day');
+    await expect(note).toContainText('Mission');
+    await expect(page).toHaveURL(before);
+  }
+});
+
 test('chart selector switches focus; clicking a success card focuses it', async ({ page }) => {
   trackErrors(page);
   await page.goto(url('northern'), { waitUntil: 'networkidle' });
@@ -85,6 +109,11 @@ test('transition map signal toggle (encampment / 911) works', async ({ page }) =
   await page.locator('#map-controls .seg[data-s="cfs_presence"]').click();
   await page.waitForTimeout(400);
   await expect(page.locator('#map-controls .seg.is-active')).toHaveText('911 unhoused calls');
+  await page.locator('#hotspot-periods [data-preset="3mo"]').click();
+  await page.locator('[data-compare="previous"]').click();
+  await page.reload();
+  await expect(page.locator('#map-controls .seg.is-active')).toHaveText('911 unhoused calls');
+  await expectMapWindow(page, { dashboard: 'unhoused', signal: 'cfs_presence', district: 'Mission', preset: '3mo', compare: 'previous' });
   await expect(page.locator('#map path.leaflet-interactive').first()).toBeVisible();
 });
 
@@ -120,19 +149,27 @@ test('map time-of-day filter: chips reclassify the map (granular buckets), multi
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('block popup shows a sparkline + "See details" breakdown; cells persist when zoomed in (no marker swap)', async ({ page }) => {
+test('block popup compares unequal periods and keeps its details when zoomed in', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto(url('mission'), { waitUntil: 'networkidle' });
+  await page.goto('/unhoused/?w=2026-09_2026-11#mission', { waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
-  // click a classified block cell → sparkline popup + a "See details" button
+  // click a classified block cell → sparkline popup + a report breakdown button
   await page.locator('#map path.leaflet-interactive[fill]:not([fill="none"])').first().click({ force: true });
   await page.waitForTimeout(300);
   await expect(page.locator('.leaflet-popup-content .spark')).toBeVisible();
+  const plot = page.locator('#map .spark');
+  await expect(plot.locator('circle.series-selected')).toHaveCount(3);
+  await expect(plot.locator('circle.series-comparison')).toHaveCount(24);
+  await expect(page.locator('#map .block-change')).toHaveText(
+    /^The monthly average .+ at this location .+ across Mission district\.$/);
+  const ends = await plot.locator('polyline').evaluateAll(lines =>
+    lines.map(line => Array.from(line.points, p => p.x)));
+  expect(ends[0]).toEqual(ends[1].slice(0, 3)); // same month spacing, no invented zeros
   // grab this cell's coords (so we can zoom onto it and confirm cells aren't culled/swapped)
   const cellBtn = page.locator('.cell-details-btn');
   const lat = parseFloat(await cellBtn.getAttribute('data-lat'));
   const lng = parseFloat(await cellBtn.getAttribute('data-lng'));
-  // "See details" lazy-loads the per-report markers dataset and renders the incident-type breakdown
+  // The button lazy-loads the per-report markers dataset and renders the incident-type breakdown
   await cellBtn.click();
   await expect(page.locator('.cell-details__header')).toBeVisible();
   await expect(page.locator('.cell-details .breakdown-row, .cell-details__empty').first()).toBeVisible();
@@ -186,20 +223,43 @@ test('time scrubber: presets render, default is Since Lurie, switching reclassif
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('methodology shows runnable queries, HSOC-as-response framing, and the waste/needles exclusions', async ({ page }) => {
-  trackErrors(page);
+test('footnotes explain district assignment and label the 311, 911 and outreach queries', async ({ page }) => {
+  const errors = trackErrors(page);
   await page.goto(url('northern'), { waitUntil: 'networkidle' });
   const meth = page.locator('#methodology-body');
-  await expect(meth.locator('a')).not.toHaveCount(0);
-  await expect(meth).toContainText('Response signal');
+  await expect(meth.getByRole('heading', { name: /assigned to the 2026 police districts/ })).toBeVisible();
+  await expect(meth).toContainText('outside all ten districts');
+  await expect(meth).toContainText('count those calls twice');
   await expect(meth).toContainText('Needles');
   await expect(meth).toContainText('human');
+  const links = meth.locator('.query-links a');
+  await expect(links).toHaveCount(6);
+  const query = async label => new URL(await links.filter({ hasText: label }).getAttribute('href')).searchParams.get('$query');
+  const enc = "service_name IN ('Encampment','Encampments')";
+  const requests = "service_name='General Request' AND lower(service_subtype) LIKE '%homeless%'";
+  expect(await query('both 311 categories')).toContain(`${enc} OR (${requests})`);
+  expect(await query('Monthly encampment reports')).toContain(`WHERE (${enc})`);
+  expect(await query('Monthly homelessness-related requests')).toContain(`WHERE (${requests})`);
+  expect(await query('Homeless Complaint')).toContain("call_type_final_desc = 'HOMELESS COMPLAINT'");
+  expect(await query('Sit/Lie Enforcement')).toContain("call_type_final_desc = 'SIT/LIE ENFORCEMENT'");
+  expect(await query('HSOC')).toContain("onview_flag='HSOC'");
+
+  const before = page.url();
+  await page.locator('#enc-why').click();
+  await page.locator('#enc-footnote a[href="#queries-311"]').press('Enter');
+  await expect(meth.locator('#queries-311')).toBeFocused();
+  await expect(meth.locator('#queries-311')).toBeInViewport();
+  await expect(page).toHaveURL(before);
+  const sizes = await page.locator('#methodology :is(p, li, a, summary), .app-footer a, #enc-footnote p')
+    .evaluateAll(nodes => [...new Set(nodes.map(node => getComputedStyle(node).fontSize))]);
+  expect(sizes).toHaveLength(1);
+  expect(errors, errors.join('\n')).toEqual([]);
 });
 
-// Regression guard for the "See details" popup-close bug: clicking the in-popup button (and the tod
+// Regression guard for the popup-close bug: clicking the in-popup button (and the tod
 // chips) must not propagate to the map (Leaflet's closePopupOnClick would otherwise close it). Also
 // asserts the popup actually WIDENS — a CSS-only max-width approach left it cramped (~230px).
-test('See details: popup stays open, widens, 5 tod chips, chips filter (no console errors)', async ({ page }) => {
+test('View reports by time of day opens five filters and keeps the popup open while filtering', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto(url('mission'), { waitUntil: 'networkidle' });
   await page.waitForTimeout(700);
@@ -214,9 +274,9 @@ test('See details: popup stays open, widens, 5 tod chips, chips filter (no conso
     await page.mouse.click(3, 3);
     await page.waitForTimeout(120);
   }
-  expect(opened, 'found a cell popup with a See details button').toBe(true);
+  expect(opened, 'found a cell popup with a report breakdown button').toBe(true);
 
-  await page.locator('.leaflet-popup .cell-details-btn').click();
+  await page.locator('.leaflet-popup').getByRole('button', { name: 'View reports by time of day', exact: true }).click();
   await page.waitForTimeout(400);
   await expect(page.locator('.leaflet-popup')).toBeVisible();
   await expect(page.locator('.leaflet-popup .cell-details:not([hidden])')).toBeVisible();
@@ -312,4 +372,9 @@ test('location breakdown tracks the selected metric, districts and map hour filt
   await expect(map.locator('li')).toHaveCount(2);
   expect(await query(map)).toMatch(/date_extract_hh.*>= 6.*< 12/);
   expect(await query(map)).toContain('General Request');
+});
+
+test('hotspot dates and comparisons update the map, chart and shared link together', async ({ page }) => {
+  await page.goto(url('mission'), { waitUntil: 'networkidle' });
+  await checkHotspotPeriods(page, { dashboard: 'unhoused', signal: 'encampment', district: 'Mission' });
 });

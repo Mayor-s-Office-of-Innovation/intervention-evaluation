@@ -1,5 +1,5 @@
 import { test, expect } from '../../tests/e2e-base.js';
-import { expectMapWindow } from '../../tests/map-window.js';
+import { expectMapWindow, checkHotspotPeriods } from '../../tests/map-window.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -34,7 +34,7 @@ test('headline cards, citywide card, scrubber, chart, map render (no console err
     await expect(page.locator('.scard')).toHaveCount(2);                       // reports + dealer arrests
     await expect(page.locator('.scard').first().locator('.chip')).toHaveCount(3);  // 1/3/12 momentum chips
     await expect(page.locator('#citywide-card .chip')).toHaveCount(3);
-    await expect(page.locator('#scrubber-presets .seg')).toHaveCount(4);       // Since Lurie · 12mo · 3mo · All
+    await expect(page.locator('#scrubber-presets .seg')).toHaveCount(4);       // Since Lurie · 12mo · 6mo · 3mo
     await expect(page.locator('#scrubber-presets .seg.is-active')).toHaveText('Since Lurie');  // default
     await expect(page.locator('#chart > svg')).toBeVisible();
     await expect(page.locator('#chart svg .chart-window')).toBeVisible();      // the selection band
@@ -101,15 +101,53 @@ test('composition panel sits BELOW the map; methodology has runnable queries', a
   await expect(page.locator('#methodology-body a')).not.toHaveCount(0);
 });
 
-// Regression guard for the "See details" popup-close bug: clicking the in-popup button (and the tod
+test('Fillmore and Oak shows the November rebound alongside the lower three-month average', async ({ page }) => {
+  const url = '/drug/?w=2026-09_2026-11&compare=previous&z=13&ll=37.78930,-122.43319&sig=cfs_drug&cl=NORTHERN%2F37.774%2F-122.431#northern';
+  await page.goto(url);
+  const popup = page.locator('#map .leaflet-popup-content');
+  await expect(popup).toContainText('FILLMORE ST / OAK ST');
+  await expect(popup).toContainText('Cooled');
+  await expect(popup.locator('.block-rates tbody td')).toHaveText(['2', '0.7/mo', '6', '2.0/mo']);
+  await expect(popup.locator('.block-change')).toHaveText(
+    'Reports fell 67% at this location while reports across Northern district increased 9%.');
+  await expect(popup.locator('.spark polyline')).toHaveCount(2);
+  await expect(popup.locator('.spark title')).toHaveText([
+    'Sep 2026 · 0 / Jun 2026 · 2',
+    'Oct 2026 · 0 / Jul 2026 · 2',
+    'Nov 2026 · 2 / Aug 2026 · 2',
+  ]);
+  const [selected, earlier] = await popup.locator('.spark polyline').evaluateAll(lines =>
+    lines.map(line => Array.from(line.points, p => [p.x, p.y])));
+  expect(selected).toHaveLength(3);
+  expect(earlier).toHaveLength(3);
+  expect(selected[0][1]).toBeGreaterThan(earlier[0][1]);
+  expect(selected[2]).toEqual(earlier[2]); // both end at 2 on the same scale
+  await page.locator('#map').evaluate(map => map.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await popup.locator('.cell-details-btn').click();
+  await expect(popup.locator('.cell-details__header')).toContainText('2 source-located reports');
+  const table = popup.getByRole('table', { name: 'Reports by type' });
+  await expect(table.getByRole('columnheader')).toHaveText(['Report type', 'Reports']);
+  await expect(table.getByRole('rowheader')).toHaveText('SUSPICIOUS PERSON');
+  await expect(table.getByRole('cell')).toHaveText('2');
+  await expect(table).toBeInViewport({ ratio: 1 });
+  await popup.getByRole('button', { name: 'Morning' }).click();
+  await expect(table).toHaveCount(0);
+  await expect(popup.locator('.cell-details__empty')).toBeVisible();
+  await popup.getByRole('button', { name: 'Afternoon' }).click();
+  await expect(table.getByRole('cell')).toHaveText('1');
+  await expect(table).toBeInViewport({ ratio: 1 });
+  await expect(popup.locator('.spark polyline')).toHaveCount(2);
+});
+
+// Regression guard for the popup-close bug: clicking the in-popup button (and the tod
 // chips) must not propagate to the map (Leaflet's closePopupOnClick would otherwise close it). Also
 // asserts the popup actually WIDENS — a CSS-only max-width approach left it cramped (~230px).
-test('See details: popup stays open, widens, 5 tod chips, chips filter (no console errors)', async ({ page }) => {
+test('View reports by time of day opens five filters and keeps the popup open while filtering', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto(url('mission'), { waitUntil: 'networkidle' });
   await page.waitForTimeout(700);
 
-  // open a hotspot cell (find one whose popup carries the "See details" button)
+  // open a hotspot cell (find one whose popup carries the report breakdown button)
   const markers = page.locator('#map path.leaflet-interactive');
   const n = Math.min(await markers.count(), 12);
   let opened = false;
@@ -120,9 +158,9 @@ test('See details: popup stays open, widens, 5 tod chips, chips filter (no conso
     await page.mouse.click(3, 3);
     await page.waitForTimeout(120);
   }
-  expect(opened, 'found a cell popup with a See details button').toBe(true);
+  expect(opened, 'found a cell popup with a report breakdown button').toBe(true);
 
-  await page.locator('.leaflet-popup .cell-details-btn').click();
+  await page.locator('.leaflet-popup').getByRole('button', { name: 'View reports by time of day', exact: true }).click();
   await page.waitForTimeout(400);
   await expect(page.locator('.leaflet-popup')).toBeVisible();
   await expect(page.locator('.leaflet-popup .cell-details:not([hidden])')).toBeVisible();
@@ -225,4 +263,59 @@ test('recent-activity: DataSF failure shows a graceful message and hides the bod
   await expect(page.locator('#ra-status.ra-status--error')).toBeVisible();
   await expect(page.locator('#ra-status')).toContainText(/Couldn.t reach DataSF/i);
   await expect(page.locator('#ra-body')).toBeHidden();
+});
+
+test('hotspot dates and comparisons update the map, chart and shared link together', async ({ page }) => {
+  await page.goto(url('tenderloin'), { waitUntil: 'networkidle' });
+  await checkHotspotPeriods(page, { dashboard: 'drug', signal: 'cfs_drug', district: 'Tenderloin' });
+});
+
+test('dragging the chart keeps complete, separate hotspot periods at the edges', async ({ page }) => {
+  await page.goto(url('tenderloin'), { waitUntil: 'networkidle' });
+  const chart = page.locator('#chart');
+  const panel = page.locator('#hotspot-periods');
+  await panel.locator('[data-preset="6mo"]').click();
+  await panel.locator('[data-compare="year"]').click();
+  await chart.scrollIntoViewIfNeeded();
+  const month = i => chart.locator(`rect[data-i="${i}"]`);
+  const latest = AGG.months.indexOf(AGG.latest_complete_month);
+  await month(latest - 10).dragTo(month(latest - 7));
+  let params = new URL(page.url()).searchParams;
+  expect(params.get('w')).toBe([AGG.months[latest - 10], AGG.months[latest - 7]].join('_'));
+  expect(params.get('compare')).toBe('year');
+  await expect(panel.locator('[data-preset="custom"]')).toHaveAttribute('aria-pressed', 'true');
+  await month(latest).click();
+  await expectMapWindow(page, { dashboard: 'drug', signal: 'cfs_drug', district: 'Tenderloin', preset: '3mo', compare: 'year' });
+  await month(0).dragTo(month(17));
+  params = new URL(page.url()).searchParams;
+  expect(params.get('w')).toBe([AGG.months[3], AGG.months[17]].join('_'));
+  expect(params.get('compare')).toBe([AGG.months[0], AGG.months[2]].join('_'));
+  await expect(panel.locator('[data-compare="year"]')).toBeDisabled();
+  await expect(panel.locator('[data-compare="previous"]')).toBeDisabled();
+  await expect(panel.locator('.period-hint')).toContainText('unavailable');
+});
+
+test('phone users can edit dates and read the full block popup', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(url('mission'), { waitUntil: 'networkidle' });
+  const panel = page.locator('#hotspot-periods');
+  await panel.locator('[data-compare="custom"]').click();
+  await expect(panel.locator('form')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.keyboard.press('Escape');
+  await expect(panel.locator('form')).toBeHidden();
+  await page.locator('#map').scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const map = window.__map;
+    let cell;
+    map.eachLayer(layer => { if (layer instanceof window.L.CircleMarker) cell ??= layer; });
+    cell.openPopup();
+  });
+  await page.locator('#map .cell-details-btn').click();
+  await expect(page.locator('#map .cell-details__header')).toBeVisible();
+  await expect.poll(() => page.locator('#map').evaluate(el => {
+    const map = el.getBoundingClientRect();
+    const popup = el.querySelector('.leaflet-popup').getBoundingClientRect();
+    return popup.left >= map.left && popup.right <= map.right && popup.top >= map.top;
+  })).toBe(true);
 });

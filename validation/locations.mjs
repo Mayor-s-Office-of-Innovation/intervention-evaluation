@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { DISTRICTS } from '../shared/districts.js';
 import { manifest, checked, sha } from '../shared/build/recovery.mjs';
 import { shiftDay, reconcile, period } from '../shared/locations.js';
+import { DISTRICT_KR3, yearChanges, yearRanges } from '../shared/report-changes.js';
 
 for (const file of Object.keys(manifest.files)) checked(file);
 const scopes = [...DISTRICTS, 'Citywide'];
@@ -117,6 +118,21 @@ function check(dash) {
     for (const [i,d] of scopes.entries()) {
       assert.deepEqual(g.series[d],bySignal[key](months,i));
       for (const p of ['day','night']) assert.deepEqual(g.series_tod[p][d],bySignal[key](months,i,p));
+    }
+  }
+  // Homepage and dashboard comparisons must agree with the location counts for those dates.
+  const headlines = {
+    drug: ['cfs_drug', 'dealer_arrests'],
+    unhoused: ['encampment', 'cfs_presence'],
+    theft: ['shoplifting', 'commercial'],
+  };
+  for (const district of scopes) {
+    const keys = [...headlines[dash]];
+    if (theft && DISTRICT_KR3[district]) keys.push(DISTRICT_KR3[district].signal);
+    for (const key of keys) {
+      const counts = yearRanges(agg, key).map(range => reconcile(data, key, district, range).count);
+      const changes = yearChanges(agg, data, key, district);
+      assert.deepEqual(changes.flatMap(c => [c.now, c.prior]), counts, key + ' comparisons ' + district);
     }
   }
   for (const [key,s] of Object.entries(meta?.signals || {})) {

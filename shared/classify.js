@@ -21,7 +21,7 @@ const meanRange = (arr, lo, hi) => sumRange(arr, lo, hi) / (hi - lo + 1);
 
 /**
  * Classify one cell for an analysis window vs a baseline (inclusive index ranges into the month axis).
- * @returns {category, preRate, nowRate, expected, tide, total} — category null if not classified.
+ * Returns the category (null if unclassified) and monthly rates for the block and its district.
  */
 export function classifyCell(cell, districtMonthly, win, base, knobs, monthlyKey = 'monthly') {
   const { hot, floor, band } = knobs;
@@ -60,7 +60,8 @@ export function classifyCell(cell, districtMonthly, win, base, knobs, monthlyKey
   return {
     category, tide, displaySeries: m,
     preRate, nowRate,
-    expectedRate: expected,                          // named to match the map's cell consumer
+    districtPreRate: dPre, districtNowRate: dNow,
+    expectedRate: expected,
     total: sumRange(m, win.lo, win.hi),              // window volume (for marker sizing)
     nightPct,                                        // 0–100 day/night split (null = no vol); split view + panel
   };
@@ -78,9 +79,9 @@ export function ymRange(months, span) {
   return { lo, hi };
 }
 
-/** District "tide": how the whole district's monthly rate moved from baseline → window (×). */
+/** For display, a district with no earlier reports has no calculable ratio. */
 export function districtTide(districtMonthly, win, base) {
   const dPre = meanRange(districtMonthly, base.lo, base.hi);
   const dNow = meanRange(districtMonthly, win.lo, win.hi);
-  return dPre > 0 ? dNow / dPre : 1.0;
+  return dPre > 0 ? dNow / dPre : null;
 }

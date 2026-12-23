@@ -15,8 +15,11 @@ Beyond the two cards:
 - **"What drug arrests are made of"** — a stacked composition (dealer vs **paraphernalia** vs other) that
   exposes the central finding: the recent drug-enforcement surge is overwhelmingly paraphernalia
   catch-and-release, while dealer arrests are flat-to-down.
-- **Displacement map** — the fixed-Lurie hot/cold transition map on community reports only, showing where
-  activity *persisted, cooled, or emerged* as the city moves people around.
+- **Hotspot map** — compares monthly community reports for each block with the change across its district.
+  The default compares January 2025 onward with 2023–24. Select dates on the chart or map, then compare
+  with the preceding period, the same months last year or custom dates. Each period needs at least
+  three complete months, and the comparison must end before the selected period starts.
+  Shared links preserve the dates. The headline cards and recent activity map keep their own dates.
 - **Needles** (`needles`) — shown **citywide only and excluded from the trend read** (route shift from
   injection to fentanyl smoking; plan D5), with a visible caveat.
 

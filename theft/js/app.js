@@ -1,3 +1,4 @@
+import { DISTRICT_KR3, withYearRanges, yearNote, yearRanges, yearTags } from '../../shared/report-changes.js';
 import { loadLocations, coverage, comparisons, period, method } from '../../shared/locations.js';
 let locations;
 // Orchestration: render a per-signal card whose PRIMARY stat is theft reported by
@@ -54,6 +55,14 @@ function renderDistrict() {
     const host = (sig.context_only && vehicleCardsHost) ? vehicleCardsHost : cardsHost;
     renderCard(key, sig, AGG, idx, host);
   }
+
+  const extra = DISTRICT_KR3[active];
+  const local = document.getElementById('district-measure');
+  local.hidden = !extra;
+  local.innerHTML = extra ? `<h3>${extra.label} · ${active} district</h3>
+    ${yearTags(AGG, locations, extra.signal, active)}
+    ${coverage(locations, extra.signal, active, yearRanges(AGG, extra.signal), null, extra.label,
+      'These figures allow two full months for late reports. ' + yearNote)}` : '';
 
   renderDetailSections(AGG, PROV);
   renderExclusion(AGG);
@@ -222,8 +231,8 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const spans = comparisons(month,true);
   spans.push(period(agg.months[0],month), period(agg.months[0],agg.months.at(-1)));
   if (showPeek) spans.push(period(agg.latest_complete_month));
-  const notes = coverage(locations,key,active,spans,null,'Reports',
-    'The monthly average runs through the month shown on the card.') +
+  const notes = coverage(locations,key,active,wide ? spans : withYearRanges(spans, agg, key),null,'Reports',
+    'The monthly average runs through the month shown on the card. ' + (wide ? '' : yearNote)) +
     (noArrests ? '' : coverage(locations,key+'_arrests',active,
       comparisons(agg.latest_settled_month_arrests,true),null,'Citations or arrests'));
   // Keep everything from the chart down in the last shared row of the two KR cards.
@@ -234,7 +243,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
        </div>
        <div class="ctx-band__meta">${chipsBlock}${sfContext}</div>
        ${foot}${notes}`
-    : `${desc}${primary}${chipsBlock}<div>${chartBlock}${sfContext}${contextBlock}${foot}${notes}</div>`;
+    : `${desc}${primary}<div class="scorecard__comparisons">${yearTags(agg, locations, key, active)}${chipsBlock}</div><div>${chartBlock}${sfContext}${contextBlock}${foot}${notes}</div>`;
   card.innerHTML = wide ? body : `${header}${body}`;
   host.appendChild(card);
 
