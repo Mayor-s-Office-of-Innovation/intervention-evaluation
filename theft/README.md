@@ -22,6 +22,19 @@ counts a report that appears in both merchant measures once.
 
 See the [correction record and district comparisons](../docs/theft-report-counts.md).
 
+## When late reports change the chart
+
+Both lines use the month of the theft. If police file a qualifying follow-up
+months later, it adds to the count for that earlier month.
+
+The open-report headline uses the latest full month estimated to be at least
+98.5% complete, falling back one month if needed. The gray shading marks newer
+months. The blue citation and arrest line stays dashed for 12 full months after
+each incident month ends. The count below the chart allows two full months of
+follow-up and omits the year-over-year percentage while provisional.
+
+See the [filing-delay analysis and timing rules](../docs/theft-reporting-delays.md).
+
 ## Launch the dashboard
 
 Fully static (no backend). **Serve from the repo root** so `/theft/...` paths resolve:

@@ -17,23 +17,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(os.path.dirname(HERE), "data")
 TODAY = datetime.date.today()
 
-# Reports appear only after supervisor approval, so the latest calendar months under-report
-# (../plan.md §5.4). The headline uses the latest *settled* month: this many complete months back.
-#
-# Per-resolution settling (plan-property-crime-expansion.md Workstream F): the two axes settle at very
-# different speeds, so they get different buffers. REPORTED (victim/merchant reports) settles fast —
-# ~98% within a month, p90≈9 days — so the reported headline holds back only ONE complete month.
-# ARREST (Cite or Arrest Adult) carries a long enforcement tail (p90≈242 days), so it stays TWO months
-# back to avoid showing an under-counted recent month as final. The reported buffer is the public
-# default (`settle_lag_months`); the arrests context uses its own.
+# Hold back one month when the latest full month misses the open-report threshold.
 REPORTED_SETTLE_LAG = 1
-ARREST_SETTLE_LAG = 2
+
+# Qualifying supplements can arrive months after the theft. Keep the recent count
+# on the card, but flag the blue line until a full year of follow-up has passed.
+# See ../../docs/theft-reporting-delays.md.
+ARREST_CONTEXT_LAG = 2
+ARREST_SETTLE_LAG = 12
 
 # Settle rule v2 (plan-settle-completeness.md): instead of always holding the reported headline a fixed
 # REPORTED_SETTLE_LAG months back, estimate the latest complete month's completeness from the measured
 # incident→report lag CDF and its age today. Evaluate it once it clears this threshold; otherwise fall
 # back one more month (always ≥31 days old ⇒ always mature). The −1 months we already trust sit ~98.7%
-# complete, so 0.985 means "as solid as the months we already publish." Arrests stay at −2 regardless.
+# complete, so 0.985 means "as solid as the months we already publish."
 SOLID_COMPLETENESS = 0.985
 
 
@@ -229,13 +226,13 @@ if __name__ == "__main__":
 
     # Reporting-lag curves (reused for both the public caveat stat and the completeness estimate).
     settling = reporting_lag(RES_REPORTED)             # reported-only — feeds the public caveat
-    settling_arrests = reporting_lag(RES_ARREST)       # arrest tail — justifies the −2 arrest buffer
+    settling_arrests = reporting_lag(RES_ARREST)
     rep_cdf = settling.pop("cdf")                      # keep the raw curve out of the baked JSON
     settling_arrests.pop("cdf", None)
 
     # Settle rule v2 (plan-settle-completeness.md): estimate the latest complete month's completeness
     # from the reported lag CDF + its age today; evaluate it once it clears SOLID_COMPLETENESS, else
-    # fall back one more (always-mature) month. Arrests stay conservative at a fixed −2.
+    # fall back one more month.
     def completeness_of(ym):
         delta = (TODAY - month_last_day(ym)).days
         return month_completeness(rep_cdf, delta, month_len(ym))
@@ -247,7 +244,8 @@ if __name__ == "__main__":
         latest_settled = months[-2 - REPORTED_SETTLE_LAG]      # hold back one more (mature) month
     settled_completeness = completeness_of(latest_settled)
     eff_settle_lag = months.index(latest_complete) - months.index(latest_settled)  # 0 or 1 today
-    latest_settled_arrests = months[-2 - ARREST_SETTLE_LAG]    # enforcement context — kept conservative
+    arrest_context_month = months[-2 - ARREST_CONTEXT_LAG]
+    latest_settled_arrests = months[-2 - ARREST_SETTLE_LAG]
 
     weeks = week_axis(datetime.date.fromisoformat(HISTORY_START[:10]), TODAY)
     latest_settled_week = settled_week(weeks, latest_settled)
@@ -261,7 +259,8 @@ if __name__ == "__main__":
         "months": months,
         "latest_complete_month": latest_complete,
         "latest_settled_month": latest_settled,                  # reported (the headline axis)
-        "latest_settled_month_arrests": latest_settled_arrests,  # arrests context (settles slower)
+        "arrest_context_month": arrest_context_month,            # provisional count on district cards
+        "latest_settled_month_arrests": latest_settled_arrests,  # last solid point on the blue line
         "settle_lag_months": eff_settle_lag,                     # effective reported lag today (0 or 1)
         "settle_lag_months_arrests": ARREST_SETTLE_LAG,
         # Completeness estimates (plan-settle-completeness.md) — surfaced on the reporting-note card.
@@ -277,7 +276,7 @@ if __name__ == "__main__":
         "latest_settled_week": latest_settled_week,
         "settle_lag_weeks": settle_lag_weeks,
         "settling": settling,                             # reported-only — feeds the public caveat
-        "settling_arrests": settling_arrests,             # arrest tail — justifies the −2 arrest buffer
+        "settling_arrests": settling_arrests,
         "signals": {},
         "excluded": [{"code": e["code"], "reason": e["reason"]} for e in EXCLUDED],
     }
@@ -287,13 +286,15 @@ if __name__ == "__main__":
     print(f"settle rule: latest complete {latest_complete} est {comp_latest_complete*100:.1f}% complete "
           f"(threshold {SOLID_COMPLETENESS*100:.1f}%) → headline={latest_settled} "
           f"(lag {eff_settle_lag}mo, est {settled_completeness*100:.1f}% complete, "
-          f"~{(1-settled_completeness)*100:.1f}% still to arrive); arrests={latest_settled_arrests}")
+          f"~{(1-settled_completeness)*100:.1f}% still to arrive); arrests={arrest_context_month} "
+          f"(solid through {latest_settled_arrests})")
     provenance = {
         "generated": TODAY.isoformat(),
         "dataset": DATASET, "domain": DOMAIN, "districts": DISTRICTS,
         "dataset_url": f"https://{DOMAIN}/d/{DATASET}",
         "history_start": HISTORY_START,
         "latest_settled_month": latest_settled,
+        "arrest_context_month": arrest_context_month,
         "latest_settled_month_arrests": latest_settled_arrests,
         # Methods/verifiability home for the settled-month rule — the plain-language "why" lives in the
         # #reporting-note callout; this footnote carries only the incremental detail (exact window + n,

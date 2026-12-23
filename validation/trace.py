@@ -55,7 +55,9 @@ def trace_signal(dash, key, agg, prov, metric, fresh):
     lag = agg['signals'].get(key, {}).get('settles') or sig.get('axis') == 'enforcement'
     if dash == 'theft':
         if key in ('fraud', 'street_robbery', 'dog_bites', 'vehicle_detail') or key.endswith('_arrests'):
-            ceiling = agg['latest_settled_month_arrests']
+            # Check through the two-month cutoff used by the displayed counts,
+            # including the provisional portion of the citation/arrest series.
+            ceiling = agg['arrest_context_month']
         else:
             ceiling = agg['latest_settled_month']
     elif lag:

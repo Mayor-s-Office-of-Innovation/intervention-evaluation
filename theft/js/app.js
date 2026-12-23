@@ -69,6 +69,8 @@ function renderDistrict() {
   renderExclusion(AGG);
   renderReportingNote(AGG);
   renderFootnotes(PROV);
+  document.getElementById('fn-enforcement').hidden = isCitywide(active);
+  wireFootnotes('#cards .fnref, #reporting-note .fnref');
 
   const draw = () => charts.forEach(fn => fn());
   draw();
@@ -120,15 +122,14 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
     && reported[completeIdx] > 0   // a "0 · ~96% complete" tag reads as "more coming" on ~0 (review Fix 4)
     && agg.latest_complete_completeness_pct != null;
 
-  // Arrests settle slower than reports (long enforcement tail), so the arrests context evaluates at its
-  // OWN settled month — one month behind the reported headline (Workstream F) — not the reported idx.
-  // Skipped citywide (no arrests series) and where arrests aren't shown.
-  let arrIdx, arrMonthLabel, arrMonth, arrYear;
+  // The recent count is provisional. The chart marks a longer window for late follow-ups.
+  let arrMonth, arrMonthLabel, provisionalIdx, provisionalLabel;
   if (!noArrests) {
-    arrIdx = agg.latest_settled_month_arrests ? monthIndex(agg, agg.latest_settled_month_arrests) : idx;
-    arrMonthLabel = agg.months[arrIdx];
-    arrMonth = arrests[arrIdx];
-    arrYear = compareMonth(arrests, arrIdx, arrIdx - 12);
+    arrMonth = arrests[monthIndex(agg, agg.arrest_context_month)];
+    arrMonthLabel = new Date(agg.arrest_context_month + '-01T00:00:00')
+      .toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    provisionalIdx = monthIndex(agg, agg.latest_settled_month_arrests) + 1;
+    provisionalLabel = prettyMonth(agg.months[provisionalIdx]);
   }
 
   // "In SF context" compares this district against all of SF — self-referential citywide, so suppressed.
@@ -196,7 +197,10 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
     <div class="legend">
       <span class="legend__item"><i style="background:var(--chart-monthly)"></i>Open reports by month</span>
       <span class="legend__item"><i style="background:var(--chart-trend);height:3px"></i>12-month average</span>
-      ${noArrests ? '' : '<span class="legend__item"><i style="background:var(--chart-arrests)"></i>Reports involving a citation or arrest</span>'}
+      ${noArrests ? '' : `<span class="legend__enforcement">
+        <span class="legend__item"><i style="background:var(--chart-arrests)"></i>Reports with a citation or arrest</span>
+        <span class="legend__item"><i class="legend__dashed"></i>Provisional from ${provisionalLabel}</span>
+      </span>`}
     </div>`;
   const sfContext = cw ? '' : `
     <div class="sf-context">
@@ -215,13 +219,11 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const contextBlock = noArrests ? '' : `
     <div class="context">
       <div class="context__head">Reports involving a citation or arrest</div>
-      <div class="context__row">
-        <span><strong>${fmtNum(arrMonth)}</strong> ${arrMonth === 1 ? 'report' : 'reports'} in ${shortMonth(arrMonthLabel)}</span>
-        <span class="context__delta">vs a year ago ${fmtPct(arrYear.pct)} <small>(${shortMonth(agg.months[arrIdx - 12])}: ${fmtNum(arrYear.ref)})</small></span>
-      </div>
+      <div class="context__row"><strong>${fmtNum(arrMonth)}</strong> ${arrMonth === 1 ? 'report' : 'reports'} so far for ${arrMonthLabel}</div>
       <p class="context__note">
-        The blue line shows reports where police issued a citation or made an arrest.
-        These reports are excluded from the open report total above.
+        Police can file a follow-up months after a theft. It counts in the month the theft happened.
+        Reports on the blue line are excluded from the open report total above.
+        <a class="fnref" href="#fn-enforcement">Why the blue line is dashed</a>
       </p>
     </div>`;
   const foot = `
@@ -235,7 +237,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const notes = coverage(locations,key,active,wide ? spans : withYearRanges(spans, agg, key),null,'Reports',
     'The monthly average runs through the month shown on the card. ' + (wide ? '' : yearNote)) +
     (noArrests ? '' : coverage(locations,key+'_arrests',active,
-      comparisons(agg.latest_settled_month_arrests,true),null,'Citations or arrests'));
+      [period(agg.arrest_context_month), period(agg.months[0], agg.months.at(-1))],null,'Citations or arrests'));
   // Keep everything from the chart down in the last shared row of the two KR cards.
   const body = wide
     ? `<div class="ctx-band__grid">
@@ -256,10 +258,13 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   ];
   // Arrests line only where an arrests axis is meaningful (not vehicle theft).
   if (!noArrests) lines.splice(1, 0,
-    { values: arrests, color: chartColor('--chart-arrests'), width: 1.5, opacity: 0.85, label: 'Arrests' });
+    { values: arrests, color: chartColor('--chart-arrests'), width: 1.5, opacity: 0.85,
+      dashTailFrom: provisionalIdx, label: 'Reports involving a citation or arrest' });
   charts.push(() => drawChart(
     card.querySelector(`#chart-${key}`), agg.months, lines,
-    { unsettledFromIdx: settledIdx + 1 },
+    { unsettledFromIdx: settledIdx + 1,
+      label: `${sig.label}. Monthly open reports and 12-month average.` +
+        (noArrests ? '' : ` Reports involving a citation or arrest are provisional from ${provisionalLabel} onward.`) },
   ));
 }
 
@@ -363,17 +368,15 @@ function renderReportingNote(agg) {
   if (!host || !s) return;
   const settled = prettyMonth(agg.latest_settled_month);
   const complete = prettyMonth(agg.latest_complete_month);
-  const arrSettled = prettyMonth(agg.latest_settled_month_arrests);
   const preview = agg.latest_complete_month === agg.latest_settled_month ? '' :
     ` Reports are still arriving for ${complete}, which is an estimated ${agg.latest_complete_completeness_pct}% complete.`;
   host.innerHTML = `
-    <div class="callout__title">Why comparisons end in ${settled}</div>
+    <div class="callout__title">Why open report comparisons end in ${settled}</div>
     <p>Some reports arrive after the month ends. Comparisons use the latest full month
       with at least ${agg.solid_threshold_pct}% of expected reports on file.
       <strong>${settled} is an estimated ${agg.settled_completeness_pct}% complete</strong>.${preview}</p>
     <p>In the Northern district, ${s.within_30_pct}% of open reports of theft at businesses
-      were filed within 30 days (${s.ref_window}). Reports involving citations or arrests can take longer,
-      so district pages compare those through <strong>${arrSettled}</strong>.
+      were filed within 30 days (${s.ref_window}).
       <a class="fnref" href="#fn-settled">How reporting delays are estimated</a></p>
     <p>The <strong>12-month trend</strong> determines the rating for each goal.
       A drop of ${THRESH * 100}% or more means “Improving.” A rise of ${THRESH * 100}% or more means “Worsening.”
@@ -420,7 +423,7 @@ function renderFootnotes(prov) {
 
   items.push({id:'fn-geography', title:'Location and coverage', body:method(locations)});
   host.innerHTML = items.map(it =>
-    `<li id="${it.id}"><strong>${it.title}.</strong> ${it.body}</li>`).join('');
+    `<li id="${it.id}" tabindex="-1"><strong>${it.title}.</strong> ${it.body}</li>`).join('');
 }
 
 (async function main() {
@@ -429,7 +432,7 @@ function renderFootnotes(prov) {
     if (locations.generated !== AGG.generated) throw Error('Inconsistent build dates');
 
     document.getElementById('report-count-note').innerHTML = theftReportNote;
-    wireFootnotes('.report-count-link');
+    wireFootnotes('.report-count-link, .methodology__list .fnref');
     initDistrict();
     renderDistrict();
     initShopliftingMap(active, locations);   // deferred: loads + inits only when scrolled into view

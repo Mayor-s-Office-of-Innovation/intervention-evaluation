@@ -103,6 +103,9 @@ test('#citywide opens a first-class citywide focus (cards, no share/arrests cont
   // Self-referential blocks are suppressed citywide: no "share of SF" strip, no arrests context.
   await expect(page.locator('.sf-context')).toHaveCount(0);
   await expect(page.locator('.context')).toHaveCount(0);
+  await expect(page.locator('.legend__enforcement')).toHaveCount(0);
+  await expect(page.locator('#fn-enforcement')).toBeHidden();
+  await expect(page.locator('.chart-host path:not([stroke-dasharray="none"])')).toHaveCount(0);
 
   // Footnote query links point at the unfiltered citywide query (not an invalid police_district='Citywide').
   await expect(page.locator('#footnotes')).toContainText('eligible reports citywide');
@@ -125,6 +128,62 @@ test('arrests appear as context below the chart, not as a headline', async ({ pa
   const chartY = await firstCard.locator('.chart-host').boundingBox();
   const ctxY = await firstCard.locator('.context').boundingBox();
   expect(ctxY.y).toBeGreaterThan(chartY.y);
+});
+
+test('only the blue line is dashed for the last 12 full months and the partial month', async ({ page }) => {
+  await page.goto('/theft/#northern');
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  const complete = data.months.indexOf(data.latest_complete_month);
+  const lastSolid = complete - 12;
+  const recent = complete - 2;
+  const month = (i, style) => new Date(data.months[i] + '-01T00:00:00')
+    .toLocaleDateString('en-US', { month: style, year: 'numeric' });
+  expect(data.latest_settled_month_arrests).toBe(data.months[lastSolid]);
+  expect(data.arrest_context_month).toBe(data.months[recent]);
+  await expect(page.locator('.chart-host path:not([stroke-dasharray="none"])')).toHaveCount(2);
+  await expect(page.locator('#vehicle-cards .legend__enforcement')).toHaveCount(0);
+  for (const key of ['shoplifting', 'commercial']) {
+    const card = page.locator('#cards .scorecard').filter({ has: page.locator('#chart-' + key) });
+    const series = data.signals[key].series.Northern;
+    const count = series.arrests[recent];
+    await expect(card.locator('.primary__num')).toHaveText(series.reported[data.months.indexOf(data.latest_settled_month)].toLocaleString('en-US'));
+    await expect(card.locator('.context__row')).toHaveText(`${count} ${count === 1 ? 'report' : 'reports'} so far for ${month(recent, 'long')}`);
+    await expect(card.locator('.context')).not.toContainText('%');
+    await expect(card.locator('.legend__enforcement')).toContainText('Provisional from ' + month(lastSolid + 1, 'short'));
+    await expect(card.locator('.location-coverage').last().locator('summary')).toContainText(data.arrest_context_month + '-01');
+
+    // The dashed path connects to the last solid point and continues through the partial month.
+    const paths = await card.locator('.chart-host svg').evaluate(svg => {
+      const blue = getComputedStyle(svg).getPropertyValue('--chart-arrests').trim();
+      return [...svg.querySelectorAll('path')].filter(p => p.getAttribute('stroke') === blue)
+        .map(p => ({ dash: getComputedStyle(p).strokeDasharray, points: p.getAttribute('d').trim().split(/[ML]/).slice(1) }));
+    });
+    expect(paths).toHaveLength(2);
+    expect(paths[0].dash).toBe('none');
+    expect(paths[1].dash).not.toBe('none');
+    expect(paths[0].points).toHaveLength(lastSolid + 1);
+    expect(paths[1].points).toHaveLength(data.months.length - lastSolid);
+    expect(paths[1].points[0].trim()).toBe(paths[0].points.at(-1).trim());
+  }
+});
+
+test('the filing delay footnote explains the date and preserves the selected district', async ({ page }) => {
+  await page.goto('/theft/#citywide');
+  await expect(page.locator('#fn-enforcement')).toBeHidden();
+  await page.goto('/theft/#mission');
+  const links = page.getByRole('link', { name: 'Why the blue line is dashed' });
+  await expect(links).toHaveCount(2);
+  await links.last().press('Enter');
+  const note = page.locator('#fn-enforcement');
+  await expect(note.locator('summary')).toBeFocused();
+  await expect(note.locator('summary')).toBeInViewport();
+  await expect(note).toContainText('month of the theft');
+  await expect(note).toContainText('12 full months');
+  await expect(note).toContainText('two full months');
+  await expect(page).toHaveURL(/#mission$/);
+  await page.getByRole('link', { name: 'How reporting delays are estimated' }).click();
+  await expect(page.locator('#fn-settled')).toBeFocused();
+  await expect(page).toHaveURL(/#mission$/);
 });
 
 test('shows a prominent reporting-lag note and the evaluated month on each card', async ({ page }) => {
