@@ -111,7 +111,12 @@ test('headline footnotes open the matching sources and preserve the district and
     await expect(page).toHaveURL(before);
   }
   await expect(page.locator('#counts-dispatch')).toContainText('311 via HSOC');
-  await expect(page.locator('#counts-dealer')).toContainText(AGG.latest_settled_month + '-01');
+  const dealer = page.locator('#counts-dealer');
+  await expect(dealer).toContainText(AGG.latest_settled_month + '-01');
+  await expect(dealer.getByText('Each incident counts once', { exact: true })).toBeVisible();
+  await expect(dealer).toContainText('Possession of drugs or paraphernalia alone doesn’t count');
+  await expect(dealer).toContainText('SFPD groups citations and arrests together');
+  await expect(dealer).toContainText('booked or taken to jail');
 });
 
 test('offense histories stay below both maps and use separate counts on a common scale', async ({ page }) => {

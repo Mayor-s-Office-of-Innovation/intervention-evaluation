@@ -1,5 +1,6 @@
 import { loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
 import { dispatchBreakdown } from '../shared/dispatch.js';
+import { dealerArrestsNote } from '../shared/measure-notes.js';
 import { DISTRICT_KR3, TWO_WK_MIN_BASE, allowsForLateReports, yearChanges, yearRanges } from '../shared/report-changes.js';
 const locationData = {};
 import { parseTSV, groupBy } from './tsv.js';
@@ -688,7 +689,7 @@ function renderMeasureCounts(id, { signal, label }) {
   });
   return `<details class="location-coverage">
     <summary>${esc(label)}</summary>
-    ${dispatchBreakdown(aggregatesData[id], data, signal, currentDistrict)}
+    ${signal === 'dealer_arrests' ? dealerArrestsNote : dispatchBreakdown(aggregatesData[id], data, signal, currentDistrict)}
     ${signal === 'encampment' ? `<p>For 311 reports without usable coordinates, the location can come from an
       <a href="https://data.sf.gov/d/3mea-di5p" target="_blank" rel="noopener">address</a> or
       <a href="https://data.sf.gov/d/jfxm-zeee" target="_blank" rel="noopener">intersection</a>.

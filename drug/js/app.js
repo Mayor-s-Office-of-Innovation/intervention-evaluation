@@ -1,5 +1,6 @@
 import { withYearRanges, yearNote, yearTags } from '../../shared/report-changes.js';
 import { dispatchBreakdown } from '../../shared/dispatch.js';
+import { dealerArrestsNote } from '../../shared/measure-notes.js';
 import { coverage, placeCoverage, period, comparisons, method, loadLocations, wireFootnotes } from '../../shared/locations.js';
 let locations;
 // ──────────────────────────────────────────────────────────────────────
@@ -156,9 +157,9 @@ function renderSummary() {
   const headlines = ['cfs_drug','dealer_arrests'];
   const notes = placeCoverage($('#summary-sources'), headlines.map(k => {
     const month = AGG.months[evalIdx(k)];
+    const breakdown = k === 'dealer_arrests' ? dealerArrestsNote : dispatchBreakdown(AGG, locations, k, active, todFilter);
     return coverage(locations, k, active, withYearRanges(comparisons(month), AGG, k), todFilter,
-      `${sig(k).label} · ${prettyMonth(month)}`, yearNote,
-      { inMethodology: true, breakdown: dispatchBreakdown(AGG, locations, k, active, todFilter) });
+      `${sig(k).label} · ${prettyMonth(month)}`, yearNote, { inMethodology: true, breakdown });
   }).join(''));
   notes.children[0].id = 'counts-dispatch';
   notes.children[1].id = 'counts-dealer';

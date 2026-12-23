@@ -232,6 +232,11 @@ test('the coverage footnote opens padded footer rows and preserves the selected 
     const style = getComputedStyle(row.querySelector('summary'));
     return !row.open && parseFloat(style.paddingBlockStart) > 0 && parseFloat(style.paddingInlineStart) > 0;
   }))).toBe(true);
+  const dealer = metrics.filter({ has: page.locator('summary', { hasText: 'Dealer arrests' }) });
+  await dealer.locator('summary').click();
+  await expect(dealer.getByText('Each incident counts once', { exact: true })).toBeVisible();
+  await expect(dealer).toContainText('booked or taken to jail');
+  await expect(disclosure.getByText('Each incident counts once', { exact: true })).toHaveCount(1);
   await metrics.last().locator('summary').click();
   await expect(metrics.last().locator('ul')).toHaveCount(3);
   await expect(metrics.last().locator('li')).toHaveCount(6);

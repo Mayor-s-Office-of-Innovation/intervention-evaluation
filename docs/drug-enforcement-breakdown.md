@@ -65,3 +65,21 @@ citywide line in the main chart and other review items are separate decisions.
   that these increases leave the homepage and dashboard headline results unchanged.
 - Verified locally with the Drug Activity, homepage and Unhoused browser suites,
   location checks, Drug Activity parity checks and build validation.
+
+## Dealer arrests footnote (D2)
+
+On December 23, 2026, the decision was to keep **Dealer arrests** and explain the
+count in a [shared footnote](../shared/measure-notes.js). On the homepage, open
+the police district map footnote and select **Dealer arrests**. On Drug Activity,
+select **How dealer arrests are counted** below the cards.
+
+The [SFPD data guide](https://sfdigitalservices.gitbook.io/dataset-explainers/sfpd-incident-report-2018-to-present)
+defines `Cite or Arrest Adult` for the report as a whole. A report can list several
+offenses and involve several people. It contributes at most one incident to the
+headline and cannot establish which offense led to each action.
+
+[SFPD General Order 5.06](https://www.sanfranciscopolice.org/your-sfpd/policies/general-orders/5-06)
+allows officers to cite and release eligible people at the scene after an arrest.
+The order applies to misdemeanors and infractions. The combined field cannot
+establish how many people were booked or taken to jail. This clarification leaves
+the filters, totals and comparisons unchanged.
