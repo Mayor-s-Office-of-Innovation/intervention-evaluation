@@ -179,7 +179,8 @@ test('additional paraphernalia incidents cannot improve homepage or dashboard re
     await page.goto('/index.html#citywide');
     const home = page.locator('a.okr-card[href="./drug/#citywide"]');
     await expect(home.locator('.kr-ticker__badge')).toHaveCount(6);
-    const badges = await home.innerHTML();
+    // The separate navigation icon upgrades asynchronously after page load.
+    const badges = await home.locator('.okr-card__body').innerHTML();
     await page.goto(url('citywide'));
     const count = page.locator('[data-offense="paraphernalia"] .offense-current b');
     await expect(count).toHaveText(data.signals.paraphernalia.series.Citywide[idx].toLocaleString('en-US'));

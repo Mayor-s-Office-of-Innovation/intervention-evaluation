@@ -10,8 +10,14 @@ and Unhoused pages now use **Drug-related dispatch records** and **Unhoused
 dispatch records**. The headline counts, historical comparisons, map filters,
 district assignments and saved intervention definitions are unchanged.
 
-Open the counts and sources for either measure to see the split for 2 weeks,
-1 month or 3 months compared with last year. The notes open on 1 month.
+On the homepage, open the district map footnote and select a dispatch measure.
+On the Drug Activity and Unhoused pages, the footnotes below the cards open
+the matching panel under **Report counts and sources** without changing the
+district in the URL. Drug Activity keeps the separate dealer arrest panel
+on its latest settled month.
+
+Each dispatch panel shows the split for 2 weeks, 1 month or 3 months compared
+with last year. The notes open on 1 month.
 They follow the selected area and, on each dashboard, the Day and Night buttons.
 The dates match the [comparison tags](../shared/report-changes.js). The two weeks
 start on a Monday and compare with the same weekdays 52 weeks earlier.
