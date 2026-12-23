@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "http-server . -p 8090 -c-1",
     "serve": "http-server . -p 8090 -c-1 -o /index.html",
+    "review:copy": "node validation/review-copy.mjs",
     "test": "playwright test && python3 validation/validate_build.py && python3 validation/validate_stops.py && node validation/parity.mjs",
     "test:e2e": "playwright test",
     "test:homepage": "playwright test --project=homepage",

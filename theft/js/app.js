@@ -1,3 +1,5 @@
+import { loadLocations, coverage, comparisons, period, method } from '../../shared/locations.js';
+let locations;
 // Orchestration: render a per-signal card whose PRIMARY stat is theft reported by
 // businesses (latest full month + three reference comparisons + a 12-mo-trend badge),
 // then the chart, then arrests as secondary context. See ../plan.md §7.1 / D10 / D11.
@@ -5,7 +7,7 @@
 import { loadAggregates, loadProvenance } from './data.js';
 import {
   prettyMonth, shortMonth, monthIndex, trailingYoY, trailing12Line,
-  compareMonth, compareToAverage, reportTone, trendVerdict, fmtPct,
+  compareMonth, compareToAverage, reportTone, trendVerdict, fmtPct, THRESH,
   shareAt, shareAllTime, fmtSharePct,
 } from './rollup.js';
 import { drawChart } from './chart.js';
@@ -45,7 +47,7 @@ function renderDistrict() {
   charts = [];
 
   const idx = monthIndex(AGG, AGG.latest_settled_month);
-  asOf.textContent = `${isCitywide(active) ? 'Citywide' : active + ' district'} · latest settled month ${prettyMonth(AGG.latest_settled_month)} · built ${AGG.generated}`;
+  asOf.textContent = `${isCitywide(active) ? 'Citywide' : active + ' district'} · Comparing reports through ${prettyMonth(AGG.latest_settled_month)} · Updated ${AGG.generated}`;
 
   for (const [key, sig] of Object.entries(AGG.signals)) {
     // Committed KRs render up top; context signals (vehicle) render below the map.
@@ -90,7 +92,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const month = agg.months[idx];
   const trend = trailingYoY(reported, idx);
   const v = trendVerdict(trend.pct, sig.noun);
-  // Citywide has no arrests series baked, so suppress the enforcement block there too.
+  // Keep the enforcement block district-only.
   const noArrests = !!sig.no_arrests || cw || !arrests;   // vehicle theft: MVT arrests are near-zero, so we suppress the block
 
   const vsLast = compareMonth(reported, idx, idx - 1);
@@ -153,21 +155,21 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const kicker = `
     <div class="ctx-band__kicker">
       <span class="scorecard__title">${sig.label}</span>
-      <span class="badge badge--context" title="Shown for context — not one of the two committed key results.">Context</span>
+      <span class="badge badge--context" title="Vehicle theft is separate from the two goals for businesses.">Context</span>
     </div>`;
   const desc = `<p class="scorecard__desc">${sig.desc}</p>`;
   const primary = `
     <div class="primary">
-      <div class="primary__eyebrow">${sig.reported_label || 'Theft reported by businesses'}</div>
-      <div class="evaluating">Evaluating <strong>${prettyMonth(month)}</strong>
-        <span class="evaluating__tag" title="The most recent month complete enough to trust — see the note below the charts.">latest settled month</span>
+      <div class="primary__eyebrow">${sig.reported_label}</div>
+      <div class="evaluating"><strong>${prettyMonth(month)}</strong>
+        <span class="evaluating__tag" title="Comparisons allow time for late reports.">Latest month compared</span>
       </div>
       <div class="primary__figure">
         <span class="primary__num">${fmtNum(reported[idx])}</span>
-        <span class="primary__unit">reports</span>
+        <span class="primary__unit">${reported[idx] === 1 ? 'report' : 'reports'}</span>
         <span class="primary__trend trend--${v.tone}">12-mo trend ${fmtPct(trend.pct)}</span>
       </div>
-      ${showPeek ? `<div class="primary__peek" title="The newest complete month is still filling in — shown as a preview, not the evaluated figure. Completeness is estimated from the reporting-lag curve (see the note below the charts).">
+      ${showPeek ? `<div class="primary__peek" title="Reports are still arriving for this month. Comparisons use an earlier month.">
         ${shortMonth(agg.latest_complete_month)} so far <strong>${fmtNum(reported[completeIdx])}</strong>
         <span class="primary__peek-tag">~${Math.round(agg.latest_complete_completeness_pct)}% complete</span>
       </div>` : ''}
@@ -182,13 +184,13 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const chartBlock = `
     <div class="chart-host" id="chart-${key}"></div>
     <div class="legend">
-      <span class="legend__item"><i style="background:var(--chart-monthly)"></i>Reported (monthly)</span>
-      <span class="legend__item"><i style="background:var(--chart-trend);height:3px"></i>Reported (12-mo avg)</span>
-      ${noArrests ? '' : '<span class="legend__item"><i style="background:var(--chart-arrests)"></i>Arrests (context)</span>'}
+      <span class="legend__item"><i style="background:var(--chart-monthly)"></i>Open reports by month</span>
+      <span class="legend__item"><i style="background:var(--chart-trend);height:3px"></i>12-month average</span>
+      ${noArrests ? '' : '<span class="legend__item"><i style="background:var(--chart-arrests)"></i>Reports involving a citation or arrest</span>'}
     </div>`;
   const sfContext = cw ? '' : `
     <div class="sf-context">
-      <div class="sf-context__head">In SF context</div>
+      <div class="sf-context__head">Across San Francisco</div>
       <div class="sf-context__row">
         <span class="sf-context__label">Citywide 12-mo trend</span>
         <span class="sf-context__val delta--${reportTone(cityTrend.pct)}">${fmtPct(cityTrend.pct)}</span>
@@ -196,39 +198,43 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
       <div class="sf-context__row">
         <span class="sf-context__label">${active} share of SF</span>
         <span class="sf-context__val">${fmtSharePct(shareNow)}
-          <span class="sf-context__sub">${shareArrow} vs ${fmtSharePct(shareAvg)} all-time avg</span>
+          <span class="sf-context__sub">${shareArrow} vs ${fmtSharePct(shareAvg)} since ${startYear}</span>
         </span>
       </div>
     </div>`;
   const contextBlock = noArrests ? '' : `
     <div class="context">
-      <div class="context__head">Enforcement — context, not a success target</div>
+      <div class="context__head">Reports involving a citation or arrest</div>
       <div class="context__row">
-        <span><strong>${fmtNum(arrMonth)}</strong> SFPD arrests in ${shortMonth(arrMonthLabel)}</span>
+        <span><strong>${fmtNum(arrMonth)}</strong> ${arrMonth === 1 ? 'report' : 'reports'} in ${shortMonth(arrMonthLabel)}</span>
         <span class="context__delta">vs a year ago ${fmtPct(arrYear.pct)} <small>(${shortMonth(agg.months[arrIdx - 12])}: ${fmtNum(arrYear.ref)})</small></span>
       </div>
       <p class="context__note">
-        We want arrests to rise while theft is high — but if deterrence is working, arrests should
-        eventually fall <em>alongside</em> reports. So read this beside the trend above, not as a
-        target on its own.
+        The blue line shows reports where police issued a citation or made an arrest.
+        These reports are excluded from the open report total above.
       </p>
     </div>`;
   const foot = `
     <small class="scorecard__foot">
-      ${key === 'commercial' ? 'Burglary + robbery combined. ' : ''}${sig.context_only ? 'Shown as context, not a committed key result — the citywide decline predates and exceeds any single district’s effort. ' : ''}${noArrests ? 'Vehicle theft is almost entirely victim-reported and has no meaningful arrests axis, so arrests are not shown. ' : ''}Single months are noisy at this
-      volume — the 12-month trend and chart show the real direction.
+      The 12-month trend compares open reports in the 12 months through ${prettyMonth(month)} with the previous 12 months.
     </small>`;
 
-  // Context band: full-width, stats-lede on the left, wide chart on the right — a flat aside.
-  // Default KR card: everything stacked in the bordered small-multiple.
+  const spans = comparisons(month,true);
+  spans.push(period(agg.months[0],month), period(agg.months[0],agg.months.at(-1)));
+  if (showPeek) spans.push(period(agg.latest_complete_month));
+  const notes = coverage(locations,key,active,spans,null,'Reports',
+    'The monthly average runs through the month shown on the card.') +
+    (noArrests ? '' : coverage(locations,key+'_arrests',active,
+      comparisons(agg.latest_settled_month_arrests,true),null,'Citations or arrests'));
+  // Keep everything from the chart down in the last shared row of the two KR cards.
   const body = wide
     ? `<div class="ctx-band__grid">
          <div class="ctx-band__lede">${kicker}${desc}${primary}</div>
          <div class="ctx-band__chart">${chartBlock}</div>
        </div>
        <div class="ctx-band__meta">${chipsBlock}${sfContext}</div>
-       ${foot}`
-    : `${desc}${primary}${chipsBlock}${chartBlock}${sfContext}${contextBlock}${foot}`;
+       ${foot}${notes}`
+    : `${desc}${primary}${chipsBlock}<div>${chartBlock}${sfContext}${contextBlock}${foot}${notes}</div>`;
   card.innerHTML = wide ? body : `${header}${body}`;
   host.appendChild(card);
 
@@ -303,42 +309,34 @@ function detailSection(key, sig, d, prov) {
       <span class="cbar__val">${fmtNum(t.n)}</span>
     </div>`).join('');
 
-  const q = prov?.signals?.[key]?.detail_queries?.[active];
-  const qlink = (url, text) => url ? `<a href="${url}" target="_blank" rel="noopener">${text}</a>` : '';
-  const queries = q ? `<p class="detail__method">Method: vehicle type parsed from <code class="fn-filter">incident_description</code>;
-    hour uses the <em>reported</em> time, not the (unknown) moment of theft. All figures span ${startYear}→present.
-    Run the exact queries: ${qlink(q.type_mix, 'type mix ↗')} · ${qlink(q.hours, 'hour-of-day ↗')} · ${qlink(q.top_intersections, 'top corners ↗')}.</p>` : '';
-
+  const queries = coverage(locations,'vehicle_detail',active,[[d.start,locations.metrics.vehicle_detail.end]],
+    null,'Vehicle detail','All resolutions. Type comes from the incident description. Hour uses the recorded incident time. Top intersections omit blank names.');
   return `<section class="detail" aria-label="${sig.label} detail — ${active}">
     <h2 class="detail__head">${sig.label} in depth · ${active}</h2>
-    <p class="detail__note">Vehicle theft is the one category whose data supports this breakdown — a clean
-      vehicle type, a reported-hour profile, and enough multi-year history for stable top locations. The
-      merchant key results don't, so this detail is vehicle-only (it isn't a claim that vehicle theft
-      matters more). Figures cover ${startYear}→present.</p>
+    <p class="detail__note">This breakdown includes all vehicle theft reports since ${startYear},
+      including attempts and recoveries. The trend above uses open reports since 2021.</p>
 
     <div class="detail-grid">
       <div class="dt-panel">
         <div class="dt-panel__title">What kind of vehicle</div>
         ${typeBars}
-        <p class="dt-panel__foot">Share of <strong>typed</strong> reports. Recovered/attempted rows carry
-          no vehicle type and are excluded (~${untypedPct}% of all ${fmtNum(tm.total)} reports).</p>
+        <p class="dt-panel__foot">Percentages use reports that name a vehicle type.
+          The other ${fmtNum(tm.untyped)} of ${fmtNum(tm.total)} reports (${untypedPct}%) didn’t specify one.</p>
       </div>
 
       <div class="dt-panel">
-        <div class="dt-panel__title">When it's reported <span class="dt-panel__tag">reported hour</span></div>
+        <div class="dt-panel__title">Recorded incident time <span class="dt-panel__tag">incident hour</span></div>
         <div class="hours">${hourBars}</div>
         <div class="hours-axis">${hourAxis}</div>
-        <p class="dt-panel__foot">Hour the report was filed — for stolen vehicles this is when the owner
-          noticed, not when the theft happened, so read it as a reporting rhythm, not a crime clock.</p>
+        <p class="dt-panel__foot">Hour from the incident date and time. This can reflect an attempt or a recovery.</p>
       </div>
     </div>
 
     <div class="dt-panel dt-panel--wide">
-      <div class="dt-panel__title">Where it accumulates · top corners, ${startYear}→present</div>
+      <div class="dt-panel__title">Intersections with the most reports since ${startYear}</div>
       ${cornerBars}
-      <p class="dt-panel__foot">All-time counts, so multi-year totals are legible. Vehicle theft is diffuse
-        (hundreds of corners); these leaders are modest and a hot corner reflects where cars park, not a
-        single store. ${queries}</p>
+      <p class="dt-panel__foot">The intersection may be where someone found the vehicle.
+        Reports without an intersection are excluded from this list.</p>${queries}
     </div>
   </section>`;
 }
@@ -346,7 +344,7 @@ function detailSection(key, sig, d, prov) {
 function renderExclusion(agg) {
   if (!agg.excluded || !agg.excluded.length) return;
   exclHost.innerHTML = agg.excluded.map(e =>
-    `<strong>Excluded:</strong> the "${e.code}" incident code. ${e.reason}`).join('<br>');
+    `<strong>These totals exclude reports coded “${e.code}.”</strong> ${e.reason}`).join('<br>');
 }
 
 function renderReportingNote(agg) {
@@ -355,60 +353,22 @@ function renderReportingNote(agg) {
   if (!host || !s) return;
   const settled = prettyMonth(agg.latest_settled_month);
   const complete = prettyMonth(agg.latest_complete_month);
-  const lagMo = agg.settle_lag_months;
-  const lagWord = n => (n === 1 ? 'one complete month' : `${n} complete months`);
-  // Arrests settle slower, so they hold back an extra month — surfaced honestly here (Workstream F).
-  const arrLag = agg.settle_lag_months_arrests;
-  const arrSettled = agg.latest_settled_month_arrests ? prettyMonth(agg.latest_settled_month_arrests) : null;
-  // Completeness estimate (plan-settle-completeness.md): turn the lag curve into "% of this month's
-  // reports already in", and — when we're holding the headline back — say how short the newest month is.
-  const missing = agg.settled_missing_pct;
-  const settledComplete = agg.settled_completeness_pct != null ? Math.round(agg.settled_completeness_pct) : null;
-  const lcComplete = agg.latest_complete_completeness_pct != null ? Math.round(agg.latest_complete_completeness_pct) : null;
-  const bar = agg.solid_threshold_pct != null ? agg.solid_threshold_pct : null;  // exact (98.5), not rounded
-  const completenessSentence = settledComplete == null ? '' :
-    ` We estimate <strong>${settled} is ~${settledComplete}% complete</strong>${missing != null
-      ? ` (≈${missing}% of reports still to arrive)` : ''}` +
-    (lagMo > 0 && lcComplete != null
-      ? `; the newest complete month (${complete}) is only ~${lcComplete}% complete${bar != null
-          ? `, below our ~${bar}% "solid" bar` : ''}, so we hold the headline back until it firms up.`
-      : ', so we treat it as final.');
+  const arrSettled = prettyMonth(agg.latest_settled_month_arrests);
+  const preview = agg.latest_complete_month === agg.latest_settled_month ? '' :
+    ` Reports are still arriving for ${complete}, which is an estimated ${agg.latest_complete_completeness_pct}% complete.`;
   host.innerHTML = `
-    <div class="callout__title">Recent months aren't final — that's why we evaluate ${settled}</div>
-    <p>SFPD reports enter this dataset only after a supervisor approves them, so a month keeps filling in
-    after it ends. But <em>business/victim reports settle fast</em>: across a fully-settled period
-    (${s.ref_window}, n=${s.n} reports), ${s.median_days === 0
-      ? 'the median report is filed the same day'
-      : `the median report lands in ${s.median_days} day${s.median_days === 1 ? '' : 's'}`} and
-    <strong>${s.within_30_pct}% within 30 days</strong>, so a settled month rarely gains more than a
-    couple of percent afterward. We therefore evaluate the reported headline at the latest settled month
-    (<strong>${settled}</strong>, ${lagMo === 0 ? 'the newest complete month' : `just ${lagWord(lagMo)} back`})
-    and shade only the still-filling months after it.${completenessSentence}
-    <a class="fnref" href="#fn-settled">how we measure this ↗</a></p>
-    <p><strong>Arrests are different.</strong> Enforcement outcomes carry a long tail (~10% take
-    <strong>${agg.settling_arrests ? agg.settling_arrests.p90_days + '+' : 'many more'} days</strong>),
-    so the arrests context holds back further${arrSettled ? ` — to ${arrSettled}, ${arrLag} months back` : ''}.
-    And because single months are noisy at this volume, the Improving / Worsening badge follows the
-    de-noised <strong>12-month trend</strong>, not any one month.</p>`;
+    <div class="callout__title">Why comparisons end in ${settled}</div>
+    <p>Some reports arrive after the month ends. Comparisons use the latest full month
+      with at least ${agg.solid_threshold_pct}% of expected reports on file.
+      <strong>${settled} is an estimated ${agg.settled_completeness_pct}% complete</strong>.${preview}</p>
+    <p>In the Northern district, ${s.within_30_pct}% of open reports of theft at businesses
+      were filed within 30 days (${s.ref_window}). Reports involving citations or arrests can take longer,
+      so district pages compare those through <strong>${arrSettled}</strong>.
+      <a class="fnref" href="#fn-settled">How reporting delays are estimated</a></p>
+    <p>The <strong>12-month trend</strong> determines the rating for each goal.
+      A drop of ${THRESH * 100}% or more means “Improving.” A rise of ${THRESH * 100}% or more means “Worsening.”
+      Smaller changes count as “Little change.”</p>`;
 }
-
-// Build the runnable footnote query links CLIENT-SIDE from the build-generated `filter`, so the
-// "run the query" link reproduces the district actually on screen. The build bakes only the citywide
-// denominator query; the per-district query lives here (there's no single canonical district):
-//   districtQueryUrl → per-district reported+arrests (split by resolution)
-//   citywideQueryUrl → citywide denominator behind the "share of SF" tile
-const SODA = 'https://data.sf.gov/resource/wg3w-h783.json';
-const HISTORY_START = '2021-01-01';   // build.py HISTORY_START
-const RES_REPORTED = 'Open or Active'; // build.py RES_REPORTED
-const queryUrl = soql => `${SODA}?${new URLSearchParams({ '$query': soql })}`;
-const districtQueryUrl = (filter, district) => queryUrl(
-  `SELECT date_trunc_ym(incident_date) AS month, resolution, count(*) AS n `
-  + `WHERE (${filter}) AND police_district='${district}' AND incident_date >= '${HISTORY_START}' `
-  + `GROUP BY month, resolution ORDER BY month`);
-const citywideQueryUrl = filter => queryUrl(
-  `SELECT date_trunc_ym(incident_date) AS month, count(*) AS n `
-  + `WHERE (${filter}) AND resolution='${RES_REPORTED}' AND incident_date >= '${HISTORY_START}' `
-  + `GROUP BY month ORDER BY month`);
 
 function renderFootnotes(prov) {
   const host = document.getElementById('footnotes');
@@ -417,57 +377,50 @@ function renderFootnotes(prov) {
   const code = s => `<code class="fn-filter">${s}</code>`;
   const cw = isCitywide(active);
   const items = [];
-  // Citywide view: the on-screen number IS the unfiltered citywide count, so the runnable link is the
-  // citywide query (no district filter) — the per-district link would build an invalid police_district.
-  const scopedMeta = filter => cw
-    ? `Filter: ${code(filter)} · ${link(citywideQueryUrl(filter), 'run the citywide query ↗')}`
-    : `Filter: ${code(filter)} · ${link(districtQueryUrl(filter, active), `run the ${active} query ↗`)} · `
-      + `${link(citywideQueryUrl(filter), 'citywide denominator ↗')}`;
+  const scopedMeta = s => code(s.filter) + ' · ' + link(s.citywide_query_url,'eligible reports citywide ↗');
 
   for (const key of ['shoplifting', 'commercial']) {
     const s = prov.signals[key];
     if (!s) continue;
     items.push({ id: `fn-${key}`, title: s.label,
-      body: `${s.why} <span class="fn-meta">${scopedMeta(s.filter)}</span>` });
+      body: `${s.why} <span class="fn-meta">${scopedMeta(s)}</span>` });
   }
-  if (!cw) items.push({ id: 'fn-sf-context', title: 'In SF context — citywide trend & share',
-    body: `The “Citywide 12-mo trend” and “${active} share of SF” compare this district against all of SF. `
-        + `The citywide denominator drops the district filter and counts reported incidents `
-        + `(<code class="fn-filter">resolution='${RES_REPORTED}'</code>) — the “citywide denominator ↗” link on each `
-        + `signal above runs it.` });
+  if (!cw) items.push({ id: 'fn-sf-context', title: 'District share of citywide reports',
+    body: `“${active} share of SF” shows the percentage of the city’s open reports in this district over the last 12 months. `
+        + `The comparison uses the district’s share across all available months since 2021.` });
   for (const e of prov.excluded || []) {
     items.push({ id: 'fn-excluded', title: `Excluded — ${e.code}`,
       body: `${e.why} <span class="fn-meta">Filter: ${code(e.where)} · ${link(e.query_url)}</span>` });
   }
   if (prov.axes) {
-    items.push({ id: 'fn-axes', title: 'The two axes — reported vs. arrests',
-      body: `<strong>Reported by businesses</strong> — ${prov.axes.reported.why} `
+    items.push({ id: 'fn-axes', title: 'Reports by outcome',
+      body: `${prov.axes.reported.why} `
           + `${code(prov.axes.reported.where)}<br>`
-          + `<strong>Arrests by SFPD</strong> — ${prov.axes.arrests.why} `
+          + `${prov.axes.arrests.why} `
           + `${code(prov.axes.arrests.where)}` });
   }
   if (prov.settle_note) {
-    items.push({ id: 'fn-settled', title: 'Latest settled month', body: prov.settle_note });
+    items.push({ id: 'fn-settled', title: 'Reporting delays', body: prov.settle_note });
   }
-  // Vehicle theft (context) appended last so it doesn't renumber the bracket-referenced footnotes above.
   const veh = prov.signals.vehicle;
   if (veh) {
     items.push({ id: 'fn-vehicle', title: veh.label,
-      body: `${veh.why} <em>Shown as context, not a key result; motor-vehicle theft has no meaningful `
-          + `arrests axis, so the card shows reports only.</em> <span class="fn-meta">${scopedMeta(veh.filter)}</span>` });
+      body: `${veh.why} <span class="fn-meta">${scopedMeta(veh)}</span>` });
   }
 
+  items.push({id:'fn-geography', title:'Location and coverage', body:method(locations)});
   host.innerHTML = items.map(it =>
     `<li id="${it.id}"><strong>${it.title}.</strong> ${it.body}</li>`).join('');
 }
 
 (async function main() {
   try {
-    [AGG, PROV] = await Promise.all([loadAggregates(), loadProvenance().catch(() => null)]);
+    [AGG, PROV, locations] = await Promise.all([loadAggregates(), loadProvenance(), loadLocations('theft')]);
+    if (locations.generated !== AGG.generated) throw Error('Inconsistent build dates');
 
     initDistrict();
     renderDistrict();
-    initShopliftingMap(active);   // deferred: loads + inits only when scrolled into view
+    initShopliftingMap(active, locations);   // deferred: loads + inits only when scrolled into view
 
     let t;
     window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => charts.forEach(fn => fn()), 150); });

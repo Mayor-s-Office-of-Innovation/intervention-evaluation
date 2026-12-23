@@ -38,19 +38,15 @@ python3 -m http.server 8090
 
 ## Refresh the data
 
-The page reads pre-baked JSON in [`data/`](data/) produced by the Python build (stdlib only — no
-`pip install`). The pipeline mixes two signal kinds:
-
-- **point** (`cfs_drug`) — raw rows pulled, assigned to police districts by point-in-polygon, and fed to the
-  transition map + marker drill-down.
-- **agg_only** (arrests, needles) — pre-grouped monthly `count(distinct incident_id)` fetched straight from
-  Socrata by native `police_district` (no raw paging, no point-in-polygon).
+All signals use the [shared October 2026 assignment](../docs/district-boundaries/README.md).
+Use Python 3.12, Node 24 and curl. Each drug arrest group counts distinct incidents after checking
+repeated charge rows. Only community calls feed the hotspot map and individual markers.
 
 ```bash
 # from drug/build/
-python3 01_pull.py        # raw points for cfs_drug (the map signal)
+python3 01_pull.py        # freeze citywide inputs for every signal
 python3 02_assign.py      # point-in-polygon → police district
-python3 03_rollup.py      # aggregates.json + provenance.json (+ fetches the agg_only signals)
+python3 03_rollup.py      # aggregates.json + provenance.json + locations.json
 python3 04_transitions.py # hot/cold displacement cells (cfs_drug)
 python3 05_markers.py     # individual-report markers for zoom-in (cfs_drug)
 ```

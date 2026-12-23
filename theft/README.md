@@ -26,14 +26,14 @@ python3 -m http.server 8090
 
 ## Refresh the data
 
-The page reads pre-baked JSON in [`data/`](data/) produced by the Python build. Stdlib only — no
-`pip install`. Unlike the `districts/` build, there's **no point-in-polygon and no raw-row paging**:
-`wg3w-h783` has a native `police_district` field, so the build fetches pre-aggregated monthly counts
-straight from Socrata.
+The Python 3.12 build uses curl to fetch citywide incident rows and Node 24 to
+[assign the October 2026 districts](../docs/district-boundaries/README.md). It preserves the
+resolution filters and counts each incident report row once. The same pull supplies vehicle detail,
+shoplifting corners, the Northern reporting-lag reference and three additional homepage measures.
 
 ```bash
 cd theft
-python3 build/build.py   # → data/aggregates.json + data/provenance.json
+python3 build/build.py   # → data/{aggregates,provenance,locations,shoplifting-map}.json
 ```
 
 ## Run the tests

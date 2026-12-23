@@ -94,15 +94,19 @@ jobs:
 
       # --- Validate: ALL must pass, or the job fails here and NO PR opens (= stop-on-mismatch) ---
       - name: V1+V3 · build invariants + axis alignment
-        run: python3 validation/validate_build.py
+        run: |
+          node --test validation/geography.test.mjs
+          python3 validation/validate_build.py
       - name: V2 · classifier parity (drug + unhoused)
         run: |
           node validation/parity.mjs drug
           node validation/parity.mjs unhoused
       - name: Source↔baked trace (strong gate on freshly built data)
         run: |
-          python3 validation/trace.py drug
-          python3 validation/trace.py unhoused
+          python3 validation/trace.py drug --fresh
+          python3 validation/trace.py unhoused --fresh
+          python3 validation/trace.py theft --fresh
+          node validation/replay.mjs
       - name: Stops · build invariants + filter parity
         run: python3 validation/validate_stops.py
 

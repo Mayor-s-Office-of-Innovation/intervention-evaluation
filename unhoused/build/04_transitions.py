@@ -116,7 +116,7 @@ def load_records(member_keys):
     return recs
 
 
-def classify(key, latest, nowset, summary):
+def classify(key, latest, nowset, summary, direct_only=False):
     recs = load_records(MAP_SIGNALS[key])
     # per cell: pre & now counts + a full monthly histogram (for the popup sparkline);
     # track district so we can normalize against the district "tide".
@@ -141,17 +141,24 @@ def classify(key, latest, nowset, summary):
     # map's time-of-day filter normalizes the cell against the SAME slice of the district tide.
     dist_month_todg = {b: defaultdict(lambda: defaultdict(int)) for b in TOD_BUCKET_NAMES}
     for r in recs:
+        if r["recovered"]:
+            if direct_only:
+                continue
+            # Even a cell with only one inferred location publishes only a coarse center.
+            r["lat"], r["lng"] = round(r["lat"], CELL_DECIMALS), round(r["lng"], CELL_DECIMALS)
         cy = round(r["lat"], CELL_DECIMALS)
         cx = round(r["lng"], CELL_DECIMALS)
-        c = cells[(cy, cx)]
+        c = cells[(cy, cx, r["district"])]
         c["lat"] += r["lat"]; c["lng"] += r["lng"]; c["n"] += 1; c["dist"] = r["district"]
         det = r.get("detail") or {}
         loc = det.get("intersection_name") or det.get("address")
-        if loc:
+        if loc and not r["recovered"]:
             c["names"][clean_loc(loc)] += 1
         ym = r["ym"]
         b = tod_bucket(r.get("hour"))
         gb = tod_granular_bucket(r.get("hour"))
+        if r["recovered"] and ym in MONTHS:
+            c.setdefault("estimated", Counter())[(MONTHS.index(ym), b, gb)] += 1
         c["m"][ym] += 1
         c["m_" + b][ym] += 1
         c["m_tod"][gb][ym] += 1
@@ -175,7 +182,7 @@ def classify(key, latest, nowset, summary):
     hot = HOT_RATE[key]
     out = []
     counts = defaultdict(int)
-    for (cy, cx), c in cells.items():
+    for (cy, cx, district), c in cells.items():
         # Window-INDEPENDENT inclusion (D7): emit every block with enough ALL-TIME volume to ever be a
         # hotspot in some scrubbed window, not just those hot under the fixed Lurie split. The browser
         # reclassifies these against any window from their `monthly` array (classify.js).
@@ -205,6 +212,8 @@ def classify(key, latest, nowset, summary):
             counts[cat] += 1
 
         out.append({
+            "grid": f"{district}/{cy}/{cx}",
+            "estimated": [[*group, count] for group, count in sorted(c.get("estimated", {}).items())],
             "lat": round(c["lat"] / c["n"], 5),
             "lng": round(c["lng"] / c["n"], 5),
             "name": c["names"].most_common(1)[0][0] if c["names"] else None,  # most-reported spot in the cell
@@ -305,6 +314,17 @@ if __name__ == "__main__":
     for key in keys:
         print(f"Classifying '{key}' …")
         cells = classify(key, latest, nowset, summary)
+        if key == 'encampment':
+            baseline = classify(key, latest, nowset, {}, direct_only=True)
+            def by_grid(rows):
+                return {c['grid']: c['category'] for c in rows if c['category']}
+            before, after = by_grid(baseline), by_grid(cells)
+            summary[key]['changed_cells'] = [
+                [k, before.get(k, 'none'), after.get(k, 'none')]
+                for k in sorted(before.keys() | after.keys()) if before.get(k) != after.get(k)]
+            summary[key]['recovery_sensitivity'] = dict(Counter(
+                f"{before.get(k, 'none')} → {after.get(k, 'none')}"
+                for k in sorted(before.keys() | after.keys())))
         with open(os.path.join(DATA, "transitions", f"{key}.json"), "w") as f:
             json.dump(cells, f, separators=(",", ":"))
     with open(os.path.join(DATA, "transitions", "_meta.json"), "w") as f:

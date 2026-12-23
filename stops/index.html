@@ -5,42 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Muni stops</title>
 
-  <!-- Light/dark: follow the OS by default; a small toggle (bottom-right) overrides it for QA. -->
-  <script>
-    (function () {
-      var mq = window.matchMedia('(prefers-color-scheme: dark)');
-      var KEY = 'theme-override';
-      function override() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
-      function isDark() { var o = override(); return o ? o === 'dark' : mq.matches; }
-      function syncBtn(dark) {
-        var b = document.getElementById('theme-toggle');
-        if (!b) return;
-        b.textContent = dark ? '☀' : '☾';
-        var lbl = (dark ? 'Switch to light mode' : 'Switch to dark mode') + (override() ? '' : ' (following OS)');
-        b.title = lbl; b.setAttribute('aria-label', lbl);
-      }
-      function apply() {
-        var dark = isDark(), el = document.documentElement;
-        el.classList.toggle('wa-dark', dark);
-        el.classList.toggle('wa-light', !dark);
-        syncBtn(dark);
-        window.dispatchEvent(new CustomEvent('themechange'));
-      }
-      window.__toggleTheme = function () {
-        try { localStorage.setItem(KEY, isDark() ? 'light' : 'dark'); } catch (e) {}
-        apply();
-      };
-      apply();
-      mq.addEventListener('change', function () { if (!override()) apply(); });
-      document.addEventListener('DOMContentLoaded', function () {
-        var b = document.createElement('button');
-        b.id = 'theme-toggle'; b.className = 'theme-toggle'; b.type = 'button';
-        b.addEventListener('click', window.__toggleTheme);
-        document.body.appendChild(b);
-        syncBtn(isDark());
-      });
-    })();
-  </script>
+  <script src="../shared/theme.js"></script>
 
   <link rel="stylesheet" href="https://ka-f.webawesome.com/webawesome@3.7.0/styles/webawesome.css" />
   <script type="module" src="https://ka-f.webawesome.com/webawesome@3.7.0/webawesome.loader.js"></script>
@@ -76,8 +41,10 @@
         <fieldset class="finder__colour" id="colour-by">
           <legend>Color dots by</legend>
         </fieldset>
-        <label class="finder__pin"><input type="checkbox" id="show-concern" checked /><span class="pin-sw"></span>Outline concern-list stops</label>
-        <label class="finder__pin"><input type="checkbox" id="streets-first" /><span class="street-sw"></span>Streets first</label>
+        <div class="finder__options">
+          <label class="finder__pin"><input type="checkbox" id="show-concern" checked /><span class="pin-sw"></span>Outline concern-list stops</label>
+          <label class="finder__pin"><input type="checkbox" id="streets-first" /><span class="street-sw"></span>Streets first</label>
+        </div>
       </div>
       <ul id="search-results" class="finder__results" hidden></ul>
     </section>

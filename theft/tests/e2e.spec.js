@@ -14,14 +14,17 @@ test('renders the scorecards: primary reports stat, three comparisons, chart, ve
 
   await expect(page.locator('.scorecard')).toHaveCount(3);
   await expect(page.locator('.scorecard__title')).toHaveText([
-    'Shoplifting', 'Commercial burglary & robbery', 'Vehicle theft',
+    'Shoplifting', 'Commercial burglary & robbery', 'Motor vehicle theft reports by recorded location',
   ]);
 
   // the two committed KRs render up top; vehicle (context) is demoted below the concentration map
   await expect(page.locator('#cards .scorecard__title')).toHaveText([
     'Shoplifting', 'Commercial burglary & robbery',
   ]);
-  await expect(page.locator('#vehicle-cards .scorecard__title')).toHaveText(['Vehicle theft']);
+  await expect(page.locator('#vehicle-cards .scorecard__title')).toHaveText(['Motor vehicle theft reports by recorded location']);
+  const shoplifting = page.locator('#cards .scorecard').first();
+  await expect(shoplifting.locator('.scorecard__desc')).toHaveText('Theft of goods from a store (Larceny Theft – Shoplifting)');
+  await expect(shoplifting.locator('.primary__eyebrow')).toHaveText('Open theft reports');
   const mapY = await page.locator('#shoplifting-map-section').boundingBox();
   const vehY = await page.locator('#vehicle-context').boundingBox();
   expect(vehY.y).toBeGreaterThan(mapY.y);   // context sits after the KR map, not beside the KRs
@@ -52,13 +55,34 @@ test('renders the scorecards: primary reports stat, three comparisons, chart, ve
   expect(errors, `console errors: ${errors.join(' | ')}`).toEqual([]);
 });
 
+test('scorecards line up side by side and fit a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/theft/index.html#northern');
+  await expect(page.locator('#cards wa-card:defined .chart-host svg')).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const labels = page.locator('.chart-unsettled-label');
+  await expect(labels).toHaveCount(3);
+  expect(await labels.evaluateAll(els => els.every(el =>
+    el.getBoundingClientRect().right <= el.ownerSVGElement.getBoundingClientRect().right
+  ))).toBe(true);
+  for (const width of [1366, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const selector of ['.primary__num', '.chips', '.chart-host']) {
+      const [left, right] = await page.locator(`#cards ${selector}`).evaluateAll(els =>
+        els.map(el => el.getBoundingClientRect().top));
+      expect(Math.abs(left - right), `${selector} at ${width}px`).toBeLessThan(1);
+    }
+  }
+});
+
 test('shows the SF-context strip: citywide trend + Northern share over time', async ({ page }) => {
   await page.goto('/theft/index.html', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.sf-context')).toHaveCount(3);
   const first = page.locator('.sf-context').first();
   await expect(first).toContainText('Citywide 12-mo trend');
   await expect(first).toContainText('Northern share of SF');
-  await expect(first).toContainText(/vs \d+% all-time avg/); // robust share baseline
+  await expect(first).toContainText(/vs \d+% since 2021/);
 });
 
 test('#citywide opens a first-class citywide focus (cards, no share/arrests context, citywide query links)', async ({ page }) => {
@@ -81,7 +105,7 @@ test('#citywide opens a first-class citywide focus (cards, no share/arrests cont
   await expect(page.locator('.context')).toHaveCount(0);
 
   // Footnote query links point at the unfiltered citywide query (not an invalid police_district='Citywide').
-  await expect(page.locator('#footnotes')).toContainText('run the citywide query');
+  await expect(page.locator('#footnotes')).toContainText('eligible reports citywide');
   await expect(page.locator('#footnotes')).not.toContainText("police_district='Citywide'");
 
   // The shoplifting concentration map lazy-loads on scroll and spans the whole city.
@@ -94,7 +118,8 @@ test('#citywide opens a first-class citywide focus (cards, no share/arrests cont
 
 test('arrests appear as context below the chart, not as a headline', async ({ page }) => {
   await page.goto('/theft/index.html', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('.context__head').first()).toContainText('context, not a success target');
+  await expect(page.locator('.context__head').first()).toContainText('citation or arrest');
+  await expect(page.locator('.context__note').first()).toContainText('excluded from the open report total');
   // the enforcement-context block comes after the chart in the DOM
   const firstCard = page.locator('.scorecard').first();
   const chartY = await firstCard.locator('.chart-host').boundingBox();
@@ -107,23 +132,25 @@ test('shows a prominent reporting-lag note and the evaluated month on each card'
 
   // the note explains the lag and names the evaluated (settled) month
   const note = page.locator('#reporting-note');
-  await expect(note).toContainText(/aren.t final/);
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  await expect(note).toContainText('Some reports arrive after the month ends');
   await expect(note).toContainText('within 30 days');
   await expect(note).toContainText('12-month trend');
   // completeness estimate is surfaced (date-independent shape, not a hard-coded month/percent)
-  await expect(note).toContainText(/~\d+% complete/);
-  await expect(note).toContainText(/still to arrive|treat it as final/);
+  await expect(note).toContainText(data.solid_threshold_pct + '%');
+  await expect(note).toContainText(data.settled_completeness_pct + '% complete');
 
   // each card prominently labels the month being evaluated
   await expect(page.locator('.evaluating')).toHaveCount(3);
-  await expect(page.locator('.evaluating__tag').first()).toContainText('latest settled month');
+  await expect(page.locator('.evaluating__tag').first()).toContainText('Latest month compared');
 
   // newest-month "peek": when the note says the headline is held back, cards preview the newer month
   // with its completeness — but a card whose newest-month count is 0 suppresses its peek (a "0 · ~96%
   // complete" tag would read as "more coming"). So expect 1–3 peeks, each with a non-zero count. When
   // the newest complete month is already final, no peek shows at all.
   const peeks = page.locator('.primary__peek');
-  if (/hold the headline back/.test(await note.innerText())) {
+  if (data.latest_complete_month !== data.latest_settled_month) {
+    await expect(note).toContainText('Reports are still arriving');
     const n = await peeks.count();
     expect(n).toBeGreaterThan(0);
     expect(n).toBeLessThanOrEqual(3);
@@ -134,6 +161,7 @@ test('shows a prominent reporting-lag note and the evaluated month on each card'
       expect(Number(strong.replace(/[^\d]/g, ''))).toBeGreaterThan(0);
     }
   } else {
+    await expect(note).not.toContainText('Reports are still arriving');
     await expect(peeks).toHaveCount(0);
   }
 
@@ -154,7 +182,7 @@ test('renders the vehicle-theft detail section: type mix, reported-hour histogra
   // exactly one peak hour is highlighted
   await expect(detail.locator('.hour-bar--peak')).toHaveCount(1);
   // the histogram is explicitly labelled as reported (not occurrence) hour
-  await expect(detail).toContainText(/reported hour/i);
+  await expect(detail).toContainText(/incident hour/i);
   // top corners render as ranked bars
   expect(await detail.locator('.cbar').count()).toBeGreaterThanOrEqual(1);
 });
@@ -175,10 +203,12 @@ test('renders the shoplifting concentration map + scrubber (C/E)', async ({ page
   await section.scrollIntoViewIfNeeded();
   await page.waitForSelector('#sm-map path.leaflet-interactive');
 
-  // scrubber: five presets, a brushable strip, exactly one shaded still-settling month
+  // scrubber: five presets, a brushable strip, only shade the newest complete month while it is settling
   await expect(page.locator('#sm-presets .sm-seg[data-preset]')).toHaveCount(5);
   expect(await page.locator('#sm-strip .sm-bar').count()).toBeGreaterThan(12);
-  await expect(page.locator('#sm-strip .sm-bar.is-settling')).toHaveCount(1);
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  await expect(page.locator('#sm-strip .sm-bar.is-settling'))
+    .toHaveCount(Number(data.latest_complete_month !== data.latest_settled_month));
 
   // count-sized markers + a ranked side list + the cross-street search box
   expect(await page.locator('#sm-map path.leaflet-interactive').count()).toBeGreaterThan(0);
@@ -209,11 +239,14 @@ test('source footnotes render with rationale and runnable query links', async ({
   await expect(page.locator('#fn-shoplifting')).toContainText('Shoplifting');
   await expect(page.locator('#fn-commercial')).toContainText('Commercial');
   await expect(page.locator('#fn-excluded')).toContainText('Theft from Merchant or Library');
-  await expect(page.locator('#fn-axes')).toContainText('Reported by businesses');
+  await expect(page.locator('#fn-axes')).toContainText('who filed the report');
+  await expect(page.locator('#fn-axes')).toContainText('Cite or Arrest Adult');
   await expect(page.locator('#fn-vehicle')).toContainText('context'); // vehicle shown as context
 
   // each footnote ref in the source text jumps to a real footnote
-  for (const href of await page.locator('.fnref').evaluateAll(a => a.map(x => x.getAttribute('href')))) {
+  const refs = await page.locator('.fnref').evaluateAll(a => a.map(x => x.getAttribute('href')));
+  expect(refs).toEqual(expect.arrayContaining(['#fn-shoplifting', '#fn-commercial', '#fn-excluded', '#fn-axes', '#fn-settled', '#fn-geography']));
+  for (const href of refs) {
     await expect(page.locator(href)).toHaveCount(1);
   }
 

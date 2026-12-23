@@ -120,11 +120,11 @@ def classify(key, latest, nowset, summary):
     for r in recs:
         cy = round(r["lat"], CELL_DECIMALS)
         cx = round(r["lng"], CELL_DECIMALS)
-        c = cells[(cy, cx)]
+        c = cells[(cy, cx, r["district"])]
         c["lat"] += r["lat"]; c["lng"] += r["lng"]; c["n"] += 1; c["dist"] = r["district"]
         det = r.get("detail") or {}
         loc = det.get("intersection_name") or det.get("address")
-        if loc:
+        if loc and not r["recovered"]:
             c["names"][clean_loc(loc)] += 1
         ym = r["ym"]
         b = tod_bucket(r.get("hour"))
@@ -149,7 +149,7 @@ def classify(key, latest, nowset, summary):
     hot = HOT_RATE[key]
     out = []
     counts = defaultdict(int)
-    for (cy, cx), c in cells.items():
+    for (cy, cx, district), c in cells.items():
         # Window-INDEPENDENT inclusion (D7): emit every block with enough ALL-TIME volume to ever be a
         # hotspot in some scrubbed window, not just those hot under the fixed Lurie split. The browser
         # reclassifies these against any window from their `monthly` array (classify.js).
@@ -179,6 +179,7 @@ def classify(key, latest, nowset, summary):
             counts[cat] += 1
 
         out.append({
+            "grid": f"{district}/{cy}/{cx}",
             "lat": round(c["lat"] / c["n"], 5),
             "lng": round(c["lng"] / c["n"], 5),
             "name": c["names"].most_common(1)[0][0] if c["names"] else None,  # most-reported spot in the cell

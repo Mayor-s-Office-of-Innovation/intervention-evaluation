@@ -1,3 +1,5 @@
+import { districtLocator } from './geography.js';
+let locate, lastGeo;
 // ──────────────────────────────────────────────────────────────────────
 // Transition map (D11/D12) — per-block hot/cold classification on the FIXED
 // Lurie-inauguration split (difference-in-differences vs the district tide).
@@ -150,6 +152,7 @@ export function focusDistrict(el, geojson, districtName) {
   ensureMap(el);
   if (boundary) boundary.remove();
   const upper = districtName.toUpperCase();
+  if (lastGeo !== geojson) { lastGeo = geojson; locate = districtLocator(geojson); }
   const feats = isCitywide(districtName)
     ? geojson.features
     : geojson.features.filter(f => f.properties.district === upper);
@@ -192,8 +195,9 @@ function sparkline(monthly) {
  * Render the transition cells for the active district (zoomed-out view).
  * @returns counts per category (for the active district)
  */
-export function renderCells(cells, districtName, visible) {
+export function renderCells(cells, districtName, visible, span) {
   if (!map) return {};
+  intersectionIndex = null;
   lastCells = cells; lastDistrict = districtName; lastVisible = visible;
   cellLayer.clearLayers();
   cellMarkers.clear();
@@ -206,8 +210,8 @@ export function renderCells(cells, districtName, visible) {
     if (!visible.has(c.category)) continue;
     const meta = CATEGORY[c.category];
     const r = 5 + Math.min(6, Math.sqrt(c.total));
-    // Stable, shareable cell id from its (rounded) center — survives rebuilds.
-    const cellId = `${c.lat.toFixed(4)}_${c.lng.toFixed(4)}`;
+    // The grid key includes the district. Honor old centroid links too.
+    const cellId = c.grid;
     let cm;
     if (splitView && c.nightPct != null) {
       // Day/Night pie via a divIcon conic-gradient: sized by volume, split by real day/night share.
@@ -231,7 +235,8 @@ export function renderCells(cells, districtName, visible) {
       `<strong>${meta.label}</strong> · ${esc(titleCase(c.district))}` +
       `<br>Before Lurie: <strong>${fmtRate(c.preRate)}</strong>/mo · Now: <strong>${fmtRate(c.nowRate)}</strong>/mo` +
       (c.expectedRate != null ? ` <small>(district-tide ${fmtRate(c.expectedRate)})</small>` : '') +
-      sparkline(c.monthly) +
+      (c.recovered?.some(Boolean) ? `<br><small>Estimated locations included · ${c.recovered[0]} baseline, ${c.recovered[1]} selected</small>` : '') +
+      sparkline(c.displaySeries) +
       `<button class="cell-details-btn" data-lat="${c.lat}" data-lng="${c.lng}">See details</button>` +
       `<div class="cell-details" hidden></div>`, { maxWidth: 230, autoPan: false }
     );
@@ -249,28 +254,24 @@ export function renderCells(cells, districtName, visible) {
         L.DomEvent.on(content, 'click', L.DomEvent.stopPropagation);
       }
       const btn = popupEl?.querySelector('.cell-details-btn');
-      btn?.addEventListener('click', () => showCellDetails(c.lat, c.lng, popupEl, cm));
+      btn?.addEventListener('click', () => showCellDetails(c.grid, span, popupEl, cm));
     });
     cm.on('popupclose', () => { if (selectedCellId === cellId) { selectedCellId = null; emitState(); } });
     cm.addTo(cellLayer);
     cellMarkers.set(cellId, cm);   // registry for cross-street search to open this hotspot
-    if (cellId === pendingCellId) { pendingCellId = null; cm.openPopup(); }   // deep-link target
+    if (cellId === pendingCellId || `${c.lat.toFixed(4)}_${c.lng.toFixed(4)}` === pendingCellId) { pendingCellId = null; cm.openPopup(); }   // deep-link target
   }
   return counts;
 }
 
 // ── cell "See details" panel — incident-type breakdown with time-of-day filtering ──
-function getMarkersForCell(lat, lng, data) {
-  if (!data?.pts) return [];
-  const { coordScale, pts } = data;
-  const cellLat = Math.round(lat * 1000) / 1000;
-  const cellLng = Math.round(lng * 1000) / 1000;
-  return pts.filter(pt => {
-    if (!passesTod(pt[3])) return false;   // honor the global Day/Night filter (the popup's own
-    const mLat = Math.round((pt[0] / coordScale) * 1000) / 1000;   // 4 chips then refine within it)
-    const mLng = Math.round((pt[1] / coordScale) * 1000) / 1000;
-    return mLat === cellLat && mLng === cellLng;
-  });
+function getMarkersForCell(grid, span, data) {
+  // Python buckets the original full precision point before any display rounding.
+  const epoch = Date.parse(data.epoch);
+  const first = (Date.parse(span[0]+'-01') - epoch) / 86400000;
+  const [year,month] = span[1].split('-').map(Number);
+  const end = (Date.UTC(year,month,1) - epoch) / 86400000;
+  return data.pts.filter(pt => pt.at(-1) === grid && pt[2] >= first && pt[2] < end && passesTod(pt[3]));
 }
 
 function computeBreakdown(markers, fields, hourFilter = null) {
@@ -310,7 +311,7 @@ function renderBreakdownList(breakdown) {
   }).join('');
 }
 
-async function showCellDetails(lat, lng, popupEl, cm) {
+async function showCellDetails(grid, span, popupEl, cm) {
   if (!markerData && markerLoader && !markerLoading) {
     markerLoading = true;
     try { markerData = await markerLoader(); } finally { markerLoading = false; }
@@ -320,10 +321,10 @@ async function showCellDetails(lat, lng, popupEl, cm) {
   const detailsEl = popupEl?.querySelector('.cell-details');
   if (!detailsEl) return;
 
-  const cellMarkers = getMarkersForCell(lat, lng, markerData);
+  const cellMarkers = getMarkersForCell(grid, span, markerData);
 
   detailsEl.innerHTML = `
-    <div class="cell-details__header">${cellMarkers.length} report${cellMarkers.length !== 1 ? 's' : ''}</div>
+    <div class="cell-details__header">${cellMarkers.length} source-located report${cellMarkers.length !== 1 ? 's' : ''}</div>
     <div class="cell-details__filter" role="group" aria-label="Time of day">
       <button class="tod-chip is-active" data-tod="all">All</button>
       <button class="tod-chip" data-tod="morning">Morning</button>
@@ -386,17 +387,19 @@ async function buildIntersectionIndex() {
   if (intersectionIndex && intersectionIndexKey === key) return intersectionIndex;
   const seen = new Map();   // normKey → entry
   for (const c of lastCells) {
+    if (!isCitywide(lastDistrict) && c.district !== lastDistrict) continue;
     if (!c.name || !c.category) continue;   // only truly classified (rendered) hotspots are tier-1
     const tokens = streetTokens(c.name);
     const nk = [...tokens].sort().join(' ');
     seen.set(nk, { key: nk, tokens, name: c.name, lat: c.lat, lng: c.lng,
-      isHotspot: true, cellId: `${c.lat.toFixed(4)}_${c.lng.toFixed(4)}` });
+      isHotspot: true, cellId: c.grid });
   }
   const md = await ensureMarkerData();
   if (md?.pts) {
     const { coordScale, pts } = md;
     for (const pt of pts) {
-      const name = pt[4];
+      if (!isCitywide(lastDistrict) && !pt.at(-1).startsWith(lastDistrict.toUpperCase() + '/')) continue;
+      const name = md.fields[0]?.coded ? md.fields[0].values[pt[4]] : pt[4];
       if (!name) continue;
       const tokens = streetTokens(name);
       const nk = [...tokens].sort().join(' ');
@@ -435,7 +438,10 @@ export async function searchIntersections(query) {
   try { city = await ensureCityIntersections(); }
   catch { return { status: 'error' }; }
   const hit = matchIndex(city, qkey, q, false);
-  if (!hit) return { status: 'none' };
+  if (!hit) return {status:'none'};
+  const mapped = locate(hit.lng,hit.lat).district;
+  if (!mapped || (!isCitywide(lastDistrict) && mapped !== lastDistrict.toUpperCase()))
+    return {status:'out-of-district'};
 
   // Is tracked activity logged just off this corner (block-level attribution)? Find the nearest.
   let near = null;

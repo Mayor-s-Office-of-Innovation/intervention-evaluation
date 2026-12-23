@@ -67,7 +67,7 @@ export function shareAllTime(nSeries, cSeries) {
 
 export const fmtSharePct = x => (x == null ? '—' : `${Math.round(x * 100)}%`);
 
-const THRESH = 0.05; // ±5% — below this we treat a move as "flat" given the noise
+export const THRESH = 0.05; // Shared with the reader-facing explanation of the trend rating.
 const sign = pct => (pct == null ? 0 : pct <= -THRESH ? -1 : pct >= THRESH ? 1 : 0);
 
 /** Per-metric coloring: business reports are good when DOWN. 'good' | 'bad' | 'flat'. */
@@ -78,12 +78,12 @@ export function reportTone(pct) {
 
 /** Headline verdict, based on the de-noised 12-month trend of reports. `noun` lets a non-merchant
  *  signal (e.g. vehicle theft, reported by owners not businesses) read correctly. */
-export function trendVerdict(pct, noun = 'thefts reported by businesses') {
+export function trendVerdict(pct, noun = 'open theft reports') {
   const s = sign(pct);
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   if (s < 0) return { label: 'Improving', tone: 'good', text: `Fewer ${noun} over the past year.` };
   if (s > 0) return { label: 'Worsening', tone: 'bad', text: `More ${noun} over the past year.` };
-  return { label: 'Little change', tone: 'flat', text: `${Noun} held about flat over the past year.` };
+  return { label: 'Little change', tone: 'flat', text: `${Noun} changed little over the past year.` };
 }
 
 export const fmtPct = x => (x == null ? '—' : `${x >= 0 ? '▲' : '▼'} ${Math.abs(x * 100).toFixed(0)}%`);

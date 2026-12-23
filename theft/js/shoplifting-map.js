@@ -1,3 +1,6 @@
+import { coverage, placeCoverage, period } from '../../shared/locations.js';
+import { districtLocator } from '../../shared/geography.js';
+let locations, locate;
 // Shoplifting concentration map + time scrubber (Workstreams C + E).
 //
 // STATIC concentration only — NOT a "what moved / since Lurie" transition map. Corner-level
@@ -68,9 +71,9 @@ function bbox() {
   }
   return { latMin, latMax, lngMin, lngMax };
 }
-const inBbox = (lat, lng) => {
-  const b = bbox(), pad = 0.01;
-  return lat >= b.latMin - pad && lat <= b.latMax + pad && lng >= b.lngMin - pad && lng <= b.lngMax + pad;
+const inDistrict = (lat,lng) => {
+  const found = locate(lng,lat).district;
+  return !!found && (isCitywide(district) || found === district.toUpperCase());
 };
 
 const prettyMonth = ym => {
@@ -110,7 +113,7 @@ function renderScrubber() {
   const span = win.lo === win.hi ? prettyMonth(months[win.lo])
     : `${prettyMonth(months[win.lo])} – ${prettyMonth(months[win.hi])}`;
   const lbl = $('#sm-window-label');
-  if (lbl) lbl.innerHTML = `<strong>${span}</strong> <small>(${n} mo)</small> · concentration by corner, absolute reports`;
+  if (lbl) lbl.innerHTML = `<strong>${span}</strong> <small>(${n} mo)</small>`;
   renderStrip();
 }
 
@@ -199,11 +202,14 @@ function focusCorner(lat, lng, name, count) {
 
 // ── ranked side list ──────────────────────────────────────────────────────
 function renderList() {
+  const total = corners().reduce((n,c) => n+windowCount(c),0);
+  placeCoverage($('#shoplifting-map-section'), coverage(locations,'shoplifting',district,
+    [period(months[win.lo],months[win.hi])],null,'Shoplifting map',
+    total.toLocaleString()+' reports list an intersection on this map.'));
   const host = $('#sm-list');
   if (!host) return;
   const scored = corners().map(c => ({ c, n: windowCount(c) })).filter(x => x.n > 0)
     .sort((a, b) => b.n - a.n);
-  const total = scored.reduce((s, x) => s + x.n, 0);
   const top = scored.slice(0, TOP_N);
   const max = Math.max(1, ...top.map(x => x.n));
   if (!top.length) { host.innerHTML = '<p class="sm-empty">No shoplifting reports in this window.</p>'; return; }
@@ -225,7 +231,7 @@ function wireMapSearch() {
     label: 'Find a corner',
     placeholder: 'e.g. Powell & Market',
     onSearch: async (query, { setStatus }) => {
-      const res = await resolveIntersection(query, { localIndex, inDistrict: inBbox });
+      const res = await resolveIntersection(query, { localIndex, inDistrict });
       if (res.status === 'need-two') return setStatus('Enter two cross streets, e.g. Powell & Market', true);
       if (res.status === 'none')    return setStatus('No matching SF corner found', true);
       if (res.status === 'error')   return setStatus('Search unavailable — try again', true);
@@ -271,18 +277,21 @@ function buildStripLegend() {
   const el = $('#sm-strip-legend');
   if (el) el.innerHTML =
     `<span class="sm-lg"><i class="sm-lg__lurie"></i> Lurie term start (Jan 2025)</span>`
-    + `<span class="sm-lg"><i class="sm-lg__settling"></i> still settling (${prettyMonth(months[completeIdx])})</span>`;
+    + (completeIdx > settledIdx ? `<span class="sm-lg"><i class="sm-lg__settling"></i> still settling (${prettyMonth(months[completeIdx])})</span>` : '');
 }
 
 /** Called once by app.js after the first district render. Lazy-loads the artifact + inits the
  *  map only when the section scrolls near the viewport (keeps it off the critical path). */
-export function initShopliftingMap(activeDistrict) {
+export function initShopliftingMap(activeDistrict, data) {
+  locations = data;
   district = activeDistrict || 'Northern';
   const section = $('#shoplifting-map-section');
   if (!section) return;
-  const load = () => fetch(new URL('../data/shoplifting-map.json', import.meta.url))
-    .then(r => r.json())
-    .then(d => {
+  const load = () => Promise.all([
+    fetch(new URL('../data/shoplifting-map.json',import.meta.url)).then(r => r.json()),
+    fetch(new URL('../../shared/data/police_districts.geojson',import.meta.url)).then(r => r.json()),
+  ]).then(([d,geo]) => {
+      locate = districtLocator(geo);
       DATA = d;
       months = d.months;
       completeIdx = months.indexOf(d.latest_complete_month);
@@ -294,7 +303,7 @@ export function initShopliftingMap(activeDistrict) {
       localIndex = buildLocalIndex(corners().map(c => ({ name: c.i, lat: c.lat, lng: c.lng })));
       start();
     })
-    .catch(() => { const h = $('#sm-map'); if (h) h.innerHTML = '<p class="error">Map data unavailable.</p>'; });
+    .catch(error => { console.error('Shoplifting map failed',error); const h = $('#sm-map'); if (h) h.innerHTML = '<p class="error">Map data unavailable.</p>'; });
 
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver((entries, obs) => {

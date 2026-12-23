@@ -8,6 +8,9 @@ const DRUG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const AGG = JSON.parse(readFileSync(join(DRUG, 'data', 'aggregates.json'), 'utf8'));
 const url = (d) => `/drug/index.html#${d}`;
 
+// Scrolling to a popup can also trigger the adjacent recent-activity request.
+test.beforeEach(async ({ page }) => { await stubDataSF(page); });
+
 function trackErrors(page) {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -155,6 +158,26 @@ async function revealRecent(page) {
   await page.locator('#recent-activity').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelectorAll('#ra-hours .ra-bar').length > 0, null, { timeout: 15000 });
 }
+
+test('phone layout keeps the recency buttons and chart dates readable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url('northern'));
+  await revealRecent(page);
+  const buttons = page.locator('#ra-recency .seg');
+  await expect(buttons).toHaveCount(4);
+  expect(await buttons.evaluateAll(items => items.every(btn =>
+    btn.getBoundingClientRect().right <= btn.closest('.panel__header').getBoundingClientRect().right + 1
+  ))).toBe(true);
+
+  for (const id of ['chart', 'composition-chart']) {
+    const ticks = page.locator(`#${id} .chart-axis [text-anchor="middle"]`);
+    await expect(ticks.first()).toBeVisible();
+    const gaps = await ticks.evaluateAll(labels => labels.slice(1).map((label, i) =>
+      label.getBoundingClientRect().left - labels[i].getBoundingClientRect().right));
+    expect(gaps.length).toBeGreaterThan(0);
+    expect(Math.min(...gaps)).toBeGreaterThan(0);
+  }
+});
 
 test('recent-activity: heatmap + hex map render from the live query (stubbed); chips + brush work', async ({ page }) => {
   const errors = trackErrors(page);

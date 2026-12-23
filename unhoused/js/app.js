@@ -1,3 +1,5 @@
+import { coverage, reconcile, placeCoverage, period, comparisons, method, loadLocations } from '../../shared/locations.js';
+let locations;
 // ──────────────────────────────────────────────────────────────────────
 // Orchestration — per-district pages (hash router) over the pre-baked JSON.
 // Consolidated layout (plan D15): two compact SUCCESS cards (Encampments,
@@ -128,7 +130,7 @@ const dirClass = x => (x == null ? 'delta-flat' : x < -0.005 ? 'delta-good' : x 
 function focusInfo() {
   if (focus === 'aggregate') return {
     series: aggSeries, label: 'All reports — 311 + 911 combined', breaks: [],
-    note: 'Total community reports of unhoused presence across two different channels: 311 encampment and unhoused reports plus 911 unhoused-presence calls (SFPD). These are different units — a 311 service request is not the same as a dispatched 911 call, and there is no cross-dataset dedup — so read this as combined report volume, not a count of distinct situations. 311 dominates the magnitude.',
+    note: 'This total adds 311 requests and 911 calls. If someone contacts both services about the same situation, it counts twice.',
   };
   if (focus === 'cfs_presence') return {
     series: d => groupSeries('cfs_presence', d), label: '911 unhoused calls', breaks: [],
@@ -159,6 +161,10 @@ function summaryCard(focusKey, label, series, accent) {
   </button>`;
 }
 function renderSummary() {
+  const headlines = ['encampment','cfs_presence'];
+  placeCoverage($('#summary-cards'), headlines.map(k =>
+    coverage(locations, k, active, comparisons(AGG.months[lastIdx()]), todFilter,
+      (AGG.signals[k] || AGG.groups[k]).label)).join(''));
   $('#summary-cards').innerHTML =
     summaryCard('encampment', '311 encampment and unhoused reports', seriesFor('encampment', active), 'var(--c-red)') +
     summaryCard('cfs_presence', '911 unhoused calls', groupSeries('cfs_presence', active), 'var(--c-orange)');
@@ -177,6 +183,13 @@ function updateEncBreakdown() {
   const union = seriesFor('encampment', active)[idx];
   const only = seriesFor('encampment_only', active)[idx];
   const indiv = Math.max(0, union - only);
+  const selected = period(AGG.months[idx]);
+  const part = reconcile(locations,'encampment_only',active,selected,todFilter);
+  const all = reconcile(locations,'encampment',active,selected,todFilter);
+  $('#enc-footnote .enc-footnote__foot').textContent =
+    `Citywide exclusions in this selection · encampments (${part.missing} unresolved, ${part.outside} outside the map), ` +
+    `individual concerns (${all.missing-part.missing} unresolved, ${all.outside-part.outside} outside). ` +
+    'Individual concerns equal the combined total minus encampments. Source queries are in the methodology.';
   el.innerHTML =
     `<strong>${union.toLocaleString()}</strong> = ${only.toLocaleString()} encampment ` +
     `<span class="enc-breakdown__sub">(tents/structures)</span> + ${indiv.toLocaleString()} unhoused individual ` +
@@ -212,7 +225,15 @@ function renderCitywide(fi) {
 }
 
 // ── the focused chart ──
+function chartCoverage() {
+  const key = focus === 'encampment' && encOnly ? 'encampment_only' : focus;
+  const spans = [period(AGG.months[win.lo], AGG.months[win.hi])];
+  if (win.lo >= 12) spans.push(period(AGG.months[win.lo-12], AGG.months[win.hi-12]));
+  placeCoverage($('#chart-note'), coverage(locations, key, active, spans, todFilter, focusInfo().label));
+}
+
 function renderFocusChart() {
+  chartCoverage();
   const fi = focusInfo();
   const series = fi.series(active), city = fi.series('Citywide');
   const months = AGG.months, partialIdx = months.indexOf(AGG.current_partial_month);
@@ -271,7 +292,7 @@ function setWindow(lo, hi) {
 function onChartBrush(lo, hi, committed) {
   win = clampWin(lo, hi);
   renderScrubber();
-  if (committed) { renderMap(); syncUrl(); }
+  if (committed) { chartCoverage(); renderMap(); syncUrl(); }
 }
 
 function buildChartSelector() {
@@ -291,6 +312,8 @@ function setFocus(f) {
 
 // ── response signal (HSOC) — below the success metrics, like theft's arrests ──
 function renderHSOC() {
+  placeCoverage($('#hsoc-block'), coverage(locations,'hsoc',active,
+    comparisons(AGG.months[lastIdx()]),todFilter,'HSOC response'));
   const idx = lastIdx(), hs = seriesFor('hsoc', active);
   const cur = hs[idx], t = trend12(hs, idx);
   const encT = trend12(seriesFor('encampment', active), idx);
@@ -336,7 +359,7 @@ function setupRecentActivity() {
   const start = () => {
     if (raStarted) return;
     raStarted = true;
-    initRecentActivity({ districtName: active.toUpperCase(), districtFeature: feature, signals: RECENT_SIGNALS });
+    initRecentActivity({ geography: GEO, districtName: active.toUpperCase(), districtFeature: feature, signals: RECENT_SIGNALS });
   };
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver((entries) => {
@@ -381,7 +404,18 @@ async function renderMap() {
   }
 
   const classified = classifyCells(cells, dm, w, b, knobs, monthlyKey);
-  const counts = renderCells(classified, active, visibleCats);
+  for (const cell of classified) {
+    const inferred = span => cell.estimated?.reduce((n, [idx,part,bucket,count]) => {
+      const keep = mapTodFilter ? mapTodFilter.has(bucket) : todFilter === 'both' || todFilter === part;
+      return keep && span.lo <= idx && idx <= span.hi ? n+count : n;
+    },0) || 0;
+    cell.recovered = [inferred(b),inferred(w)];
+  }
+  const counts = renderCells(classified, active, visibleCats, winSpan);
+  placeCoverage($('#map'), coverage(locations, mapSignal, active,
+    [period(TMETA.months[w.lo], TMETA.months[w.hi]), period(...TMETA.pre_window)],
+    mapTodFilter || todFilter, 'Block map inputs',
+    'These are all inputs before hotspot thresholds. Estimated locations contribute to block counts only. Individual details use source coordinates.'));
   setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell "See details" breakdown
   $('#map-legend').innerHTML = Object.entries(CATEGORY).map(([k, m]) => `
     <button class="legend-item ${visibleCats.has(k) ? '' : 'is-off'}" data-cat="${k}"
@@ -527,11 +561,8 @@ function initDistrict() {
 // ── methodology (D7) — what's in/out, why, and the runnable queries ──
 function renderMethodology() {
   const s = PROV.signals, g = PROV.groups;
-  const q = url => `<a href="${url}" target="_blank" rel="noopener">query ↗</a>`;
-  // On a district page, prefer the district-scoped verify link (computed-region spatial join) so the
-  // query reproduces the district figure shown; fall back to citywide. (U1/U3, "Option A".)
-  const scoped = p => (active !== 'Citywide' && p.query_url_by_district && p.query_url_by_district[active]) || p.query_url;
-  const districtLink = active !== 'Citywide';
+  const q = url => `<a href="${url}" target="_blank" rel="noopener">eligible citywide query ↗</a>`;
+  const scoped = p => p.query_url;
   const sigRow = (key, why) => {
     const p = s[key];
     let parts = '';
@@ -549,27 +580,21 @@ function renderMethodology() {
       `<li>${m.label}: ${m.dataset_name} (<code>${m.dataset_id}</code>) · ${q(scoped(m))}</li>`).join('')}</ul></li>`;
 
   document.getElementById('methodology-body').innerHTML = `
-    <p class="meth-lead">Every signal — and every component of a combined one — names its dataset and links a
-      runnable Socrata query, so each number ties back to source data.${districtLink ? ` On this
-      <strong>${active}</strong> page each query is scoped to the district using the police-district
-      boundary’s spatial join (<code>:@computed_region_qgnn_b9vv</code>) — the same boundary this
-      dashboard draws — so it returns within <strong>~0.5%</strong> of the figure shown here (our count
-      uses a point-in-polygon against that boundary; the two differ by a few reports). Switch to Citywide
-      for the unscoped query.` : ''}</p>
-    <h3>Success metrics — what we want to go down, and why each is homeless-related</h3>
+    ${method(locations)}
+    <h3>Which reports count toward the two goals?</h3>
     <ul class="meth-list">
-      ${sigRow('encampment', 'community 311 reports of unhoused presence. In mid-2025 SF split the single “Encampment” request into encampments (tents/structures) and unhoused-individual concerns; this unions both so the trend stays continuous across that change — read it as presence, not confirmed encampments')}
+      ${sigRow('encampment', '311 began separating reports about encampments from concerns about individuals in mid-2025. The total includes both categories so earlier and later months are comparable.')}
       ${grpRow}
     </ul>
     <h3>Response signal — shown below, not a success target</h3>
     <ul class="meth-list">
-      <li><strong>${AGG.signals.hsoc.label}</strong> — the city’s outreach <em>effort</em>, the analog of arrests in a crime dashboard: appropriate to rise while presence is high, but ultimately should fall as the problem improves. It overlaps the 911 calls and is never summed with them.
+      <li><strong>${AGG.signals.hsoc.label}</strong> — calls routed to the city’s outreach team. Some already appear in the 911 count, so adding the two totals would count those calls twice.
         <br><small>${s.hsoc.dataset_name} (<code>${s.hsoc.dataset_id}</code>) · ${q(scoped(s.hsoc))}</small></li>
     </ul>
-    <h3>Left out — and why (deferred to sibling projects)</h3>
+    <h3>Which reports are excluded?</h3>
     <ul class="meth-list meth-list--out">
       <li><strong>Needles / syringes</strong> — a drug-use signal that co-locates with homelessness but isn’t a measure of it. Covered in a dedicated drug-use project.</li>
-      <li><strong>Human / animal waste</strong> — excluded after analysis: 311 records this as one “human <em>or</em> animal waste” category that can’t separate dog waste from human waste; it clusters near encampments (~49% of waste reports sit on heavy-encampment blocks vs ~15% for ordinary overflowing-trash-can reports) <em>but</em> doesn’t rise and fall with encampments month to month in the highest-homeless neighborhoods — so we can’t confidently call it an unhoused measure. Covered in a dedicated street-cleanliness project.</li>
+      <li><strong>Waste reports</strong> — 311 groups human and animal waste together. A waste report alone doesn’t indicate whether anyone is living at that location.</li>
     </ul>
     <h3>“Where reports are appearing recently” — the evergreen operational view</h3>
     <p>A different question from the hot/cold map above: not <em>what changed since Lurie</em> but
@@ -595,7 +620,9 @@ function renderMethodology() {
 // ── boot ──
 async function main() {
   try {
-    [AGG, PROV, TMETA] = await Promise.all([loadAggregates(), loadProvenance(), loadTransitionMeta()]);
+    [AGG, PROV, TMETA, locations] = await Promise.all([
+      loadAggregates(), loadProvenance(), loadTransitionMeta(), loadLocations('unhoused')]);
+    if (locations.generated !== AGG.generated) throw Error('Inconsistent build dates');
     GEO = await fetch('./data/police_districts.geojson').then(r => r.json());
     $('#data-asof').textContent =
       `Data current to ${AGG.generated} · evaluating ${prettyMonth(AGG.latest_complete_month)} (latest complete month)`;

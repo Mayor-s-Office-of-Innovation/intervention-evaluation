@@ -1,14 +1,4 @@
-"""Signal registry for the DRUG-ACTIVITY dashboard build.
-
-A drug-specific re-scope of ../../unhoused/build/signals.py (see ../plan.md). The build
-mixes TWO kinds of signal:
-
-  • "point" signals  — raw rows pulled + point-in-polygon district assignment + the
-                       fixed-Lurie transition map (01_pull → 02_assign → 04 → 05).
-                       Only the PRESENCE headline (cfs_drug) needs this — it's the map signal.
-  • "agg_only" signals — no raw points, no map; 03_rollup fetches pre-grouped monthly
-                       counts straight from Socrata (count(distinct id) by month × district).
-                       The enforcement/arrest signals + needles. Keeps the build small.
+"""Drug signal definitions. Aggregate-only signals are also assigned geographically before counting.
 
 THREE datasets, and TWO freshness rules (../plan.md D8):
   • SFPD CFS 2zdj-bwza   — community drug-activity calls. Creation-stamped → no settle lag.
@@ -28,9 +18,6 @@ DOMAIN = "data.sf.gov"
 # 2023 onward — matches the emergent-map drug-activity window; the fixed-Lurie split sits inside it.
 HISTORY_START = "2023-01-01T00:00:00"
 
-# Canonical district keys are UPPERCASE (the unhoused/emergent-map convention + the qgnn-b9vv
-# geojson properties). The agg_only signals canonicalize their native police_district to UPPER
-# to match, so the 2zdj-bwza (UPPER) vs wg3w-h783 (Title) casing difference is absorbed.
 TARGET_DISTRICTS = ["NORTHERN", "MISSION", "CENTRAL", "TENDERLOIN",
                     "SOUTHERN", "BAYVIEW", "PARK", "RICHMOND", "INGLESIDE", "TARAVAL"]
 DISTRICT_LABEL = {
@@ -39,17 +26,6 @@ DISTRICT_LABEL = {
     "SOUTHERN": "Southern", "BAYVIEW": "Bayview", "PARK": "Park",
     "RICHMOND": "Richmond", "INGLESIDE": "Ingleside", "TARAVAL": "Taraval",
 }
-
-# Socrata `:@computed_region_qgnn_b9vv` codes for the "Current Police Districts" (qgnn-b9vv) boundary.
-# Used only to build the reader-facing district-verify link for the point signal (cfs_drug), whose baked
-# district counts come from a hand-rolled point-in-polygon against the SAME boundary — the spatial-join
-# link reproduces that count to within ~0.5% (DR2; verified 2026-07-28, TL region 5 = 201 = baked 201).
-# The arrest signals don't use this: they're grouped on the native `police_district` field, so their
-# verify link filters that field directly for an EXACT round-trip. Code map re-verified 2026-07-28
-# (identical to the unhoused U1 map).
-DISTRICT_REGION = {"NORTHERN": "4", "MISSION": "3", "CENTRAL": "6", "TENDERLOIN": "5",
-                   "SOUTHERN": "1", "BAYVIEW": "2", "PARK": "7", "RICHMOND": "8",
-                   "INGLESIDE": "9", "TARAVAL": "10"}  # 6 new codes verified 2026-08-14 (wg3w-h783)
 
 # Fixed Lurie-inauguration split the transition map (D11/D12) is built on.
 LURIE_INAUGURATION = "2025-01-08"
@@ -119,13 +95,12 @@ def _cfs_point(where, label, **extra):
 
 
 def _incident_agg(where, label, **extra):
-    """An aggregate-only signal on wg3w-h783 (grouped count(distinct incident_id), settles)."""
+    """An aggregate-only signal on wg3w-h783 (count distinct incident_id, settles)."""
     return {
         "kind": "agg_only",
         "dataset": "wg3w-h783", "domain": DOMAIN,
         "date_col": "incident_datetime", "id_col": "incident_id",
         "distinct": True,            # count DISTINCT incident_id — rows are per-charge (D §4 Result 0)
-        "district_field": "police_district",
         "settles": True,             # report-approval lag → settle buffer (D8)
         "where": where, "label": label, **extra,
     }
@@ -137,10 +112,8 @@ SIGNALS = {
         _CFS_DRUG_WHERE,
         "Drug-activity reports (911, community)",
         tier=1, axis="presence", goal="down",
-        caveat="The headline read on the problem. SFPD Calls for Service flagged as a community report "
-               "(onview N or HSOC) for a 'Suspicious Person' whose call notes mention drugs/dealing/meth — "
-               "emergent-map's drug-activity channel, ~95% drug-related. Citizen-perception and robust to "
-               "how hard the city is enforcing. Down = good.",
+        caveat="These are community 911 calls classified as ‘Suspicious Person’ with notes that mention "
+               "drugs, dealers, sales or meth. A call alone doesn’t confirm drug activity.",
     ),
 
     # ── CARD 2 · headline enforcement (↑ good) — dealer arrests, the supply-disruption goal (D9) ──
@@ -148,11 +121,8 @@ SIGNALS = {
         f"{_ARREST_GATE} AND {_DEALER_LIKE}",
         "Dealer arrests (SFPD)",
         tier=1, axis="enforcement", goal="up", group="arrest_mix", weekly=True,
-        caveat="Drug arrests narrowed to DEALING/distribution charges (possession-for-sale, sale, "
-               "transport, manufacture, trafficking) — not possession or use. Counted as distinct "
-               "incidents (one arrest, not one row per charge). Normally enforcement is context not a "
-               "target, but given the fentanyl crisis we want this to rise to disrupt supply (D9). "
-               "Reflexivity caveat: a rise can reflect effort, not just more dealers.",
+        caveat="Each incident involving a citation or arrest for drug dealing or distribution counts once, "
+               "even if it involves several charges. An increase can reflect changes in police activity.",
     ),
 
     # ── composition / context: what the rest of the drug-arrest volume actually is ──
@@ -182,7 +152,6 @@ SIGNALS = {
         "dataset": "vw6y-z8j6", "domain": DOMAIN,
         "date_col": "requested_datetime", "id_col": "service_request_id",
         "distinct": True,
-        "district_field": None,      # 311 has no reliable police district → citywide only
         "citywide_only": True,
         "settles": False,
         "excluded_from_trend": True,
@@ -216,49 +185,3 @@ GROUPS = {
 MAP_SIGNALS = {
     "cfs_drug": ["cfs_drug"],
 }
-
-
-def query_url(sig_or_where, where=None, region=None, district=None):
-    """Runnable Socrata REST query link for a signal dict (D7 provenance).
-
-    District scoping (DR2 — the reader-facing "click the number → get the number" link):
-      • `region` — a `:@computed_region_qgnn_b9vv` code (see DISTRICT_REGION). Appends the boundary
-        spatial join; used for the point signal (cfs_drug) whose count is a point-in-polygon (~0.5%).
-      • `district` — a (field, value) pair, e.g. ("police_district", "Tenderloin"). Appends a native
-        field equality; used for the arrest signals grouped on that field (EXACT round-trip).
-    Every signal's `where` is a chain of top-level ANDs, so appending one more ` AND …` is
-    precedence-safe. Pass at most one of region/district.
-    """
-    import urllib.parse
-    if not isinstance(sig_or_where, dict):
-        raise ValueError("pass the signal dict")
-    domain, dataset = sig_or_where["domain"], sig_or_where["dataset"]
-    date_col = sig_or_where["date_col"]
-    w = where or sig_or_where["where"]
-    full = f"{w} AND {date_col} >= '{HISTORY_START}'"
-    if region is not None:
-        full += f" AND :@computed_region_qgnn_b9vv = '{region}'"
-    elif district is not None:
-        field, value = district
-        full += f" AND {field} = '{value}'"
-    cnt = f"count(distinct {sig_or_where['id_col']})" if sig_or_where.get("distinct") else "count(*)"
-    q = (f"SELECT date_trunc_ym({date_col}) AS month, {cnt} AS reports "
-         f"WHERE {full} GROUP BY month ORDER BY month")
-    return f"https://{domain}/resource/{dataset}.json?" + urllib.parse.urlencode({"$query": q})
-
-
-def query_url_by_district(sig, where=None):
-    """Reader-facing per-district verify links (DR2), keyed by the Title-case district label the page
-    shows. Two link kinds, chosen by how the signal's baked district count was produced:
-      • agg_only with a native `district_field` (the arrest signals) → filter that field → EXACT.
-      • point signal (cfs_drug, point-in-polygon) → `:@computed_region_qgnn_b9vv` spatial join → ~0.5%.
-      • citywide-only (needles) → None (no district breakdown exists).
-    """
-    dfield = sig.get("district_field")
-    if dfield and not sig.get("citywide_only"):
-        return {DISTRICT_LABEL[u]: query_url(sig, where=where, district=(dfield, DISTRICT_LABEL[u]))
-                for u in TARGET_DISTRICTS}
-    if sig.get("kind") == "point":
-        return {DISTRICT_LABEL[u]: query_url(sig, where=where, region=code)
-                for u, code in DISTRICT_REGION.items()}
-    return None

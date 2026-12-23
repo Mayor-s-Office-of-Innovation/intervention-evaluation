@@ -5,43 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Drug activity in San Francisco — by district</title>
 
-  <!-- Light/dark: follow the OS by default; a small toggle (bottom-right) overrides it for QA. -->
-  <script>
-    (function () {
-      var mq = window.matchMedia('(prefers-color-scheme: dark)');
-      var KEY = 'theme-override';   // 'dark' | 'light' | null → follow OS
-      function override() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
-      function isDark() { var o = override(); return o ? o === 'dark' : mq.matches; }
-      function syncBtn(dark) {
-        var b = document.getElementById('theme-toggle');
-        if (!b) return;
-        b.textContent = dark ? '☀' : '☾';
-        var lbl = (dark ? 'Switch to light mode' : 'Switch to dark mode') +
-                  (override() ? '' : ' (following OS)');
-        b.title = lbl; b.setAttribute('aria-label', lbl);
-      }
-      function apply() {
-        var dark = isDark(), el = document.documentElement;
-        el.classList.toggle('wa-dark', dark);
-        el.classList.toggle('wa-light', !dark);
-        syncBtn(dark);
-        window.dispatchEvent(new CustomEvent('themechange'));
-      }
-      window.__toggleTheme = function () {
-        try { localStorage.setItem(KEY, isDark() ? 'light' : 'dark'); } catch (e) {}
-        apply();
-      };
-      apply();
-      mq.addEventListener('change', function () { if (!override()) apply(); });
-      document.addEventListener('DOMContentLoaded', function () {
-        var b = document.createElement('button');
-        b.id = 'theme-toggle'; b.className = 'theme-toggle'; b.type = 'button';
-        b.addEventListener('click', window.__toggleTheme);
-        document.body.appendChild(b);
-        syncBtn(isDark());
-      });
-    })();
-  </script>
+  <script src="../shared/theme.js"></script>
 
   <link rel="stylesheet" href="https://ka-f.webawesome.com/webawesome@3.7.0/styles/webawesome.css" />
   <script type="module" src="https://ka-f.webawesome.com/webawesome@3.7.0/webawesome.loader.js"></script>
@@ -53,6 +17,7 @@
 
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="../shared/map-search.css" />
+  <link rel="stylesheet" href="../shared/locations.css">
 </head>
 <body>
   <header class="app-header">
@@ -143,6 +108,7 @@
         <div class="map-controls" id="ra-recency" role="group" aria-label="Recency window"></div>
       </div>
       <p class="ra-lead">Community drug-activity calls over the last few weeks, by <strong>place</strong> and <strong>time of day</strong>. Click a hex to see the corners inside it; click or drag across the hour bars to filter the map by time.</p>
+      <p class="repro-note">Live map · source coordinates only. Reports located by address or intersection contribute to the historical totals and block map only.</p>
       <div id="ra-status" class="ra-status" hidden></div>
       <div id="ra-body" hidden>
         <h3 class="ra-subhead">Where — report density</h3>
@@ -183,7 +149,7 @@
         Sources: SFPD Calls for Service (<a href="https://data.sf.gov/d/2zdj-bwza" target="_blank" rel="noopener">2zdj-bwza</a>),
         SFPD Incident Reports (<a href="https://data.sf.gov/d/wg3w-h783" target="_blank" rel="noopener">wg3w-h783</a>),
         SF 311 Cases (<a href="https://data.sf.gov/d/vw6y-z8j6" target="_blank" rel="noopener">vw6y-z8j6</a>),
-        district boundaries (<a href="https://data.sf.gov/d/qgnn-b9vv" target="_blank" rel="noopener">qgnn-b9vv</a>).
+        district boundaries (<a href="https://data.sf.gov/d/d4vc-q76h" target="_blank" rel="noopener">d4vc-q76h</a>).
         Observational, not a causal claim.
       </small>
     </footer>

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Generous SF bounding box — cell/marker coords must fall inside it.
@@ -193,6 +194,10 @@ def validate(dash):
     agg = check_aggregates(dash, errs)
     check_transitions(dash, agg, errs)
     check_provenance(dash, errs)
+    if dash in ('drug','unhoused','theft'):
+        gate = os.path.join(ROOT, 'validation', 'locations.mjs')
+        if subprocess.run(['node', gate, dash]).returncode:
+            errs.append(f"{dash}: geographic reconciliation failed")
     if errs:
         print(f"✗ {dash}: {len(errs)} violation(s)")
         for e in errs:

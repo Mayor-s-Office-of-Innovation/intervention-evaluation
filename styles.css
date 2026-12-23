@@ -37,8 +37,8 @@ body { margin: 0; font-family: var(--font-sans); color: var(--text); background:
 a { color: var(--c-blue); }
 
 /* ───────────── Header ───────────── */
-.app-header { background: var(--c-slate); color: #fff; padding: 2.25rem 1.25rem; }
-.app-header__inner { max-width: 1040px; margin: 0 auto; }
+.app-header { background: var(--c-slate); color: #fff; padding: 2.25rem 0; }
+.app-header__inner { max-width: 1040px; margin: 0 auto; padding-inline: 1.25rem; }
 .app-header__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 600; color: var(--c-blue); }
 .app-header h1 { margin: .35rem 0 .35rem; font-size: 1.75rem; font-weight: 700; }
 .app-header__sub { margin: 0; color: #cbd5e1; max-width: 72ch; }
@@ -70,17 +70,24 @@ a { color: var(--c-blue); }
 .section-interventions {
   margin-bottom: 0;
 }
-/* Reserve the interventions region's height so the async-loaded saved rows (Worker)
-   don't push the tool cards + footer down when they arrive. Sits on the section (always
-   present: skeleton, empty state, and populated table all use it) rather than the table
-   wrap, which doesn't exist in the empty state. Sized for a typical row count — far more
-   rows than this still grows the section. See plan-layout-shift.md. */
+/* Reserve room for saved rows until the selected district is known to be empty. */
 .section-interventions {
   min-height: 22rem;
+}
+.section-interventions.is-loaded:has(.intervention-empty) {
+  min-height: 0;
 }
 
 /* ───────────── OKR dashboard cards ───────────── */
 .okr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.1rem; }
+.okr-footnote { margin: .75rem 0 0; color: var(--muted); font-size: .82rem; }
+.okr-footnote a { color: inherit; text-decoration: underline; text-underline-offset: .18em; }
+.okr-footnote a:hover { color: var(--text); }
+.okr-footnote span { display: block; }
+@media (min-width: 36rem) {
+  .okr-footnote span { display: inline; }
+  .okr-footnote span::before { content: '· '; }
+}
 
 .okr-card {
   display: flex; flex-direction: column;
@@ -93,6 +100,7 @@ a { color: var(--c-blue); }
 .okr-card:hover { box-shadow: var(--shadow-lift); transform: translateY(-2px); border-color: var(--c-blue); }
 .okr-card:focus-visible { outline: 2px solid var(--c-blue); outline-offset: 2px; }
 .okr-card__body { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 22rem) { .okr-card { padding-inline: 1rem; } }
 .okr-card__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; font-weight: 600; color: var(--c-blue); }
 .okr-card__title { margin: .3rem 0 .65rem; font-size: 1.2rem; font-weight: 700; color: var(--text); line-height: 1.25; }
 
@@ -552,9 +560,9 @@ html.wa-dark .stale-flag {
 
 .interventions-scope {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: .5rem;
-  flex-wrap: wrap;
+  font-size: .95rem;
   margin: 0 0 .75rem;
   padding: .5rem .75rem;
   border: 1px solid var(--c-line);
@@ -564,11 +572,12 @@ html.wa-dark .stale-flag {
 }
 .interventions-scope__dot {
   width: 8px; height: 8px; flex: none;
+  margin-top: calc(.5lh - 4px);
   border-radius: 50%;
   background: var(--c-blue);
 }
 .interventions-scope__text {
-  font-weight: 700; font-size: .95rem; color: var(--text);
+  font-weight: 700; color: var(--text);
 }
 .interventions-scope__hint {
   font-weight: 500; font-size: .8rem; color: var(--muted);
@@ -773,4 +782,13 @@ html.wa-dark .kr-badge--theft {
 
 /* ───────────── Footer ───────────── */
 .app-footer { max-width: 1040px; margin: 0 auto; padding: 0 1.25rem 3rem; color: var(--muted); }
-.app-footer small { font-size: .82rem; }
+.app-footer small { display: block; padding-bottom: .75rem; font-size: .82rem; }
+#location-coverage { scroll-margin-top: 1rem; margin: 0 0 1rem; color: var(--text); }
+#location-coverage > summary { padding-block: .65rem; }
+#coverage-metrics { display: grid; gap: .6rem; }
+#coverage-metrics .location-coverage {
+  margin: 0; padding-inline: 1rem; min-width: 0;
+  border: 1px solid var(--c-line); border-radius: var(--radius);
+}
+#coverage-metrics summary { margin-inline: -1rem; padding: .85rem 1rem; border-radius: inherit; }
+#coverage-metrics summary::after { flex-shrink: 0; }

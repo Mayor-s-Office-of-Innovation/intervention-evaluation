@@ -41,7 +41,9 @@ jobs:
       # --with-deps) as a cheap self-heal if the client ever drifts ahead of the image tag. No apt.
       - run: npx playwright install chromium
       - name: V1+V3 · build invariants + axis alignment
-        run: python3 validation/validate_build.py
+        run: |
+          node --test validation/geography.test.mjs
+          python3 validation/validate_build.py
       - name: Stops · build invariants + filter parity
         run: python3 validation/validate_stops.py
       - name: V2 · classifier parity (drug + unhoused)
@@ -119,7 +121,10 @@ jobs:
       - name: Verify homepage assets were staged
         run: |
           missing=0
-          for f in index.html styles.css js/app.js js/tsv.js data/interventions.tsv; do
+          for f in index.html styles.css js/app.js js/tsv.js data/interventions.tsv \
+              shared/{theme.js,locations.js,locations.css,geography.js,data/police_districts.geojson} \
+              {drug,theft,unhoused}/data/{locations,aggregates,provenance}.json \
+              {drug,unhoused}/data/{police_districts.geojson,transitions/_meta.json} theft/data/shoplifting-map.json; do
             if [ ! -f "_site/$f" ]; then echo "::error::homepage asset missing from _site: $f"; missing=1; fi
           done
           [ "$missing" = 0 ] || { echo "Staging is incomplete — see errors above."; exit 1; }

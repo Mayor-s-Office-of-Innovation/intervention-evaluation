@@ -1,11 +1,6 @@
-"""Signal registry for the Northern merchant-theft dashboard build.
+"""SFPD incident report rows are assigned to the October 2026 districts before aggregation.
 
-Source: SFPD Incident Reports 2018→present (wg3w-h783). District comes from the
-native `police_district` field (verified reliable for Northern — see ../plan.md §4),
-so NO point-in-polygon is needed. v1 has no map, so we fetch pre-aggregated monthly
-counts straight from Socrata rather than paging raw rows.
-
-Two signals (../plan.md D1):
+Two merchant signals (../plan.md D1):
   • shoplifting — Larceny Theft - Shoplifting (the enforcement-reflexive core signal)
   • commercial  — Burglary-Commercial + Robbery-Commercial, lumped (../plan.md §3.2)
 
@@ -32,27 +27,17 @@ RES_ARREST = "Cite or Arrest Adult"
 SIGNALS = {
     "shoplifting": {
         "label": "Shoplifting",
-        "desc": "Theft of goods from a store (Larceny Theft – Shoplifting). The highest-volume "
-                "merchant-theft type and the only one whose counts swing with enforcement intensity.",
+        "desc": "Theft of goods from a store (Larceny Theft – Shoplifting)",
         "where": "incident_subcategory = 'Larceny Theft - Shoplifting'",
-        "why": "Shoplifting is the most direct measure of theft from retail merchants and the "
-               "highest-volume merchant-theft category in the data. It is the one type whose totals "
-               "are heavily enforcement-driven (a 2024 crackdown spiked arrests ~7× while business "
-               "reports barely moved), which is exactly why we track the business-reported portion "
-               "separately from arrests.",
+        "why": "More police patrols can lead to more citations or arrests even if the amount of "
+               "shoplifting stays the same. The shoplifting total includes only reports marked “Open or Active.”",
     },
     "commercial": {
         "label": "Commercial burglary & robbery",
-        "desc": "Forcible theft against business premises: break-ins (Burglary – Commercial, usually "
-                "after-hours) plus holdups (Robbery – Commercial, force/threat against staff). Lumped "
-                "into one signal; both are victim-reported and trend together.",
+        "desc": "Break-ins at businesses (Burglary – Commercial) and thefts involving force or threats (Robbery – Commercial).",
         "where": "incident_subcategory in('Burglary - Commercial','Robbery - Commercial')",
-        "why": "These are forcible thefts against business premises — breaking into a closed store "
-               "(burglary) or holding up staff (robbery). We combine them because both are almost "
-               "entirely victim-reported (you cannot file a robbery online), they trend together, and "
-               "individually each is too low-volume in one district to read month to month. Keeping "
-               "them together gives a steadier signal; the build retains the subcategory so they can "
-               "be split back apart on demand.",
+        "why": "A district may have only a few reports of either crime in a month. "
+               "Combining them makes it easier to see changes over time.",
         "components": {
             "burglary": "incident_subcategory = 'Burglary - Commercial'",
             "robbery": "incident_subcategory = 'Robbery - Commercial'",
@@ -63,20 +48,16 @@ SIGNALS = {
     # and, being almost entirely victim-reported, it fits the enforcement-robust axis. Unlike the merchant
     # signals it has no meaningful arrests axis (MVT arrests are near-zero), so the card suppresses arrests.
     "vehicle": {
-        "label": "Vehicle theft",
-        "desc": "Cars, trucks, motorcycles and other vehicles reported stolen. A major driver of property "
-                "crime, shown here as context alongside the two merchant-theft key results.",
+        "label": "Motor vehicle theft reports by recorded location",
+        "desc": "These reports include attempted thefts and recovered vehicles. A vehicle stolen "
+                "outside San Francisco can appear here if police found it in the city.",
         "where": "incident_category = 'Motor Vehicle Theft'",
         "context_only": True,          # not a KR; header does not badge it KR3
         "no_arrests": True,            # app.js suppresses the arrests context block for this card
-        "reported_label": "Vehicles reported stolen",   # primary-stat eyebrow (not "…by businesses")
-        "noun": "vehicles reported stolen",             # verdict copy: "Fewer vehicles reported stolen…"
-        "why": "Motor vehicle theft is one of the largest property-crime categories by volume (in Northern "
-               "it rivals shoplifting) and is almost entirely victim-reported — you report a stolen car — so "
-               "like the merchant signals it is robust to enforcement intensity. City-wide it has fallen "
-               "sharply from its 2023 peak. We include it as context on the same objective, not as a "
-               "committed key result, because the decline is a broad city-wide trend rather than this team's "
-               "result.",
+        "reported_label": "Motor vehicle theft reports",   # primary-stat eyebrow (not "…by businesses")
+        "noun": "motor vehicle theft reports",             # verdict copy: "Fewer vehicles reported stolen…"
+        "why": "Vehicle theft provides context for the two goals. A report may list the district "
+               "where someone found the vehicle, even if the theft happened elsewhere.",
         # Powers the Vehicle theft DETAIL section (../plan-property-crime-expansion.md workstream B):
         # vehicle-type mix, hour-of-day, and all-time top intersections — all over the full 2018→present
         # history (stated on the section) for stable percentages, unlike the 2021-onward card window.
@@ -100,11 +81,8 @@ SIGNALS = {
 EXCLUDED = [{
     "code": "Theft from Merchant or Library",
     "where": "incident_description = 'Theft from Merchant or Library'",
-    "reason": "A fading legacy code: Northern reports peaked in 2018–20 (~17–28/yr) and are now ~1–6/yr, "
-              "consistent with reclassification into the Shoplifting taxonomy. Too small and too "
-              "declining-for-reporting-reasons to be a trustworthy signal, so it is excluded here.",
-    "why": "A reader might reasonably expect a literal 'theft from merchant' code to be included. We "
-           "exclude it because its usage has collapsed (peaked at ~28/yr in Northern in 2018–20, now "
-           "~1–6/yr) — a pattern consistent with reclassification into the Shoplifting taxonomy rather "
-           "than a real change on the ground, so trending it would mislead. Run the query to see the decline.",
+    "reason": "Police use this code less often than they used to. A drop in its use could reflect "
+              "a change in how police classify thefts.",
+    "why": "The yearly counts show how often police used this code. They don’t show how many "
+           "of those cases police would classify as shoplifting today.",
 }]

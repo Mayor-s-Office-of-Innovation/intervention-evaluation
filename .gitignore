@@ -153,3 +153,6 @@ vite.config.ts.timestamp-*
 # Python bytecode (build/ and analysis/ scripts)
 __pycache__/
 *.py[cod]
+
+# Private-to-build DataSF snapshots and location audits
+theft/build/cache/

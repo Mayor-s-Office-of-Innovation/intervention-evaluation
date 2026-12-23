@@ -20,6 +20,7 @@
 // intersection resolver (shared/cross-street-search.js) — scoped to THIS
 // district (a corner outside it is rejected, never a silent pan away).
 // ──────────────────────────────────────────────────────────────────────
+import { districtLocator } from './geography.js';
 import { wireSearch as wireSearchBox, resolveIntersection, buildLocalIndex } from './cross-street-search.js';
 
 const MAX_WEEKS = 8;                       // widest window we ever fetch
@@ -76,23 +77,6 @@ const nameOf = (sig, r) => (r[sig.nameCol] || '')
   .replace(/^INTERSECTION\s+/i, '')
   .replace(/ \\ /g, ' / ').replace(/\\/g, ' / ').trim();
 
-// ── point-in-polygon (ray cast) against a GeoJSON MultiPolygon feature, holes honored ──
-function inRing(x, y, ring) {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i], [xj, yj] = ring[j];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
-function inFeature(x, y, feature) {
-  const g = feature.geometry;
-  const polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
-  for (const poly of polys) {
-    if (inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h))) return true;
-  }
-  return false;
-}
 function bboxOf(feature) {
   let minX = 180, minY = 90, maxX = -180, maxY = -90;
   const g = feature.geometry;
@@ -112,7 +96,7 @@ async function sodaJson(sig, params) {
 }
 
 // ── the controller ──
-export function initRecentActivity({ districtName, districtFeature, signals }) {
+export function initRecentActivity({ geography, districtName, districtFeature, signals }) {
   const el = {
     status: document.getElementById('ra-status'),
     body: document.getElementById('ra-body'),
@@ -125,6 +109,8 @@ export function initRecentActivity({ districtName, districtFeature, signals }) {
   };
   if (!el.map || !signals || !signals.length) return;
 
+  const locate = districtLocator(geography);
+  const inFeature = (x, y) => locate(x, y).district === districtName;
   const bbox = bboxOf(districtFeature);
   let sig = signals[0];      // active signal
   let allRows = [];          // fetched window rows, PIP-filtered to the district, {lat,lng,name,hour,iso}
@@ -156,11 +142,12 @@ export function initRecentActivity({ districtName, districtFeature, signals }) {
         '$order': `${sig.dateCol} DESC`,
         '$limit': String(MAX_ROWS),
       });
+      if (rows.length >= MAX_ROWS) throw Error('The map result reached its row limit. An incomplete map would undercount activity.');
       // map + PIP to the district's real polygon (matches the dashboard, not the native district field)
       allRows = [];
       for (const r of rows) {
         const c = coordOf(sig, r);
-        if (!c || !inFeature(c.lng, c.lat, districtFeature)) continue;
+        if (!c || !inFeature(c.lng, c.lat)) continue;
         const dt = r[sig.dateCol];
         allRows.push({ lat: c.lat, lng: c.lng, hour: hourOf(dt), iso: dt, name: nameOf(sig, r) });
       }
@@ -241,7 +228,7 @@ export function initRecentActivity({ districtName, districtFeature, signals }) {
       `${sig.label} in ${titleCase(districtName)} · ` +
       `last ${weeks} week${weeks > 1 ? 's' : ''} through ${anchor.slice(0, 10)} · ${rows.length} reports` +
       brushLabel() +
-      `. Live data may be newer than the rest of this page` +
+      `. Live data may be newer than the rest of this page. The query covers a rectangular area. The map shows only reports with coordinates inside the October 2026 district during the selected hours` +
       (q ? ` · <a href="${q}" target="_blank" rel="noopener">run this query ↗</a>` : '') +
       `. <button type="button" class="ra-clear"${brushed.size ? '' : ' hidden'}>Show all hours</button>`;
     const clr = el.note.querySelector('.ra-clear');
@@ -372,7 +359,7 @@ export function initRecentActivity({ districtName, districtFeature, signals }) {
     if (!el.search) return;
     // Local tier = corners with reports in the CURRENT window (matches the hexes on screen); city tier
     // = the baked SF corner index, gated to this district so a hit outside it is rejected, not panned to.
-    const inDistrict = (lat, lng) => inFeature(lng, lat, districtFeature);
+    const inDistrict = (lat, lng) => inFeature(lng, lat);
     wireSearchBox({
       container: el.search,
       placeholder: 'e.g. 16th & Mission',

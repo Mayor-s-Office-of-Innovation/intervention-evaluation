@@ -58,7 +58,7 @@ export function classifyCell(cell, districtMonthly, win, base, knobs, monthlyKey
   const nightPct = dayVol + nightVol > 0 ? (nightVol / (dayVol + nightVol)) * 100 : null;
 
   return {
-    category, tide,
+    category, tide, displaySeries: m,
     preRate, nowRate,
     expectedRate: expected,                          // named to match the map's cell consumer
     total: sumRange(m, win.lo, win.hi),              // window volume (for marker sizing)

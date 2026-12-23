@@ -1,3 +1,5 @@
+import { coverage, placeCoverage, period, comparisons, method, loadLocations } from '../../shared/locations.js';
+let locations;
 // ──────────────────────────────────────────────────────────────────────
 // Drug-activity dashboard — per-district pages (hash router) over pre-baked JSON.
 // TWO co-headline cards with OPPOSITE goals (plan D9):
@@ -161,6 +163,10 @@ function summaryCard(key, label, accent) {
   </button>`;
 }
 function renderSummary() {
+  const headlines = ['cfs_drug','dealer_arrests'];
+  placeCoverage($('#summary-cards'), headlines.map(k =>
+    coverage(locations, k, active, comparisons(AGG.months[evalIdx(k)]), todFilter,
+      (AGG.signals[k] || AGG.groups[k]).label)).join(''));
   $('#summary-cards').innerHTML =
     summaryCard('cfs_drug', 'Drug-activity reports', 'var(--c-orange, #e08a3c)') +
     summaryCard('dealer_arrests', 'Dealer arrests', 'var(--c-green, #2e9e6b)');
@@ -200,7 +206,15 @@ function renderCitywide(key) {
 }
 
 // ── focused chart ──
+function chartCoverage() {
+  const key = focus;
+  const spans = [period(AGG.months[win.lo], AGG.months[win.hi])];
+  if (win.lo >= 12) spans.push(period(AGG.months[win.lo-12], AGG.months[win.hi-12]));
+  placeCoverage($('#chart-note'), coverage(locations, key, active, spans, todFilter, focusInfo().label));
+}
+
 function renderFocusChart() {
+  chartCoverage();
   const fi = focusInfo();
   const series = fi.citywideOnly ? seriesBlock(sig(fi.key)).Citywide : seriesFor(fi.key, active);
   const city = seriesBlock(sig(fi.key)).Citywide;
@@ -285,7 +299,7 @@ function setWindow(lo, hi) {
 function onChartBrush(lo, hi, committed) {
   win = clampWin(lo, hi);
   renderScrubber();
-  if (committed) { renderMap(); syncUrl(); }
+  if (committed) { chartCoverage(); renderMap(); syncUrl(); }
 }
 
 // ── composition: what drug arrests are made of (dealer vs churn) ──
@@ -306,6 +320,9 @@ function renderComposition() {
   renderStacked($('#composition-chart'), { months, layers, partialIdx });
 
   const idx = monthIndex(AGG, AGG.latest_settled_month);
+  placeCoverage($('#composition-note'), COMP.map(c =>
+    coverage(locations, c.key, dist, comparisons(months[idx]), todFilter, c.label,
+      'Each charge group counts distinct incidents separately. A single incident can appear in multiple groups.')).join(''));
   const dealer = seriesBlock(AGG.signals.dealer_arrests)[dist];
   const para = seriesBlock(AGG.signals.paraphernalia)[dist];
   const total = COMP.reduce((s, c) => s + seriesBlock(AGG.signals[c.key])[dist][idx], 0);
@@ -341,7 +358,11 @@ async function renderMap() {
              || sigMeta.district_monthly;
   setTodFilter(todFilter);   // cell-details breakdown honors the same filter
   const classified = classifyCells(transitionData[mapSignal], dm, w, b, knobs, monthlyKey);
-  const counts = renderCells(classified, active, visibleCats);
+  const counts = renderCells(classified, active, visibleCats, winSpan);
+  placeCoverage($('#map'), coverage(locations, mapSignal, active,
+    [period(TMETA.months[w.lo], TMETA.months[w.hi]), period(...TMETA.pre_window)],
+    todFilter, 'Block map inputs',
+    'These are all inputs before hotspot thresholds. Estimated locations contribute to block counts only. Individual details use source coordinates.'));
   setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell "See details" breakdown
   $('#map-legend').innerHTML = Object.entries(CATEGORY).map(([k, m]) => `
     <button class="legend-item ${visibleCats.has(k) ? '' : 'is-off'}" data-cat="${k}"
@@ -451,7 +472,7 @@ function setupRecentActivity() {
   const start = () => {
     if (raStarted) return;
     raStarted = true;
-    initRecentActivity({ districtName: active.toUpperCase(), districtFeature: feature, signals: RECENT_SIGNALS });
+    initRecentActivity({ geography: GEO, districtName: active.toUpperCase(), districtFeature: feature, signals: RECENT_SIGNALS });
   };
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver((entries) => {
@@ -464,26 +485,14 @@ function setupRecentActivity() {
 // ── methodology (D5 / D7 / D9) ──
 function renderMethodology() {
   const s = PROV.signals;
-  const q = url => `<a href="${url}" target="_blank" rel="noopener">query ↗</a>`;
-  // This dashboard is per-district (active is always a concrete district), so prefer the district-scoped
-  // verify link when one was baked; needles is citywide-only and falls back to its citywide query (DR2).
-  const scoped = p => (p.query_url_by_district && p.query_url_by_district[active]) || p.query_url;
+  const q = url => `<a href="${url}" target="_blank" rel="noopener">eligible citywide query ↗</a>`;
+  const scoped = p => p.query_url;
   const row = (key, why) => {
     const p = s[key];
     return `<li><strong>${AGG.signals[key].label}</strong> — ${why}
       <br><small>${p.dataset_name} (<code>${p.dataset_id}</code>) · ${q(scoped(p))}</small></li>`;
   };
-  const scopeLead = isCitywide(active)
-    ? `<p class="meth-lead">On this <strong>Citywide</strong> view each “query ↗” is unfiltered — it counts
-        every incident citywide (no <code>police_district</code> filter), so the query returns the
-        <strong>exact</strong> number shown. Needle reports are citywide-only.</p>`
-    : `<p class="meth-lead">On this <strong>${active}</strong> page each “query ↗” is scoped to the district.
-        The arrest signals filter SFPD’s own <code>police_district</code> field, so the query returns the
-        <strong>exact</strong> number shown. The community drug-activity signal (911 calls) is placed by a
-        point-in-polygon against the police-district boundary, so its link is scoped by that boundary’s spatial
-        join (<code>:@computed_region_qgnn_b9vv</code>) — the same boundary the map draws — returning within
-        <strong>~0.5%</strong> of the figure shown. Needle reports carry no reliable district, so that link
-        stays citywide.</p>`;
+  const scopeLead = method(locations);
   document.getElementById('methodology-body').innerHTML = `
     <p class="meth-lead">Every signal names its dataset and links a runnable Socrata query, so each number
       ties back to source data.</p>
@@ -491,34 +500,22 @@ function renderMethodology() {
 
     <h3>The two headline metrics</h3>
     <ul class="meth-list">
-      ${row('cfs_drug', 'the problem signal — community 911 “suspicious person, drug-noted” calls (emergent-map’s drug-activity channel, ~95% drug-related). Citizen-perception and robust to enforcement levels. <strong>Down = good.</strong>')}
-      ${row('dealer_arrests', 'SFPD drug arrests narrowed to <em>dealing/distribution</em> charges, counted as distinct incidents. Given the fentanyl crisis we elevate this from context to a goal: <strong>up = good</strong> (supply disruption). Caveat: arrest counts are partly reflexive — a rise can reflect enforcement effort, not only more dealers.')}
+      ${row('cfs_drug', AGG.signals.cfs_drug.caveat)}
+      ${row('dealer_arrests', AGG.signals.dealer_arrests.caveat)}
     </ul>
 
-    <h3>What we leave OUT of dealer arrests — and why</h3>
-    <p class="meth-out-lead">The dealer metric deliberately excludes the bulk of drug-arrest volume, because
-      those arrests are catch-and-release that rarely lead to charges — they measure enforcement volume, not
-      supply disruption:</p>
+    <h3>Which arrests are excluded?</h3>
+    <p class="meth-out-lead">An arrest for drug possession or use alone doesn’t establish that someone was selling drugs.</p>
     <ul class="meth-list meth-list--out">
-      ${row('paraphernalia', 'possessing drug paraphernalia (pipes, etc.). The single largest drug-arrest type and the entire recent surge — but it’s user-level, not dealing.')}
-      ${row('other_drug_arrests', 'simple/ambiguous possession, under-the-influence, and loitering-where-sold. Also user-level, also excluded from the dealer metric.')}
+      ${row('paraphernalia', 'possession of items such as pipes or needles.')}
+      ${row('other_drug_arrests', 'other offenses, including possession, being under the influence and loitering where drugs are sold.')}
     </ul>
-    <p class="meth-caveat"><strong>Honesty note:</strong> the incident dataset (<code>wg3w-h783</code>) records
-      the <em>arrest</em>, not the District Attorney’s charging decision. “Rarely leads to charges” is the
-      documented SF practice of declining/diverting paraphernalia and simple-possession cases — it is the
-      policy reality that justifies excluding them, not something this dataset proves on its own. We exclude on
-      <strong>charge type</strong>; the no-charge outcome is the reason why.</p>
+    <p class="meth-caveat">SFPD incident reports (<code>wg3w-h783</code>) list the offense police recorded.
+      They don’t show whether the District Attorney filed charges.</p>
 
     <h3>Removed entirely — needle / syringe reports</h3>
     <ul class="meth-list meth-list--out">
-      <li><strong>Needle / syringe 311 reports</strong> — deliberately <strong>not shown</strong>. They look
-        like a clean “drugs are down” story (citywide ${q(s.needles?.query_url || '#')} ≈ −19% year-over-year,
-        and ~4× lower than 2018), but that fall is the shift from <em>injecting</em> to <em>smoking</em>
-        fentanyl, not less drug use — so trending it would mislead. We also checked whether the fall was
-        uniform or concentrated: it is broad and flat-to-down, with no district bucking it upward.
-        (311 needle reports carry no reliable police district, so this is a <strong>citywide</strong> read —
-        the linked query has no per-district breakdown.) With no trustworthy district-level signal and a high
-        risk of misreading, we leave needles out rather than caveat a misleading chart.
+      <li><strong>Needle / syringe 311 reports</strong> — excluded because changes in how drugs are used can affect syringe reports independently of overall drug activity.
         <br><small>SF 311 Cases (<code>vw6y-z8j6</code>)${s.needles ? ` · ${q(s.needles.query_url)}` : ''}</small></li>
     </ul>
 
@@ -579,7 +576,9 @@ function renderMethodology() {
 // ── boot ──
 async function main() {
   try {
-    [AGG, PROV, TMETA] = await Promise.all([loadAggregates(), loadProvenance(), loadTransitionMeta()]);
+    [AGG, PROV, TMETA, locations] = await Promise.all([
+      loadAggregates(), loadProvenance(), loadTransitionMeta(), loadLocations('drug')]);
+    if (locations.generated !== AGG.generated) throw Error('Inconsistent build dates');
     GEO = await fetch('./data/police_districts.geojson').then(r => r.json());
     $('#data-asof').textContent =
       `Data current to ${AGG.generated} · drug reports evaluate ${prettyMonth(AGG.latest_complete_month)}, ` +

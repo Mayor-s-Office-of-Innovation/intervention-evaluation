@@ -71,13 +71,14 @@ def build(mapkey):
     for m in members:
         with open(os.path.join(CACHE, f"{m}_assigned.json")) as f:
             for r in json.load(f):
-                if r["district"] not in TARGET_DISTRICTS or r["lat"] is None:
+                if r["recovered"] or r["district"] not in TARGET_DISTRICTS or r["lat"] is None:
                     continue
                 day = (datetime.date.fromisoformat(r["date"]) - EPOCH).days
                 hour = r.get("hour")  # 0-23 or None
                 d = r.get("detail", {})
                 rows.append((round(r["lat"] * 1e5), round(r["lng"] * 1e5), day, hour,
-                             [clean(c, d.get(c)) for c in cols]))
+                             [clean(c, d.get(c)) for c in cols],
+                             f"{r['district']}/{round(r['lat'], 3)}/{round(r['lng'], 3)}"))
 
     # Code low-cardinality fields with a per-field dictionary (keeps the file lean — e.g. the long
     # "Healthy Streets Operation Center" string isn't repeated 96k times). High-cardinality fields
@@ -92,9 +93,9 @@ def build(mapkey):
     code_idx = [({v: j for j, v in enumerate(f["values"])} if f["coded"] else None) for f in fields]
 
     pts = []
-    for (la, lo, day, hour, vals) in rows:
+    for (la, lo, day, hour, vals, grid) in rows:
         enc = [code_idx[i][v] if fields[i]["coded"] else v for i, v in enumerate(vals)]
-        pts.append([la, lo, day, hour if hour is not None else -1] + enc)  # -1 for unknown hour
+        pts.append([la, lo, day, hour if hour is not None else -1] + enc + [grid])  # -1 for unknown hour
 
     out = {
         "epoch": EPOCH.isoformat(),

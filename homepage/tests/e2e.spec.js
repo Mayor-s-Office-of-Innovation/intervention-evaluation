@@ -121,8 +121,58 @@ test('KR tickers show three YoY change chips (2wk / 1mo / 3mo) on baked cards', 
   const row = page.locator('.kr-ticker', { hasText: '911 drug complaints' }).first();
   await expect(row.locator('.kr-ticker__badge')).toHaveCount(3);
 
+  await expect(page.locator('.kr-ticker', { hasText: 'Fraud reports' }).locator('.kr-ticker__badge')).toHaveCount(3);
+  expect(await page.evaluate(() => performance.getEntriesByType('resource')
+    .some(r => r.name.includes('wg3w-h783.json')))).toBe(false);
+
   // No undefined series_weekly/weeks access anywhere during render.
   expect(errors).toEqual([]);
+});
+
+test('the coverage footnote opens padded footer rows and preserves the selected district', async ({ page }) => {
+  await page.goto('/index.html#central');
+  const link = page.locator('.section-okrs a[href="#location-coverage"]');
+  const disclosure = page.locator('footer #location-coverage');
+  const metrics = disclosure.locator('#coverage-metrics details');
+  const title = 'How reports are counted using the 2026 police district map';
+  await expect(link).toHaveText(title);
+  await expect(disclosure.locator(':scope > summary')).toHaveText(title);
+  await expect(page.locator('.section-okrs details')).toHaveCount(0);
+  await expect(disclosure).toHaveJSProperty('open', false);
+  await expect(metrics).toHaveCount(7);
+  await link.focus();
+  await link.press('Enter');
+  await expect(disclosure).toHaveJSProperty('open', true);
+  await expect(disclosure.locator(':scope > summary')).toBeFocused();
+  await expect(disclosure.locator(':scope > summary')).toBeInViewport();
+  await expect(page).toHaveURL(/#central$/);
+  await expect(metrics.last().locator('summary')).toHaveText('Dog bites');
+  expect(await metrics.evaluateAll(rows => rows.every(row => {
+    const style = getComputedStyle(row.querySelector('summary'));
+    return !row.open && parseFloat(style.paddingBlockStart) > 0 && parseFloat(style.paddingInlineStart) > 0;
+  }))).toBe(true);
+  await metrics.last().locator('summary').click();
+  await expect(metrics.last().locator('ul')).toHaveCount(3);
+  await expect(metrics.last().locator('li')).toHaveCount(6);
+  const firstPeriod = metrics.last().locator('li').first();
+  await expect(firstPeriod).toContainText('in the Central district');
+  await expect(firstPeriod).toContainText('Citywide');
+  await expect(firstPeriod.getByRole('link', { name: 'Total before location checks' })).toHaveAttribute('href', /data\.sf\.gov\/resource\//);
+  await page.locator('.district-tab[data-district="Northern"]').click();
+  await expect(metrics.last()).toContainText('Fraud reports');
+  await expect(disclosure).not.toContainText('Dog bites');
+  await page.locator('.district-tab[data-district="Citywide"]').click();
+  await metrics.first().locator('summary').click();
+  await expect(metrics.first().locator('li').first()).toContainText('Citywide');
+  await expect(disclosure).not.toContainText('in the Citywide district');
+});
+
+test('the source credit has space below it before the methodology section', async ({ page }) => {
+  await page.goto('/index.html');
+  const credit = page.locator('.app-footer small');
+  await expect(credit).toContainText('SF OpenData');
+  expect(await credit.evaluate(el => parseFloat(getComputedStyle(el).paddingBottom))).toBeGreaterThan(0);
+  await expect(page.locator('#home-methodology summary')).toBeVisible();
 });
 
 test('the Interventions table lists saved interventions per district', async ({ page }) => {
@@ -142,7 +192,11 @@ test('the Interventions table lists saved interventions per district', async ({ 
 
   // a district with no saved items → per-district empty state
   await page.locator('.district-tab[data-district="Mission"]').click();
-  await expect(page.locator('.intervention-empty')).toBeVisible();
+  const empty = page.locator('.intervention-empty');
+  await expect(empty).toBeVisible();
+  const gap = await empty.evaluate(el =>
+    el.closest('.section-interventions').getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+  expect(gap).toBeLessThan(2);
 });
 
 test('a saved intervention with photos shows a thumbnail + overflow badge', async ({ page }) => {
@@ -237,26 +291,17 @@ test('inline editor: photo strip + "Add / manage photos" opens the widget and li
 // and the async saved-interventions load shoved the tool cards down. We guard two things:
 //   1. the skeleton is server-delivered (reserves height before any JS runs), and
 //   2. the tool card doesn't move when the saved rows arrive after first render.
-// FIXME(cls): deterministic 21px shift — the reserved min-height on .section-interventions no longer
-// absorbs the first saved row (before < after by ~one row). Confirmed PRE-EXISTING: fails identically
-// with all refresh-data-plus-search-intersections uncommitted work stashed, so it predates the
-// Workstream C footnote pass (likely introduced by an earlier commit / the data-refresh height change).
-// Skipped to unblock the branch; needs its own debug pass — recheck the reservation vs actual row height,
-// and compare against `main`. See docs/plan-cross-street-search-expansion.md resume note.
-test.fixme('the tool cards do not shift when saved interventions load in', async ({ page }) => {
+test('the tool cards do not shift when saved interventions load in', async ({ page }) => {
   // Skeleton must be in the shipped HTML, not injected by JS.
   const html = await (await page.request.get('/index.html')).text();
   expect(html).toContain('districts-skeleton');
 
-  // Delay the saved-list response so first render (OKR cards) happens BEFORE the rows arrive —
-  // this is exactly the sequence that used to jump.
+  // Hold just the saved list until the rest of the first render has settled.
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
   await page.route('**/interventions', async route => {
-    await new Promise(r => setTimeout(r, 600));
-    route.fulfill({
-      status: 200, contentType: 'application/json',
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({ items: SAVED }),
-    });
+    await pending;
+    await route.fallback(); // use the saved rows in beforeEach
   });
 
   const cardTop = () => page.locator('.tool-section .tool-card').first()
@@ -267,7 +312,10 @@ test.fixme('the tool cards do not shift when saved interventions load in', async
   // (`.okr-card` alone would also match the skeleton's placeholder card, so key off the skeleton.)
   await page.waitForFunction(() => !document.querySelector('.districts-skeleton'));
   await expect(page.locator('.section-interventions')).toBeVisible();
+  await expect(page.locator('.okr-footnote')).toContainText('Updated');
+  await page.evaluate(() => document.fonts.ready);
   const before = await cardTop();
+  release();
 
   await expect(page.locator('.intervention-row')).toHaveCount(1);  // saved rows arrived (Northern)
   const after = await cardTop();

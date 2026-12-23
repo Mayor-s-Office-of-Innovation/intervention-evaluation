@@ -115,6 +115,23 @@ def dashboard_section(name, rel):
         out.append("\n_(could not resolve headline months.)_")
         return "\n".join(out)
 
+    geo_path = rel.replace('aggregates.json', 'locations.json')
+    before, after = load_old(geo_path), load_new(geo_path)
+    out += ['', 'Location coverage for the same months, all districts',
+            '| Signal | Eligible | Estimated | Unresolved | Outside |',
+            '|---|---:|---:|---:|---:|']
+    def volume(snapshot, key):
+        rows = [r for r in snapshot['metrics'][key]['history'] if r[0][:7] in months_to_show]
+        outside = sum(r[12].get('outside', 0) for r in rows)
+        excluded = sum(sum(r[12].values()) for r in rows)
+        return [sum(sum(r[1:11]) for r in rows) + excluded,
+                sum(sum(r[11].values()) for r in rows), excluded-outside, outside]
+    for key in after['metrics']:
+        older = volume(before,key) if before and key in before['metrics'] else [None]*4
+        cells = ['—' if a is None else f'{a:,}' for a in older]
+        changes = [f'{a} → {b:,}' for a,b in zip(cells,volume(after,key))]
+        out.append('| ' + key + ' | ' + ' | '.join(changes) + ' |')
+
     sig_keys = list(new.get("signals", {}).keys())
     header = "| Signal | " + " | ".join(months_to_show) + " |"
     rule = "|" + "---|" * (len(months_to_show) + 1)

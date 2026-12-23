@@ -47,8 +47,8 @@ body { margin: 0; font-family: var(--font-sans); color: var(--text); background:
 a { color: var(--c-blue); }
 
 /* ───────────── Header + district nav ───────────── */
-.app-header { background: var(--c-slate); color: #fff; padding: 2rem 1.25rem 0; }
-.app-header__inner { max-width: 1040px; margin: 0 auto; padding-bottom: 1.5rem; }
+.app-header { background: var(--c-slate); color: #fff; padding: 2rem 0 0; }
+.app-header__inner { max-width: 1040px; margin: 0 auto; padding-inline: 1.25rem; padding-bottom: 1.5rem; }
 .app-header__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 600; line-height: 1.5rem; color: var(--c-blue); }
 .app-header h1 { margin: .35rem 0 .25rem; font-size: 1.6rem; font-weight: 700; }
 .app-header__sub { margin: 0 0 1rem; color: #cbd5e1; max-width: 72ch; }
@@ -123,7 +123,7 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: .9rem; flex: none; align-items: stretch; }
 @media (max-width: 560px) { .summary { grid-template-columns: 1fr; } }
 .scard {
-  height: auto; min-width: 0;
+  height: auto; min-width: 0; white-space: normal; justify-content: flex-start;
   display: flex; flex-direction: column; align-items: flex-start; gap: .5rem;
   cursor: pointer; font: inherit; text-align: left; color: var(--text);
   background: var(--surface); border: 1px solid var(--c-line);
@@ -243,6 +243,12 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .map-controls-row { display: flex; width: 100%; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .map-controls-row > #map-search { order: 1; flex-basis: 100%; }   /* search on its own line BELOW the signal + view toggles */
 .map-controls-row > #map-view-toggle { margin-left: auto; }   /* signal left · view toggle right */
+@media (max-width: 480px) {
+  #ra-recency:not(:empty) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; border-radius: 1rem;
+  }
+  #ra-recency .seg { white-space: normal; padding-inline: .5rem; }
+}
 .map-controls:empty { display: none; }   /* drug has no signal buttons — don't render an empty pill */
 .split-legend { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: .75rem; font-size: .8rem; color: var(--muted); }
 .split-legend .k { display: inline-flex; align-items: center; gap: .35rem; }
@@ -278,7 +284,7 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
   margin: -.25rem 0 .25rem;
 }
 .tod-filter__label { font-size: .82rem; font-weight: 700; color: var(--text); }
-.tod-filter__hint { white-space: nowrap; }
+.tod-filter__hint { text-wrap: pretty; }
 /* two INDEPENDENT include/exclude toggles — each its own pill (not a shared segmented container) */
 .tod-toggles { display: inline-flex; gap: .5rem; }
 .tod-toggle {
@@ -303,12 +309,20 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 }
 @media (max-width: 620px) { .map-legend { grid-template-columns: 1fr; } }
 .legend-item {
-  height: auto; min-width: 0;
+  height: auto; min-width: 0; white-space: normal; justify-content: flex-start;
   display: flex; flex-direction: column; align-items: flex-start; gap: .55rem;
   cursor: pointer; font: inherit; text-align: left;
   border: 1px solid var(--c-line); border-top: 3px solid var(--cat, var(--c-line));
   background: var(--surface); color: var(--text);
   padding: 1.1rem 1.25rem; border-radius: 10px; box-shadow: var(--shadow);
+}
+/* Keep the numbers level when a heading in the same row wraps. */
+@supports (grid-template-rows: subgrid) {
+  .scard, .legend-item {
+    display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; justify-items: start;
+  }
+  .scard { grid-row: span 4; }
+  .legend-item { grid-row: span 3; }
 }
 .legend-top { display: flex; align-items: center; gap: .5rem; width: 100%; }
 .legend-label { font-weight: 700; font-size: .92rem; }
@@ -447,3 +461,9 @@ html.wa-dark .ra-bar__fill { background: #2ba98a; }
 .ra-pop th, .ra-pop td { text-align: left; padding: .12rem .5rem .12rem 0; border-bottom: 1px solid var(--c-line); }
 .ra-pop td.n, .ra-pop th.n { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; }
 .ra-pop thead th { color: var(--muted); font-weight: 600; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; }
+
+/* Keep both selector groups usable on phones, including the full 311 label. */
+@media (max-width: 600px) {
+  .map-controls { max-width: 100%; flex-wrap: wrap; border-radius: 1rem; }
+  .map-controls .seg { white-space: normal; padding-inline: .65rem; flex: 1 1 auto; }
+}

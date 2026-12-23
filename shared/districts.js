@@ -12,8 +12,7 @@ export const DISTRICTS = [
   'Bayview', 'Park', 'Richmond', 'Ingleside', 'Taraval',
 ];
 
-// Citywide is a scope, not a district: the true all-SF aggregate (not a sum
-// of the 10). Every dashboard treats it as a first-class, selectable focus.
+// Citywide is the sum of the ten mapped districts for these dashboards.
 export const CITYWIDE = 'Citywide';
 
 // Homepage picker order: the Citywide scope first, then the 10 districts.

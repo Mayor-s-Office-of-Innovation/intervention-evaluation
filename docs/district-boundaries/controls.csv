@@ -1,0 +1,9 @@
+year,match_type,matched_known,agreed,disagreed,agreement_pct
+2023,address,14416,14410,6,99.958
+2023,intersection,4868,4866,2,99.959
+2024,address,17409,17388,21,99.879
+2024,intersection,5049,5048,1,99.980
+2025,address,21664,21645,19,99.912
+2025,intersection,5281,5281,0,100.000
+2026,address,17321,17304,17,99.902
+2026,intersection,4193,4193,0,100.000

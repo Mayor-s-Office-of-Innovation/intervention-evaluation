@@ -18,7 +18,7 @@ const el = (name, attrs = {}) => {
 export function drawChart(host, months, lines, opts = {}) {
   host.replaceChildren();
   const W = host.clientWidth || 680, H = 240;
-  const m = { t: 14, r: 12, b: 26, l: 34 };
+  const m = { t: 18, r: 12, b: 26, l: 34 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const n = months.length;
 
@@ -35,7 +35,7 @@ export function drawChart(host, months, lines, opts = {}) {
     svg.appendChild(el('rect', {
       x: x0, y: m.t, width: Math.max(0, W - m.r - x0), height: ih, class: 'chart-unsettled',
     }));
-    const t = el('text', { x: Math.min(W - m.r - 2, x0 + 3), y: m.t + 11, class: 'chart-axis chart-unsettled-label' });
+    const t = el('text', { x: W - m.r, y: m.t - 4, 'text-anchor': 'end', class: 'chart-axis chart-unsettled-label' });
     t.textContent = 'still settling';
     svg.appendChild(t);
   }

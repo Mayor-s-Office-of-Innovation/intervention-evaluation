@@ -1,0 +1,13 @@
+.coverage-notes { margin: .5rem 0 1rem; min-width: 0; }
+.location-coverage {
+  font: 400 .82rem/1.5 system-ui, sans-serif;
+  text-align: left;
+  margin: .45rem 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+.location-coverage summary { cursor: pointer; font-weight: 500; }
+.location-coverage summary:hover { text-decoration: underline; }
+.location-coverage ul { padding-left: 1.25rem; }
+.location-coverage li { margin-bottom: .65rem; }
+.location-coverage a { text-decoration: underline; color: inherit; }

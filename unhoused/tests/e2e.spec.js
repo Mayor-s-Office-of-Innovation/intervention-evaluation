@@ -4,6 +4,9 @@ import { expectMapWindow } from '../../tests/map-window.js';
 const DISTRICTS = ['northern', 'mission', 'tenderloin', 'central'];
 const url = (d) => `/unhoused/index.html#${d}`;
 
+// Scrolling to a popup can also trigger the adjacent recent-activity request.
+test.beforeEach(async ({ page }) => { await stubDataSF(page); });
+
 function trackErrors(page) {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -291,4 +294,22 @@ test('recent-activity: DataSF failure shows a graceful message and hides the bod
   await page.locator('#recent-activity').scrollIntoViewIfNeeded();
   await expect(page.locator('#ra-status.ra-status--error')).toBeVisible();
   await expect(page.locator('#ra-body')).toBeHidden();
+});
+
+test('location breakdown tracks the selected metric, districts and map hour filters', async ({page}) => {
+  await page.goto('/unhoused/index.html#tenderloin');
+  const coverage = page.locator('#chart-note + .coverage-notes details');
+  await page.locator('#chart-selector [data-f="encampment"]').click();
+  await page.locator('#enc-only-toggle').click();
+  await coverage.locator('summary').click();
+  await expect(coverage).toContainText('Tenderloin');
+  await expect(coverage).toContainText('encampment only');
+  const query = async host => new URL(await host.locator('a').first().getAttribute('href')).searchParams.get('$query');
+  expect(await query(coverage)).not.toMatch(/General Request|police_district|computed_region/);
+  await page.locator('.map-tod-chip[data-tod="morning"]').click();
+  const map = page.locator('#map + .coverage-notes details');
+  await expect(map.locator('summary')).toContainText('morning');
+  await expect(map.locator('li')).toHaveCount(2);
+  expect(await query(map)).toMatch(/date_extract_hh.*>= 6.*< 12/);
+  expect(await query(map)).toContain('General Request');
 });

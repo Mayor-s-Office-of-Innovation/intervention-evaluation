@@ -21,6 +21,13 @@ const labelFor = ym => {
   return m === 1 ? String(y) : MONTH_ABBR[m - 1];
 };
 
+// Leave room for four-digit years and keep ticks on the same months each year.
+function monthLabelStep(count, innerW) {
+  const capacity = Math.max(1, Math.min(14, Math.floor(innerW / 44)));
+  const step = Math.ceil(count / capacity);
+  return [1, 2, 3, 4, 6, 12].find(n => n >= step) ?? 12 * Math.ceil(step / 12);
+}
+
 export function renderChart(host, model) {
   if (host._chartRO) host._chartRO.disconnect();
   const draw = () => paint(host, model);
@@ -64,7 +71,7 @@ function paint(host, model) {
 
   const band = innerW / months.length;
   const barW = Math.max(1, Math.min(band * 0.7, 40));
-  const labelStep = Math.ceil(months.length / 14);
+  const labelStep = monthLabelStep(months.length, innerW);
   const x = i => M.left + i * band;
   const y = v => M.top + innerH - (v / yMax) * innerH;
   const idxOfMonth = ym => months.indexOf(ym);
@@ -95,7 +102,7 @@ function paint(host, model) {
   if (hasUnsettled) {
     const ux = x(unsettledFromIdx);
     parts.push(`<rect class="chart-unsettled" x="${ux.toFixed(1)}" y="${M.top}" width="${Math.max(0, M.left + innerW - ux).toFixed(1)}" height="${innerH}"/>`);
-    parts.push(`<text class="chart-unsettled-label" x="${Math.min(M.left + innerW - 3, ux + 4).toFixed(1)}" y="${M.top + 12}" text-anchor="start">still settling</text>`);
+    parts.push(`<text class="chart-unsettled-label" x="${M.left + innerW}" y="${M.top - 5}" text-anchor="end">still settling</text>`);
   }
 
   // bars (current partial month faint; bars outside the active window dimmed)
@@ -286,7 +293,7 @@ function paintStacked(host, model) {
 
   const band = innerW / months.length;
   const barW = Math.max(1, Math.min(band * 0.72, 40));
-  const labelStep = Math.ceil(months.length / 14);
+  const labelStep = monthLabelStep(months.length, innerW);
   const x = i => M.left + i * band;
   const y = v => M.top + innerH - (v / yMax) * innerH;
 

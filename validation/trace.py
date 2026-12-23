@@ -1,29 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end data sanity trace (the "is it externally TRUE?" check).
+"""Trace the eligible source population before the independent geographic reconciliation.
 
-Unlike the build-invariant and JS==Python parity checks (which prove the system is internally
-CONSISTENT), this proves it is externally TRUE: it re-derives a headline number straight from the
-source — by running the dashboard's OWN declared query (provenance.query_url, the same "query ↗"
-link the methodology shows users) — and reconciles it against the baked aggregates.json, then
-(optionally, via Playwright) against the rendered number.
-
-    Socrata (live)  ──①──▶  aggregates.json  ──②──▶  rendered UI number
-       query_url               this script              e2e (separate)
-
-A mismatch localizes the broken hop:
-  ① live ≠ data file → build bug (filter drift, dedup, date field, settling)
-  ② data file ≠ UI   → frontend bug (wrong series/index/format)   [checked in Playwright, not here]
-
-Scope (deliberately small — a tracer/canary, not an audit):
-  • CITYWIDE totals only (point signals get their district from a local spatial join the source
-    can't replicate; citywide needs no join and still catches filter/dedup/date bugs).
-  • SETTLED months only — skip the partial current month; creation-stamped signals (CFS/311) are
-    compared exact, approval-lagged signals (arrests) get a tolerance and stop at latest_settled.
-
-Usage:  python3 validation/trace.py drug cfs_drug
-        python3 validation/trace.py drug                 # all signals that carry a query_url
-Exit 0 = reconciled within tolerance, 1 = mismatch, 2 = couldn't run (network/contract gap).
+Usage: python3 validation/trace.py <drug|unhoused|theft> [metric]
+Nightly comparisons retain settlement buffers. Weekly refresh uses --fresh for exact counts.
 """
+from collections import Counter
+import urllib.parse
 import json
 import os
 import ssl
@@ -48,7 +30,7 @@ def fetch_json(url, timeout=120):
     except (urllib.error.URLError, ssl.SSLError):
         # Some envs lack a usable cert store for urllib (macOS system Python); fall back to the
         # system curl, which uses the OS trust store. CI should prefer a proper cert bundle.
-        out = subprocess.run(["curl", "-sS", "--max-time", str(timeout), url],
+        out = subprocess.run(["curl", "-fsSL", "--retry", "3", "--max-time", str(timeout), url],
                              capture_output=True, text=True, timeout=timeout + 10)
         if out.returncode != 0:
             raise RuntimeError(f"curl fallback failed: {out.stderr.strip()[:200]}")
@@ -67,61 +49,58 @@ def live_monthly(query_url):
     return out
 
 
-def trace_signal(dash, key, agg, prov):
-    sig_prov = prov["signals"].get(key)
-    if not sig_prov:
-        return ("skip", f"{key}: no provenance entry")
-    node = agg["signals"][key]
-    months = agg["months"]
-
-    # Two baked citywide shapes:
-    #  • drug/unhoused — a flat Citywide district series reconciled against `query_url`.
-    #  • theft — no Citywide district; citywide REPORTED totals live under node.citywide.reported and
-    #    are reconciled against `citywide_query_url`. Reported theft is approval-lagged (supervisor
-    #    sign-off) but settles fast, so it stops at latest_settled_month like the enforcement axis.
-    series = node.get("series", {}).get("Citywide")
-    if series is not None:
-        query_url = sig_prov.get("query_url")
-        if not query_url:
-            return ("skip", f"{key}: no query_url in provenance (contract gap)")
-        settles = node.get("settles") or sig_prov.get("axis") == "enforcement"
-        ceiling = agg["latest_settled_month"] if settles else agg["latest_complete_month"]
-        tol = TOLERANCE_PCT.get(sig_prov.get("axis"), 0.0)
-    else:
-        series = node.get("citywide", {}).get("reported")
-        query_url = sig_prov.get("citywide_query_url")
-        if series is None or not query_url:
-            return ("skip", f"{key}: no Citywide series")
-        ceiling = agg["latest_settled_month"]   # reported settles fast but is still approval-lagged
-        tol = 0.0                               # historic months exact; recent tail below gets a hair
-
-    dsid = sig_prov.get("dataset_id") or agg.get("dataset", "")
+def trace_signal(dash, key, agg, prov, metric, fresh):
+    sig = prov['signals'].get(key, {})
+    ceiling = agg['latest_complete_month']
+    lag = agg['signals'].get(key, {}).get('settles') or sig.get('axis') == 'enforcement'
+    if dash == 'theft':
+        if key in ('fraud', 'street_robbery', 'dog_bites', 'vehicle_detail') or key.endswith('_arrests'):
+            ceiling = agg['latest_settled_month_arrests']
+        else:
+            ceiling = agg['latest_settled_month']
+    elif lag:
+        ceiling = agg['latest_settled_month']
+    if fresh:
+        ceiling = agg['latest_complete_month']
+    tol = 0 if fresh or not lag else TOLERANCE_PCT['enforcement']
+    start = '2018-01-01' if key == 'vehicle_detail' else agg['months'][0]+'-01'
+    date = metric['date']
+    sql = (f"SELECT date_trunc_ym({date}) AS month, {metric['count']} AS reports "
+           f"WHERE ({metric['where']}) AND {date} >= '{start}' AND {date} < '{metric['end']}' "
+           f"GROUP BY month ORDER BY month")
+    url = sig.get('citywide_query_url') or sig.get('query_url') or (
+        f"https://data.sf.gov/resource/{metric['dataset']}.json?" + urllib.parse.urlencode({'$query':sql}))
     try:
-        live = live_monthly(query_url)
+        live = live_monthly(url)
+        if not live:
+            raise ValueError('Empty source response')
     except Exception as e:
-        return ("error", f"{key}: query failed — {e}")
-
+        return 'error', f'{key}: query failed — {e}'
+    expected = Counter()
+    for row in metric['history']:
+        expected[row[0][:7]] += sum(row[1:11]) + sum(row[12].values())
+    months = sorted(set(live) | expected.keys())
+    series = [expected[m] for m in months]
+    dsid = metric['dataset']
     rows, worst = [], 0.0
     for i, m in enumerate(months):
         if m > ceiling:
             continue                       # skip partial / unsettled tail
-        if m not in live:
-            continue
-        baked, src = series[i], live[m]
+        baked, src = series[i], live.get(m, 0)
         diff = src - baked
         pct = abs(diff) / src if src else (0.0 if baked == 0 else 1.0)
         # historic months should be exact; allow a hair on the most-recent settled month
-        eff_tol = max(tol, RECENT_TAIL_TOLERANCE if i >= len(months) - 4 else 0.0)
+        eff_tol = 0 if fresh else max(tol, RECENT_TAIL_TOLERANCE if i >= len(months) - 4 else 0.0)
         ok = pct <= eff_tol
         worst = max(worst, pct)
         if not ok:
             rows.append(f"    {m}: baked {baked} vs source {src}  (Δ {diff:+d}, {pct*100:.1f}%)")
 
-    n = sum(1 for m in months if m <= ceiling and m in live)
+    n = sum(1 for m in months if m <= ceiling)
     if rows:
-        return ("fail", f"{key}: {len(rows)}/{n} settled months diverge (worst {worst*100:.1f}%) "
+        return ("fail", f"{key}: {len(rows)}/{n} months diverge (worst {worst*100:.1f}%) "
                         f"[dataset {dsid}, ≤{ceiling}]\n" + "\n".join(rows))
-    return ("ok", f"{key}: {n} settled months reconcile (worst Δ {worst*100:.2f}%) "
+    return ("ok", f"{key}: {n} months reconcile (worst Δ {worst*100:.2f}%) "
                   f"[dataset {dsid}, ≤{ceiling}]")
 
 
@@ -131,12 +110,13 @@ def main():
     dash = sys.argv[1]
     agg = json.load(open(os.path.join(ROOT, dash, "data", "aggregates.json")))
     prov = json.load(open(os.path.join(ROOT, dash, "data", "provenance.json")))
-    keys = [sys.argv[2]] if len(sys.argv) > 2 else list(prov["signals"].keys())
+    metrics = json.load(open(os.path.join(ROOT, dash, 'data', 'locations.json')))['metrics']
+    keys = [arg for arg in sys.argv[2:] if arg != '--fresh'] or list(metrics)
 
     print(f"── E2E source↔data trace · {dash} · baked {agg['generated']} ──")
     statuses = []
     for k in keys:
-        status, msg = trace_signal(dash, k, agg, prov)
+        status, msg = trace_signal(dash, k, agg, prov, metrics[k], '--fresh' in sys.argv)
         mark = {"ok": "✓", "fail": "✗", "error": "⚠", "skip": "·"}[status]
         print(f"  {mark} {msg}")
         statuses.append(status)

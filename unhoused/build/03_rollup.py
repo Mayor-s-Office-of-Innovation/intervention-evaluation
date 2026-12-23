@@ -1,40 +1,28 @@
-"""Stage 0 · step 3 — roll records up into the JSON the frontend consumes.
-
-Reads  build/cache/<signal>_assigned.json
-Writes unhoused/data/aggregates.json   — months axis + per-district & citywide monthly series per signal,
-                                          plus the D14 grouped series (911 calls = Sit/Lie + Homeless Complaint)
-       unhoused/data/points/<signal>.json — compact [latE5, lngE5, dayIndex, districtIdx] for the 4 districts
-       unhoused/data/provenance.json    — per signal AND per component: dataset id+name, exact filter,
-                                          runnable Socrata query link (D7), dedup notes, break audit
-
-Seasonal/trend KPIs (YoY, trailing-12mo) and the map's hot/cold classification are derived in the
-frontend from the monthly series + points — the do-it-once work (point-in-polygon) is what lives here.
-"""
+"""Roll up the geographically assigned snapshot. Only included reports enter any series."""
 import datetime
 import json
 import os
 import sys
-import urllib.parse
 from collections import defaultdict
 
-from httpget import get_json
 from tod import BUCKETS, tod_bucket
 from signals import (
-    SIGNALS, GROUPS, TARGET_DISTRICTS, DISTRICT_LABEL, DISTRICT_REGION, HISTORY_START,
-    LURIE_INAUGURATION, DATASET_NAME, query_url,
+    SIGNALS, GROUPS, TARGET_DISTRICTS, DISTRICT_LABEL, HISTORY_START,
+    LURIE_INAUGURATION, DATASET_NAME,
 )
 
 
-def query_url_by_district(sig, where=None):
-    """Reader-facing district-verify links (U1/U3, Option A): the same monthly query, scoped to each
-    displayed district via its `:@computed_region_qgnn_b9vv` code. Keyed by the Title-case district
-    label the page uses. Reproduces our point-in-polygon count to <0.5% — see DISTRICT_REGION."""
-    return {
-        DISTRICT_LABEL[u]: query_url(sig, where=where, region=code)
-        for u, code in DISTRICT_REGION.items()
-    }
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, '../../shared/build')))
+from sources import registry, monthly_query, publish_coverage
+
+SPECS = registry('unhoused', SIGNALS, HISTORY_START)
+
+
+def query_url(sig, where=None):
+    key = next(k for k in SIGNALS if SIGNALS[k] is sig)
+    return monthly_query(SPECS[key], HISTORY_START, where)
+
 CACHE = os.path.join(HERE, "cache")
 DATA = os.path.join(os.path.dirname(HERE), "data")
 EPOCH = datetime.date(2023, 1, 1)
@@ -69,21 +57,6 @@ def week_axis(start, end):
     return weeks
 
 
-def fetch_provenance_series(sig, where):
-    """Citywide monthly count for a sub-filter, straight from Socrata (cheap aggregate)."""
-    full = f"{where} AND {sig['date_col']} >= '{HISTORY_START}'"
-    params = {
-        "$select": f"date_trunc_ym({sig['date_col']}) AS ym, count(*) AS n",
-        "$where": full,
-        "$group": "ym",
-        "$order": "ym",
-        "$limit": "5000",
-    }
-    url = f"https://{sig['domain']}/resource/{sig['dataset']}.json?" + urllib.parse.urlencode(params)
-    rows = get_json(url)
-    return {r["ym"][:7]: int(r["n"]) for r in rows}
-
-
 def rollup(signal_key, agg, points_out, provenance):
     sig = SIGNALS[signal_key]
     with open(os.path.join(CACHE, f"{signal_key}_assigned.json")) as f:
@@ -102,6 +75,8 @@ def rollup(signal_key, agg, points_out, provenance):
     tod_code = {"day": 0, "night": 1}
     pts = []
     for r in records:
+        if not r["district"]:
+            continue
         ym = r["ym"]
         b = tod_bucket(r.get("hour"))
         wk = week_start(r["date"])
@@ -113,9 +88,9 @@ def rollup(signal_key, agg, points_out, provenance):
             by_dist[d][ym] += 1
             by_dist_tod[d][b][ym] += 1
             wk_by_dist[d][wk] += 1
-            if r["lat"] is not None:
+            if r["lat"] is not None and not r["recovered"]:
                 day = (datetime.date.fromisoformat(r["date"]) - EPOCH).days
-                pts.append([r["lat"], r["lng"], day, dist_idx[d], tod_code[b]])
+                pts.append([round(r["lat"], 5), round(r["lng"], 5), day, dist_idx[d], tod_code[b]])
 
     months = agg["months"]
     weeks = agg["weeks"]
@@ -149,7 +124,6 @@ def rollup(signal_key, agg, points_out, provenance):
         "dataset_name": DATASET_NAME.get(sig["dataset"], sig["dataset"]),
         "filter": sig["where"],
         "query_url": query_url(sig),
-        "query_url_by_district": query_url_by_district(sig),
         "records_pulled": len(records),
     }
     if sig.get("dedup_note"):
@@ -158,11 +132,13 @@ def rollup(signal_key, agg, points_out, provenance):
     if parts:
         # Each component of a combined signal gets its own filter + runnable query (auditable union).
         prov["components"] = {
-            name: {"filter": w, "query_url": query_url(sig, where=w),
-                   "query_url_by_district": query_url_by_district(sig, where=w)}
+            name: {"filter": w, "query_url": query_url(sig, where=w)}
             for name, w in parts.items()
         }
-        prov["break_audit"] = {name: fetch_provenance_series(sig, w) for name, w in parts.items()}
+        prov["break_audit"] = {name: {mo:0 for mo in months} for name in parts}
+        for r in records:
+            if r["district"]:
+                prov["break_audit"][r["component"]][r["ym"]] += 1
         prov["break_audit"]["union"] = {mo: city.get(mo, 0) for mo in agg["months"]}
     provenance["signals"][signal_key] = prov
 
@@ -204,7 +180,6 @@ def build_groups(agg, provenance):
                     "dataset_name": DATASET_NAME.get(SIGNALS[m]["dataset"], SIGNALS[m]["dataset"]),
                     "filter": SIGNALS[m]["where"],
                     "query_url": query_url(SIGNALS[m]),
-                    "query_url_by_district": query_url_by_district(SIGNALS[m]),
                 } for m in members
             },
         }
@@ -242,7 +217,7 @@ if __name__ == "__main__":
     points_out = {}
     provenance = {
         "generated": TODAY.isoformat(),
-        "districts_geojson": "qgnn-b9vv",
+        "districts_geojson": "d4vc-q76h",
         "history_start": HISTORY_START[:10],
         "note": "Each signal (and each component of a combined one) lists its dataset and a runnable "
                 "Socrata query so every number on the page ties back to source data (plan D7).",
@@ -257,6 +232,7 @@ if __name__ == "__main__":
     build_groups(agg, provenance)
 
     os.makedirs(DATA, exist_ok=True)
+    publish_coverage('unhoused', SPECS)
     os.makedirs(os.path.join(DATA, "points"), exist_ok=True)
     with open(os.path.join(DATA, "aggregates.json"), "w") as f:
         json.dump(agg, f, separators=(",", ":"))

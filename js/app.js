@@ -1,3 +1,5 @@
+import { loadLocations, inputUrl, reconcile, period, shiftMonth, shiftDay } from '../shared/locations.js';
+const locationData = {};
 import { parseTSV, groupBy } from './tsv.js';
 import { listInterventions, closeIntervention, reopenIntervention, updateIntervention, getIntervention, photoSrc, openPhotoWidget, onPhotosUpdated } from './interventions-client.js';
 import { LEVERS } from '../hypothesis/js/datapoints.js';
@@ -24,7 +26,7 @@ const OKR_DEFS = {
     dataPath: './unhoused/data/aggregates.json',
     krs: [
       { signal: 'encampment', label: '311 encampment & unhoused reports', goal: 'down' },
-      { signal: 'cfs_homeless', label: '911 unhoused calls', goal: 'down' },
+      { signal: 'cfs_homeless', label: '911 homeless complaints', goal: 'down' },
     ]
   },
   theft: {
@@ -84,6 +86,7 @@ const KR_TO_OKR = {
   'Dealer arrests': 'drug',
   '311 encampment & unhoused reports': 'unhoused',
   '911 unhoused calls': 'unhoused',
+  '911 homeless complaints': 'unhoused',
   'Shoplifting': 'theft',
   'Commercial burglary & robbery': 'theft',
   'Fraud reports': 'theft',
@@ -91,25 +94,14 @@ const KR_TO_OKR = {
   'Street robbery': 'theft',
 };
 
-// Socrata queries for district-specific emerging signals (fetched live)
-const EMERGING_SIGNALS = {
-  fraud: {
-    where: "incident_category = 'Fraud'",
-  },
-  dog_bites: {
-    where: "incident_description = 'Dog, Bite or Attack'",
-  },
-  street_robbery: {
-    where: "incident_subcategory = 'Robbery - Street'",
-  },
-};
+const EMERGING_SIGNALS = new Set(Object.values(DISTRICT_KR3).map(kr => kr.signal));
 
 let currentDistrict = 'Northern';
 let editingId = null;             // id of the row being edited inline (only one at a time)
 let interventionsByDistrict = {};
 let aggregatesData = {};
-let emergingSignalsCache = {};
 let savedInterventions = [];   // saved hypotheses fetched live from the Worker (see loadSaved)
+let savedInterventionsLoaded = false;
 
 function initDistrict() {
   const match = fromHash(location.hash);   // resolves #citywide too; null for unknown
@@ -158,13 +150,13 @@ function nearestWeekIndex(weeks, isoWeek, dayOffset) {
 }
 
 function getKRData(okrId, kr, district) {
-  // Check if this is an emerging signal (fetched from Socrata)
-  if (EMERGING_SIGNALS[kr.signal]) {
-    const cached = emergingSignalsCache[`${kr.signal}_${district}`];
-    if (!cached) return null;
-    const base2wk = cached.prior2 ?? null;   // year-ago fortnight base, carried through the cache
-    return { change1mo: cached.change1mo, change3mo: cached.change3mo, change2wk: cached.change2wk ?? null,
-             lowBase2wk: base2wk != null && base2wk < TWO_WK_MIN_BASE, base2wk, goal: kr.goal, settles: true };
+  if (EMERGING_SIGNALS.has(kr.signal)) {
+    if (!locationData.theft) return null;
+    const [last2,prior2,last1,prior1,last3,prior3] = tickerRanges(okrId,kr.signal)
+      .map(range => reconcile(locationData.theft,kr.signal,district,range).count);
+    return { change1mo:pctChange(last1,prior1), change3mo:pctChange(last3,prior3),
+      change2wk:pctChange(last2,prior2), lowBase2wk:prior2<TWO_WK_MIN_BASE,
+      base2wk:prior2, goal:kr.goal, settles:true };
   }
 
   const data = aggregatesData[okrId];
@@ -176,7 +168,7 @@ function getKRData(okrId, kr, district) {
   // Handle different data structures:
   // - drug/unhoused: signal.series[district] is an array
   // - theft: signal.series[district].reported is an array
-  let series = signal.series?.[district];
+  let series = signal.series?.[district] ?? (isCitywide(district) ? signal.citywide : null);
   if (series && typeof series === 'object' && !Array.isArray(series)) {
     series = series.reported;
   }
@@ -210,7 +202,7 @@ function getKRData(okrId, kr, district) {
 
   // 2-week change: latest settled fortnight vs the same fortnight ~52 weeks prior (YoY, from series_weekly).
   let change2wk = null, base2wk = null;
-  let weekly = signal.series_weekly?.[district];
+  let weekly = signal.series_weekly?.[district] ?? (isCitywide(district) ? signal.citywide_weekly : null);
   if (weekly && typeof weekly === 'object' && !Array.isArray(weekly)) weekly = weekly.reported;   // theft shape
   const weeks = data.weeks;
   const anchorWeek = (settles && data.latest_settled_week) || data.latest_complete_week;
@@ -242,7 +234,7 @@ function renderChangeBadge(change, goal, label, opts = {}) {
   // we intentionally discard the usual reliability floor here; a small fortnight base is noisy.
   const low = opts.lowBase;
   const title = low
-    ? `${label} — small window: only ${opts.base} reports in the year-ago fortnight (below our ${TWO_WK_MIN_BASE} floor), so read as directional`
+    ? `${label}. The same two weeks last year had ${opts.base} ${opts.base === 1 ? 'report' : 'reports'}. With fewer than ${TWO_WK_MIN_BASE} reports, a small change can look large.`
     : label;
   return `<span class="kr-ticker__badge ${cls}${low ? ' kr-ticker--lowbase' : ''}" title="${title}">${low ? '~' : ''}${arrow}${Math.abs(change)}%</span>`;
 }
@@ -259,8 +251,8 @@ function renderKRTicker(okr, district) {
         <span class="kr-ticker__label">${esc(kr.label)}</span>
         <span class="kr-ticker__badges">
           ${renderChangeBadge(data.change2wk, data.goal, data.settles
-            ? '2 weeks vs. a year ago — latest settled fortnight (lags ~weeks after approval)'
-            : '2 weeks vs. a year ago — the latest two weeks', { lowBase: data.lowBase2wk, base: data.base2wk })}
+            ? 'Two weeks compared with a year earlier, allowing time for late reports'
+            : 'The latest two weeks compared with a year earlier', { lowBase: data.lowBase2wk, base: data.base2wk })}
           ${renderChangeBadge(data.change1mo, data.goal, '1 month vs last year')}
           ${renderChangeBadge(data.change3mo, data.goal, '3 months vs last year')}
         </span>
@@ -272,7 +264,7 @@ function renderKRTicker(okr, district) {
     <div class="kr-ticker kr-ticker--header" aria-hidden="true">
       <span class="kr-ticker__label"></span>
       <span class="kr-ticker__badges">
-        <span class="kr-ticker__col" title="Two weeks vs. the same fortnight a year ago — see methodology for how 'settled' is defined">2wk</span>
+        <span class="kr-ticker__col" title="Two weeks compared with the same weekdays 52 weeks earlier">2wk</span>
         <span class="kr-ticker__col">1mo</span>
         <span class="kr-ticker__col">3mo</span>
       </span>
@@ -582,19 +574,30 @@ function render(container) {
     <section class="section-okrs">
       <h2 class="section-label">OKRs</h2>
       ${renderOKRCards()}
+      <p class="okr-footnote">
+        <a href="#location-coverage">How reports are counted using the 2026 police district map</a>
+        ${locationData.theft ? `<span>Updated ${reportDate.format(new Date(locationData.theft.generated))}</span>` : ''}
+      </p>
     </section>
     <div class="section-divider"></div>
-    <section class="section-interventions">
+    <section class="section-interventions${savedInterventionsLoaded ? ' is-loaded' : ''}">
       <h2 class="section-label">Interventions</h2>
       ${renderInterventions()}
     </section>
   `;
   container.removeAttribute('aria-busy');   // real content is in; drop the skeleton's busy flag
   wireEvents(container);
+  renderTickerCoverage();
   updateAddLink();
 }
 
 function wireEvents(container) {
+  container.querySelector('.okr-footnote a').addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault(); // Keep the selected district in the URL.
+    openCoverage();
+  });
+
   container.querySelectorAll('.district-tab').forEach(btn => {
     btn.addEventListener('click', () => {
       currentDistrict = btn.dataset.district;
@@ -765,76 +768,80 @@ async function loadAggregates() {
   }
 }
 
-async function fetchEmergingSignal(signalKey, district) {
-  const sig = EMERGING_SIGNALS[signalKey];
-  if (!sig) return null;
-
-  const now = new Date();
-  // wg3w-h783 incident reports settle on a ~2-month approval lag, so — like the baked laggy signals —
-  // anchor to the latest SETTLED month, not the calendar-latest complete one. lastEnd is the exclusive
-  // end of the latest settled month; every window below is measured back from there (month-aligned).
-  const lastEnd = new Date(now.getFullYear(), now.getMonth() - 2, 1);        // exclusive: settled-month boundary
-  const last1Start = new Date(lastEnd.getFullYear(), lastEnd.getMonth() - 1, 1);
-  const last3Start = new Date(lastEnd.getFullYear(), lastEnd.getMonth() - 3, 1);
-  const priorEnd = new Date(lastEnd.getFullYear() - 1, lastEnd.getMonth(), 1); // same point, one year back
-  const prior1Start = new Date(priorEnd.getFullYear(), priorEnd.getMonth() - 1, 1);
-  const prior3Start = new Date(priorEnd.getFullYear(), priorEnd.getMonth() - 3, 1);
-
-  // 2-week settled fortnight: the 14 days ending at the settled-month boundary, vs the same 14 days
-  // ~52 weeks (364 days) earlier. Mirrors the baked series_weekly 2wk chip in spirit (approximate,
-  // day-aligned rather than Monday-aligned — the emerging signals are a live approximation).
-  const daysBack = (d, n) => { const x = new Date(d); x.setDate(x.getDate() - n); return x; };
-  const last2Start = daysBack(lastEnd, 14);
-  const prior2End = daysBack(lastEnd, 364);
-  const prior2Start = daysBack(prior2End, 14);
-
-  const fmt = d => d.toISOString().slice(0, 10);
-  const base = `https://data.sf.gov/resource/wg3w-h783.json`;
-
-  const countQuery = (start, end) => {
-    const where = `${sig.where} AND police_district='${district}' AND incident_date>='${fmt(start)}' AND incident_date<'${fmt(end)}'`;
-    return `${base}?$select=count(*)&$where=${encodeURIComponent(where)}`;
-  };
-  const count = res => parseInt(res[0]?.count || 0, 10);
-
-  try {
-    const [last1Res, prior1Res, last3Res, prior3Res, last2Res, prior2Res] = await Promise.all([
-      fetch(countQuery(last1Start, lastEnd)).then(r => r.json()),
-      fetch(countQuery(prior1Start, priorEnd)).then(r => r.json()),
-      fetch(countQuery(last3Start, lastEnd)).then(r => r.json()),
-      fetch(countQuery(prior3Start, priorEnd)).then(r => r.json()),
-      fetch(countQuery(last2Start, lastEnd)).then(r => r.json()),
-      fetch(countQuery(prior2Start, prior2End)).then(r => r.json()),
-    ]);
-
-    const last1 = count(last1Res), prior1 = count(prior1Res);
-    const last3 = count(last3Res), prior3 = count(prior3Res);
-    const last2 = count(last2Res), prior2 = count(prior2Res);
-    // All windows end at the latest settled month; 1-mo/3-mo YoY month-aligned, 2wk YoY 14-day-aligned.
-    return {
-      last1, prior1, change1mo: pctChange(last1, prior1),
-      last3, prior3, change3mo: pctChange(last3, prior3),
-      last2, prior2, change2wk: pctChange(last2, prior2),
-    };
-  } catch (e) {
-    console.error(`Failed to fetch ${signalKey} for ${district}:`, e);
-    return null;
-  }
+// The emerging indicators retain the trailing 14 days ending at the two-month settlement boundary.
+function tickerRanges(id,key) {
+  const data = aggregatesData[id];
+  const lag = data.signals[key]?.settles ?? !!data.latest_settled_month;
+  const emerging = EMERGING_SIGNALS.has(key);
+  const month = emerging ? shiftMonth(data.generated.slice(0,7),-3)
+    : lag ? data.latest_settled_month : data.latest_complete_month;
+  const end = emerging ? shiftMonth(month,1)+'-01'
+    : shiftDay(lag ? data.latest_settled_week : data.latest_complete_week,7);
+  const prior = shiftMonth(month,-12);
+  return [[shiftDay(end,-14),end], [shiftDay(end,-378),shiftDay(end,-364)],
+    period(month),period(prior),period(shiftMonth(month,-2),month),period(shiftMonth(prior,-2),prior)];
 }
 
-async function loadEmergingSignals() {
-  const tasks = [];
-  for (const district of DISTRICTS) {
-    const kr3 = DISTRICT_KR3[district];
-    if (kr3 && EMERGING_SIGNALS[kr3.signal]) {
-      tasks.push(
-        fetchEmergingSignal(kr3.signal, district).then(data => {
-          if (data) emergingSignalsCache[`${kr3.signal}_${district}`] = data;
-        })
-      );
-    }
-  }
-  await Promise.allSettled(tasks);
+function openCoverage() {
+  const section = document.getElementById('location-coverage');
+  section.open = true;
+  section.querySelector('summary').focus({ preventScroll: true });
+  section.scrollIntoView({ block: 'start' });
+}
+
+const reportDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+function renderMeasureCounts(id, { signal, label }) {
+  const data = locationData[id];
+  const metric = data.metrics[signal];
+  const fmt = n => n.toLocaleString('en-US');
+  const estimates = n => n ? `, including ${fmt(n)} located by address or intersection` : '';
+  const periods = tickerRanges(id, signal).map(([start, end]) => {
+    const span = [start, end < metric.end ? end : metric.end];
+    const dates = reportDate.formatRange(new Date(start), new Date(shiftDay(span[1], -1)));
+    const r = reconcile(data, signal, currentDistrict, span);
+    const local = isCitywide(currentDistrict) ? '' :
+      `${fmt(r.count)} in the ${esc(currentDistrict)} district${estimates(r.inferred)}.<br>`;
+    const excluded = [
+      r.missing && `${fmt(r.missing)} with no reliable location`,
+      r.outside && `${fmt(r.outside)} outside all 10 districts`,
+    ].filter(Boolean);
+    const city = r.eligible
+      ? `Citywide totals include ${fmt(r.included)} of ${fmt(r.eligible)} (${(100 * r.included / r.eligible).toFixed(1)}%)${estimates(r.recovered)}.`
+      : 'There were no reports citywide for these dates.';
+    return `<li><strong>${dates}</strong><br>${local}
+      ${city} ${excluded.length ? 'Excluded citywide · ' + excluded.join(' and ') + '.' : ''}<br>
+      <a href="${inputUrl(metric, span)}" target="_blank" rel="noopener">Total before location checks ↗</a> ·
+      <a href="${inputUrl(metric, span, null, true)}" target="_blank" rel="noopener">Original records (up to 50,000) ↗</a></li>`;
+  });
+  return `<details class="location-coverage">
+    <summary>${esc(label)}</summary>
+    ${signal === 'encampment' ? `<p>For 311 reports without usable coordinates, the location can come from an
+      <a href="https://data.sf.gov/d/3mea-di5p" target="_blank" rel="noopener">address</a> or
+      <a href="https://data.sf.gov/d/jfxm-zeee" target="_blank" rel="noopener">intersection</a>.
+      The match must be unique, exact and at least 50 meters inside a district, with no conflicting ZIP code.
+      These estimated locations were most common in 2023 and 2024.
+      The city changed its 311 reporting categories in June 2025.</p>` : ''}
+    <p>The counts use <a href="https://data.sf.gov/d/${metric.dataset}" target="_blank" rel="noopener">DataSF records</a>
+      from ${reportDate.format(new Date(metric.retrieved))}. The live records may have changed since then.</p>
+    ${['2 weeks', '1 month', '3 months'].map((length, i) =>
+      `<strong>${length} compared with a year earlier</strong><ul>${periods[2*i]}${periods[2*i+1]}</ul>`).join('')}
+  </details>`;
+}
+
+function renderTickerCoverage() {
+  const host = document.getElementById('coverage-metrics');
+  // Keep expanded metrics intact when saved interventions finish loading or are edited.
+  if (!locationData.theft || host.dataset.district === currentDistrict) return;
+  const okrs = getOKRsForDistrict(currentDistrict);
+  const rows = okrs.flatMap(o => o.krs.map(kr => renderMeasureCounts(o.id, kr)));
+  const mapDate = reportDate.format(new Date(locationData.theft.reference.retrieved));
+  host.innerHTML = rows.join('') + `<p><a href="./shared/data/police_districts.geojson" target="_blank" rel="noopener">Download the district map</a>.
+    The map and address files were downloaded on ${mapDate}.</p>`;
+  host.dataset.district = currentDistrict;
+  if (location.hash === '#location-coverage') openCoverage();
 }
 
 // Saved hypotheses — always live from the Worker. Fetched independently of the main render so a Worker
@@ -842,6 +849,7 @@ async function loadEmergingSignals() {
 async function loadSaved(container) {
   try {
     savedInterventions = await listInterventions();
+    savedInterventionsLoaded = true;
   } catch (e) {
     console.warn('saved interventions unavailable —', e.message);
     return;   // table degrades to curated (TSV) rows only
@@ -849,56 +857,22 @@ async function loadSaved(container) {
   render(container);
 }
 
-// Homepage methodology — the three district KR#3 "emerging signals" are the ONLY numbers computed
-// here (live, in-browser) rather than on a dashboard with its own footnotes. Expose each one's dataset,
-// filter, and a runnable monthly-series query so the district-card badges are traceable too. The baked
-// KR tickers (drug/unhoused/theft) defer to their dashboards, which carry the full provenance.
 function renderMethodology() {
   const host = document.getElementById('home-methodology');
   if (!host) return;
-  const DS = 'wg3w-h783';
-  const q = soql => `https://data.sf.gov/resource/${DS}.json?${new URLSearchParams({ '$query': soql })}`;
-  // Monthly counts for the signal in one district — the series both the 1-mo and 3-mo YoY badges derive from.
-  const monthly = (where, district) => q(
-    `SELECT date_trunc_ym(incident_date) AS month, count(*) AS n `
-    + `WHERE (${where}) AND police_district='${district}' `
-    + `GROUP BY month ORDER BY month`);
-  const rows = DISTRICTS
-    .map(d => ({ d, kr3: DISTRICT_KR3[d] }))
-    .filter(x => x.kr3 && EMERGING_SIGNALS[x.kr3.signal])
-    .map(({ d, kr3 }) => {
-      const where = EMERGING_SIGNALS[kr3.signal].where;
-      return `<li><strong>${kr3.label} — ${d}.</strong> `
-        + `Change vs. the same period a year ago (last complete month, and last 3 months). `
-        + `Filter <code>${esc(where)}</code>, scoped to <code>police_district='${d}'</code>. `
-        + `<a href="${monthly(where, d)}" target="_blank" rel="noopener">run the monthly series ↗</a></li>`;
-    }).join('');
-  host.innerHTML =
-    `<details class="home-methodology__d">`
-    + `<summary>Sources &amp; method</summary>`
-    + `<p>Each KR card shows three year-over-year change chips — <strong>2wk</strong>, <strong>1mo</strong>, `
-    + `and <strong>3mo</strong> — each comparing the most recent period against the same period a year `
-    + `earlier. Year-over-year comparison controls for seasonality (theft and street activity swing with `
-    + `the calendar), so a chip isolates the real change rather than the time of year.</p>`
-    + `<p>The chips read the latest <strong>settled</strong> period — the most recent fully-approved window, `
-    + `not the calendar-latest. Some sources lag: SFPD incident reports (theft, and the emerging signals `
-    + `below) appear only after supervisor approval (~2 months), and drug-dealer arrests settle ~1 month. `
-    + `For those signals the <strong>2wk</strong> chip reflects the latest settled fortnight, which sits `
-    + `several weeks in the past; creation-stamped signals (community 911 calls, homelessness reports) `
-    + `have no lag, so their 2-week chip is genuinely the last two weeks.</p>`
-    + `<p>Two-week windows are small. A 2wk chip marked <strong>~</strong> is built on a year-ago `
-    + `fortnight below our usual reliability floor (${TWO_WK_MIN_BASE} reports) — we still show it for `
-    + `freshness, but read it as directional, not precise. And where a KR is an emerging signal fetched `
-    + `live, its 2wk chip uses a trailing-14-day window aligned to the day, so it can differ slightly from `
-    + `the baked chips' Monday-aligned fortnights.</p>`
-    + `<p>Each objective's monthly figures (the <strong>1mo</strong> and <strong>3mo</strong> chips) are `
-    + `computed on its own dashboard — open a dashboard to see the dataset and the exact query behind them. `
-    + `The <strong>2wk</strong> chip uses that same dataset and filter rolled up into weekly (Monday-start) `
-    + `buckets; the dashboards show the monthly view, so the fortnight isn't displayed there directly. `
-    + `The one exception is the third KR on each `
-    + `district's property-&amp;-crime card (an emerging local issue), computed live here from the SFPD `
-    + `incident dataset (<a href="https://data.sf.gov/d/${DS}" target="_blank" rel="noopener">${DS}</a>):</p>`
-    + `<ul class="home-methodology__list">${rows}</ul>`;
+  host.innerHTML = `<details class="home-methodology__d"><summary>Sources &amp; method</summary>
+    <p>Open “How reports are counted using the 2026 police district map” above to see the dates, counts and source records for each measure.
+    A report on a shared boundary counts once, in the district with the lower ID number.
+    Applying the same map to every year can change previously published totals.</p>
+    <p>Percent change is the change in reports divided by the earlier count, expressed as a percentage.
+    The 1-month and 3-month figures compare the same calendar months a year apart.
+    The 2-week figures compare 14 days with the same weekdays 52 weeks earlier.
+    A ~ means there were fewer than ${TWO_WK_MIN_BASE} reports in the earlier two weeks, so a small change can look large.</p>
+    <p>Dates vary because some reports take longer to arrive. The weekly updates for fraud, dog bites and street robbery
+    skip the two most recent full months of SFPD incident reports.
+    The 2-week count ends on the last day of the month shown.</p>
+    <p>On this page, 911 homeless complaints include only calls classified as “Homeless Complaint.”
+    The unhoused dashboard also groups these calls with “Sit/Lie Enforcement.”</p></details>`;
 }
 
 async function init() {
@@ -906,9 +880,6 @@ async function init() {
   if (!container) return;
 
   try {
-    // Gate first paint on LOCAL files only (TSV + baked aggregates.json). Live Socrata
-    // (emerging signals) and the Worker (saved) are slow/external — kept out of this
-    // barrier so the districts block paints fast and doesn't jump. See docs/plan-layout-shift.md.
     const [interventionsRes] = await Promise.all([
       fetch('./data/interventions.tsv'),
       loadAggregates(),
@@ -925,7 +896,17 @@ async function init() {
     // Fill fixed-size slots after first paint — no layout shift:
     // - emerging signals update the theft KR3 badge (already rendered as a sized "—")
     // - saved interventions append into the height-reserved table
-    loadEmergingSignals().then(() => render(container));
+    Promise.all(['theft','drug','unhoused'].map(async id => {
+      const data = await loadLocations(id);
+      if (data.generated !== aggregatesData[id]?.generated) throw Error('Mismatched snapshot for '+id);
+      return [id,data];
+    })).then(pairs => {
+      Object.assign(locationData,Object.fromEntries(pairs));
+      render(container);
+    }).catch(e => {
+      document.getElementById('coverage-metrics').textContent = 'Report counts are unavailable. Please reload the page to try again.';
+      console.warn('Coverage unavailable',e.message);
+    });
     loadSaved(container);   // fire-and-forget; re-renders the table when the saved items arrive
 
     window.addEventListener('popstate', () => {
