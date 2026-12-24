@@ -1,0 +1,131 @@
+/* The chart and map share one selected period. Keep the two map dates
+   visible even when the preset buttons wrap onto a second line. */
+.hotspot-periods {
+  padding: .85rem 1rem;
+  margin-bottom: 1rem;
+  background: var(--bg);
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+  font-size: .85rem;
+}
+.period-row {
+  display: grid;
+  grid-template-columns: 7rem 1fr auto;
+  align-items: center;
+  gap: .4rem .75rem;
+}
+.period-row + .period-row { margin-top: .55rem; }
+.period-label { font-weight: 700; }
+.period-dates { font-variant-numeric: tabular-nums; font-size: .83rem; }
+.period-options { display: flex; flex-wrap: wrap; gap: .3rem; }
+.hotspot-periods .seg {
+  padding: .38rem .75rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--c-line);
+}
+.hotspot-periods .seg:disabled { color: var(--muted); background: transparent; cursor: not-allowed; }
+.hotspot-periods .seg:hover:enabled { border-color: var(--c-blue); }
+.hotspot-periods .seg.is-active, #scrubber-presets .seg.is-active {
+  color: #fff; background: #205ab4; border-color: transparent;
+}
+.wa-dark .hotspot-periods .seg.is-active, .wa-dark #scrubber-presets .seg.is-active {
+  color: #0f172a; background: #93c5fd;
+}
+.period-hint:not(:empty), .period-error:not(:empty) {
+  display: block; margin-top: .6rem; color: var(--muted); font-size: .8rem;
+}
+#period-editor {
+  display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+  border-top: 1px solid var(--c-line); padding-top: .75rem; margin-top: .75rem;
+}
+#period-editor select {
+  display: inline-block; width: auto; font: inherit; appearance: auto;
+  border: 1px solid var(--c-line); border-radius: 6px;
+  color: var(--text); background: var(--surface); padding: .42rem .45rem;
+}
+#period-editor .period-error:not(:empty) { flex-basis: 100%; color: var(--text); margin: 0; }
+/* The table doubles as the legend. Line styles and markers distinguish
+   the periods even where their monthly totals coincide. */
+.leaflet-popup-content {
+  --series-selected: #03669c;
+  --series-comparison: #99420b;
+}
+.wa-dark .leaflet-popup-content {
+  --series-selected: #71d5ff;
+  --series-comparison: #fdba74;
+}
+.series-selected { color: var(--series-selected); }
+.series-comparison { color: var(--series-comparison); }
+.block-rates, .breakdown-table {
+  width: 100%; margin: 0; border-collapse: collapse; font-variant-numeric: tabular-nums;
+}
+.block-rates { margin-top: .55rem; font-size: .76rem; }
+:is(.block-rates, .breakdown-table) :is(th, td) {
+  background: transparent; border: 0; text-align: right; vertical-align: middle;
+  padding: .15rem 0 .15rem .25rem; white-space: nowrap;
+}
+:is(.block-rates, .breakdown-table) th:first-child { text-align: left; }
+:is(.block-rates, .breakdown-table) thead th:first-child { padding-left: 0; }
+:is(.block-rates, .breakdown-table) thead { color: var(--muted); font-size: .7rem; }
+.block-rates tbody th {
+  position: relative; padding-left: 1.55rem; font-weight: 600; white-space: normal;
+}
+.block-rates i {
+  position: absolute; left: 0; top: 50%; width: 1.15rem; border-top: 2px solid;
+}
+.block-rates .series-comparison i { border-top-style: dashed; }
+.block-chart { margin: .35rem 0; }
+.spark { display: block; width: 100%; height: auto; font-size: 11px; }
+.spark text { fill: currentColor; }
+.spark-grid { color: var(--muted); }
+.spark-grid line { stroke: var(--c-line); }
+.spark polyline { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.spark polyline.series-comparison { stroke-dasharray: 5 4; }
+.spark circle.series-comparison { fill: var(--surface); stroke: currentColor; stroke-width: 1.7; }
+.spark circle.series-selected { fill: currentColor; }
+.block-change { font-size: .78rem; line-height: 1.4; }
+@media (max-width: 390px) {
+  .block-rates { font-size: .7rem; }
+  .block-rates tbody th { padding-left: 1.1rem; }
+  .block-rates i { width: .85rem; }
+}
+.map-tod-filter .map-tod-chip, .cell-details__filter .tod-chip {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  height: auto; min-height: 2.5rem; gap: 0; line-height: 1.35; padding-block: .3rem;
+}
+.tod-chip small, .map-tod-chip small { font-size: .7rem; white-space: nowrap; }
+.cell-details__filter:has(.tod-chip) {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem;
+}
+.cell-details__filter:has(.tod-chip:nth-child(odd):last-child) {
+  grid-template-columns: minmax(2.7rem, .55fr) repeat(2, minmax(0, 1fr));
+}
+.cell-details__filter:has(.tod-chip:nth-child(5)) .tod-chip:first-child { grid-row: span 2; }
+.cell-details__breakdown { padding-bottom: .3rem; }
+.breakdown-table { font-size: .72rem; }
+.breakdown-table tbody th { padding-left: 0; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+.breakdown-table td { width: 1%; padding-left: .5rem; }
+.breakdown-bar {
+  display: inline-block; vertical-align: middle; width: 32px; height: 5px;
+  margin-right: .55rem; background: var(--c-line); border-radius: 3px;
+}
+.breakdown-bar::after {
+  content: ''; display: block; height: 100%; width: var(--pct); background: var(--c-orange); border-radius: inherit;
+}
+.breakdown-count { display: inline-block; min-width: 1.5rem; font-weight: 600; }
+@media (max-width: 980px) {
+  .period-row { grid-template-columns: 1fr auto; }
+  .period-options { grid-row: 2; grid-column: 1 / -1; }
+  .period-row + .period-row { margin-top: .85rem; }
+}
+@media (max-width: 620px) {
+  .hotspot-periods { padding: .75rem; }
+  .hotspot-periods .seg { white-space: normal; padding: .4rem .65rem; }
+  .period-row { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .period-options { order: 1; width: 100%; }
+  .period-dates { font-size: .78rem; }
+  #period-editor .period-label { flex-basis: 100%; }
+  #period-editor label { flex: 1 1 40%; }
+  #period-editor select { display: block; width: 100%; margin-top: .2rem; }
+}

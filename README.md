@@ -2,9 +2,45 @@
 
 A set of static, data-backed **OKR dashboards** for San Francisco neighborhood-safety interventions,
 plus a self-serve hypothesis-checking tool. The goal: track whether the city's neighborhood
-interventions are actually moving the numbers that matter, using public SF OpenData. Every number ties
-back to a runnable [Socrata](https://data.sf.gov) query; the dashboards are pre-baked JSON (no live
-calls at view time), built offline from Python.
+interventions are actually moving the numbers that matter, using public SF OpenData. The three dashboards use
+[October 2026 police districts for every period](#how-reports-are-assigned-to-police-districts).
+Reader-facing links connect eligible [DataSF](https://data.sf.gov) inputs to mapped totals, estimated
+locations and exclusions. The separate recent-activity maps query DataSF at view time.
+
+See [Dashboard design principles](docs/design-principles.md) for the distinction between
+performance measures and supporting context on the Drug Activity dashboard.
+
+## How reports are assigned to police districts
+
+The homepage and all three dashboards use the same [October 2026 district map](shared/data/police_districts.geojson)
+for every year. This keeps the areas comparable over time. The source district label can reflect
+older boundaries, so it never determines placement, even when coordinates are missing.
+
+| Location in the source record | How the report counts |
+|---|---|
+| Valid coordinates inside a district | Count it in that district, even if the source says `Out of SF` or names another district. |
+| Coordinates on a shared boundary | Count it once in the district with the lowest official ID. |
+| Valid coordinates outside all ten districts | Exclude it from district and citywide totals. A local address or district label cannot override the coordinates. |
+| Missing or invalid coordinates | Exclude it from both totals unless it qualifies for the 311 exception below. |
+
+If source coordinate fields conflict or district interiors overlap at a point, the build stops for review.
+
+**311 exception.** Only the combined 311 encampment and unhoused measure and its encampment-only
+subset allow an estimated location. The address or intersection must match exactly one location
+in the reference files after normalization. The ZIP code must not conflict, and the location
+must be at least 50 meters inside a district. Estimates count in totals and hotspot calculations.
+Individual map records require source coordinates. Police reports and dispatch records have no
+address or district-label fallback.
+
+**Citywide is the sum of the ten districts.** For each measure and period, the source count before
+location checks equals the citywide total plus reports without a reliable location and reports
+outside the map. The location notes show these exclusions separately. Check both periods when
+comparing counts because the share of reports with usable locations can change.
+
+Review the [placement rules](shared/build/recovery.mjs), [boundary checks](shared/geography.js)
+and [assignment code](shared/build/assign.mjs). The [migration review](docs/district-boundaries/analysis-2026-12-22.md)
+documents the original comparison. With the build caches present, run `node validation/replay.mjs`
+to check the assignments independently.
 
 ## Run it locally
 
@@ -26,8 +62,8 @@ Safety Pod — OKR Dashboards"* — at `http://localhost:8090/`. It links the li
 
 | Tool | Path | What it is | Plan |
 |------|------|-----------|------|
-| **Drug activity** | [`/drug/`](drug/) | Drug activity by district — community 911 reports (↓) + dealer arrests (↑), arrest-composition, displacement map, **time scrubber** | [drug/plan.md](drug/plan.md) · [plan-scrubber.md](drug/plan-scrubber.md) |
-| **Unhoused presence** | [`/unhoused/`](unhoused/) | Encampment (311) + 911 unhoused calls by district, HSOC response, displacement map, **time scrubber** | [unhoused/plan.md](unhoused/plan.md) |
+| **Drug activity** | [`/drug/`](drug/) | Drug-related dispatch records (↓) and dealer arrests (↑), monthly offense charts and hotspot map | [drug/plan.md](drug/plan.md) · [Dispatch sources](docs/dispatch-sources.md) |
+| **Unhoused presence** | [`/unhoused/`](unhoused/) | 311 reports and unhoused dispatch records by district, dispatch records routed through HSOC and hotspot map | [unhoused/plan.md](unhoused/plan.md) · [Dispatch sources](docs/dispatch-sources.md) |
 | **Theft** | [`/theft/`](theft/) | Theft reported by merchants (victim-reported), arrests as context | [theft/plan.md](theft/plan.md) |
 | **Muni stops & shelters** | [`/stops/`](stops/) | Any Muni stop: 311 encampment, 311 shelter maintenance, 911 unhoused, 911 drug at the stop vs. neighbours + routes/boardings/walk-to-next-stop; leadership concern-list overlay | [stops/plan.md](stops/plan.md) |
 | **OKR map** | [`/okr-map/`](okr-map/) | Draft mapping of the OKR spreadsheet → dashboards | — |
@@ -53,7 +89,7 @@ validation/                 ← build invariants, classifier parity, source↔da
 
 ## Refreshing the data
 
-The dashboards ship **pre-baked JSON** rebuilt offline from Socrata (stdlib Python 3, anonymous
+The dashboards ship **pre-baked JSON** rebuilt offline from Socrata (Python 3.12, Node 24, curl, anonymous
 read-only GETs — no token, no `pip install`). To bring everything current:
 
 1. **Rebuild each dashboard** using its own pipeline (see the "Refresh the data" section in each
@@ -61,10 +97,11 @@ read-only GETs — no token, no `pip install`). To bring everything current:
    (`01_pull → 02_assign → 03_rollup → 04_transitions → 05_markers`, run from `<dash>/build/`);
    [`theft/`](theft/README.md) is a single `python3 theft/build/build.py`.
 2. **The homepage auto-follows — no separate step.** [`index.html`](index.html) / [`js/app.js`](js/app.js)
-   fetch each dashboard's `data/aggregates.json` live, and the district cards' emerging signals are
-   fetched live in-browser. Rebuilding the three dashboards refreshes the homepage.
+   read the three sets of aggregates and location summaries. Fraud, street robbery and dog bites
+   follow the weekly theft refresh. Raw extracts stay in ignored build caches.
 3. **Validate** (see [Checks](#checks) below): `validate_build.py`, `parity.mjs {drug,unhoused}`,
-   `trace.py {drug,unhoused}`, then `npm run test:all`.
+   `node --test validation/geography.test.mjs` and `node validation/replay.mjs`. Run
+   `python3 validation/trace.py <dashboard> --fresh` for drug, unhoused and theft, then the browser suites.
 4. **On any validation mismatch, stop and report** (source drift or an unexplained count cliff) before
    committing — don't auto-commit a partial refresh.
 
@@ -83,10 +120,16 @@ Settings → Actions → General → enable "Allow GitHub Actions to create and 
 
 ## Checks
 
+Run `npm run review:copy` to flag dense sentences, jargon and claims worth checking
+on the homepage, dashboards and tools. Use `npm run review:copy -- theft` for one page.
+The check reads the default view in Chromium, including descriptions generated by the
+data build. It suggests passages for a human to review. It cannot identify who wrote
+them or verify claims, and it does not block deployment.
+
 ```bash
 python3 validation/validate_build.py        # data invariants + transitions↔aggregates axis alignment
 node validation/parity.mjs drug             # client classifier == baked Python oracle (also: unhoused)
-python3 validation/trace.py drug            # re-derive headline numbers from the declared Socrata query
+python3 validation/trace.py drug            # check eligible counts before geographic exclusions
 npx playwright test --project=drug          # e2e for one dashboard (also: unhoused, theft, homepage, hypothesis)
 npm test                                     # everything: all e2e projects + build invariants + parity
 ```

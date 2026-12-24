@@ -1,22 +1,9 @@
-"""Stage 2 · transition classifier — per-intersection hot/cold on the fixed Lurie split (D11/D12).
+"""Build monthly block and district counts for the Drug Activity hotspot map.
 
-For each presence signal, canonicalize reports to ~block cells and classify each cell by comparing
-its PRE-Lurie monthly rate (2023-01 → 2024-12) to its "hot now" rate (last 3 complete months):
-
-  • persistent  — hot before AND still hot now (and not a big drop)
-  • cooled      — was hot (pre-Lurie OR a post-Lurie spike) and is now meaningfully lower
-                  (this folds in "emerged post-Lurie then cooled", per the plan)
-  • emerged     — cold before, hot now
-
-Built on the PRESENCE signals only (encampment + the 911 group), never the enforcement/HSOC signal (D8).
-No settling buffer (D13): "now" runs right up to the latest complete month.
-
-Reads  build/cache/<signal>_assigned.json   (date, lat, lng, district — already in the 4 districts)
-Writes unhoused/data/transitions/<key>.json — [{lat,lng,district,category,preRate,nowRate,...}, …]
-                                              + a summary block the page shows.
-
-Thresholds are TUNABLE (D12): a min-event floor + a hot monthly-rate + a cooled drop-fraction.
-Re-run and eyeball the printed category counts; adjust HOT_RATE / FLOOR / COOL_FRAC to taste.
+The saved categories compare 2023–24 with the last three months for validation.
+The browser applies the same rules to the periods and hours the reader selects.
+Cooling requires both a local decline and a decline relative to the district.
+See shared/classify.js and docs/hotspot-cooling.md.
 """
 import datetime
 import json
@@ -120,11 +107,11 @@ def classify(key, latest, nowset, summary):
     for r in recs:
         cy = round(r["lat"], CELL_DECIMALS)
         cx = round(r["lng"], CELL_DECIMALS)
-        c = cells[(cy, cx)]
+        c = cells[(cy, cx, r["district"])]
         c["lat"] += r["lat"]; c["lng"] += r["lng"]; c["n"] += 1; c["dist"] = r["district"]
         det = r.get("detail") or {}
         loc = det.get("intersection_name") or det.get("address")
-        if loc:
+        if loc and not r["recovered"]:
             c["names"][clean_loc(loc)] += 1
         ym = r["ym"]
         b = tod_bucket(r.get("hour"))
@@ -149,7 +136,7 @@ def classify(key, latest, nowset, summary):
     hot = HOT_RATE[key]
     out = []
     counts = defaultdict(int)
-    for (cy, cx), c in cells.items():
+    for (cy, cx, district), c in cells.items():
         # Window-INDEPENDENT inclusion (D7): emit every block with enough ALL-TIME volume to ever be a
         # hotspot in some scrubbed window, not just those hot under the fixed Lurie split. The browser
         # reclassifies these against any window from their `monthly` array (classify.js).
@@ -166,19 +153,18 @@ def classify(key, latest, nowset, summary):
         if c["pre"] + c["now"] >= FLOOR:
             hot_before = pre_rate >= hot
             hot_now = now_rate >= hot
-            if hot_before or hot_now:
-                rose = now_rate > expected * (1 + BAND)     # grew faster than its district
-                fell = now_rate < expected * (1 - BAND)     # grew slower / shrank vs its district
-                if hot_now and not hot_before:
-                    cat = "emerged" if rose else None        # newly hot AND outpaced the district tide
-                elif fell and (hot_before or now_rate < hot):
-                    cat = "cooled"                           # was hot, fell relative to its district
-                elif hot_before and hot_now:
-                    cat = "persistent"                       # stayed hot, roughly tracking its district
+            if hot_before:
+                if now_rate < pre_rate and now_rate < expected * (1 - BAND):
+                    cat = "cooled"
+                elif hot_now:
+                    cat = "persistent"
+            elif hot_now and now_rate > expected * (1 + BAND):
+                cat = "emerged"
         if cat:
             counts[cat] += 1
 
         out.append({
+            "grid": f"{district}/{cy}/{cx}",
             "lat": round(c["lat"] / c["n"], 5),
             "lng": round(c["lng"] / c["n"], 5),
             "name": c["names"].most_common(1)[0][0] if c["names"] else None,  # most-reported spot in the cell

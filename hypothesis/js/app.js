@@ -7,7 +7,10 @@
 // ──────────────────────────────────────────────────────────────────────
 
 import { DATAPOINTS, LEVERS } from './datapoints.js';
-import { fetchEvents, datasetLabel, ROW_CAP } from './soda.js';
+import { sfDate as todayISO, interventionDate } from '../../shared/sf-calendar.js';
+import { DISTRICTS } from '../../shared/districts.js';
+import { pinDistrictLookup } from '../../shared/intervention-district.js';
+import { fetchEvents, datasetLabel, countQuery } from './soda.js';
 import { bucketSeries, chooseGranularity, analyzeWindow, detectWindowStart, addDays, daysBetween } from './analyze.js';
 import { renderChart } from './chart.js';
 import { initPicker, renderEvents } from './map.js';
@@ -16,12 +19,11 @@ import { createFullIntervention, updateIntervention, getIntervention, photoSrc, 
 
 // Page & Buchanan — NE corner of Koshland Park (exact intersection point).
 const KOSHLAND = { lat: 37.77346, lng: -122.42736 };
-const DEFAULT_DATE = '2026-05-13';
+const DEFAULT_DATE = todayISO();
 const FULL_START = '2023-01-01';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const $ = id => document.getElementById(id);
-const todayISO = () => new Date().toISOString().slice(0, 10);
 const fmtNice = iso => { const [y, m, d] = iso.split('-'); return `${MONTHS[+m - 1]} ${+d}, ${y}`; };
 const fmtMonthYear = ym => { const [y, m] = ym.split('-'); return `${MONTHS[+m - 1]} ${y}`; };
 
@@ -32,6 +34,8 @@ let hasRun = false;
 let dateISO = DEFAULT_DATE;
 let dps = [DATAPOINTS[0]];   // selected data points (one panel each)
 let panelData = [];          // per-lever: { dp, color, events, queries }
+let activeRequest;
+let lookupDistrict;
 let runSeq = 0;         // guards against overlapping fetches (latest wins)
 
 // Categorical palette indexed by selection order — reused for each lever's
@@ -67,6 +71,17 @@ let editRecord = null;
 // duplicates. This flag is the authoritative guard; the button state is cosmetic.
 let submitting = false;
 
+function assignPin() {
+  if (viewId || editId || !locSet) return;
+  const field = $('in-district');
+  const district = lookupDistrict?.(loc.lat, loc.lng);
+  field.value = district || '';
+  field.disabled = true;
+  field.hint = district ? 'Assigned from the pin using the 2026 police districts.'
+    : lookupDistrict ? 'Move the pin inside a San Francisco police district.'
+    : 'The district map has not loaded. A district is required to save.';
+}
+
 async function init() {
   await customElements.whenDefined('wa-input');
   await customElements.whenDefined('wa-select');
@@ -78,7 +93,19 @@ async function init() {
   const urlParams = new URLSearchParams(location.search);
   viewId = urlParams.get('view') || urlParams.get('edit');
 
+  $('in-district').innerHTML = DISTRICTS.map(d => `<wa-option value="${d}">${d}</wa-option>`).join('');
   const shared = readParams(); // a shared link overrides the defaults above
+
+  if (!viewId) {
+    fetch(new URL('../../shared/data/police_districts.geojson', import.meta.url))
+      .then(response => {
+        if (!response.ok) throw Error('District map unavailable');
+        return response.json();
+      })
+      .then(geo => { lookupDistrict = pinDistrictLookup(geo); assignPin(); })
+      .catch(() => { $('in-district').hint = 'District map unavailable. Reload before saving a new pin.'; });
+    assignPin();
+  }
 
   // populate the data-point dropdown from the registry (now with all levers)
   const sel = $('in-expect');
@@ -94,12 +121,17 @@ async function init() {
   });
 
   $('in-when').value = dateISO;
-  $('in-when').addEventListener('input', () => { dateISO = $('in-when').value || DEFAULT_DATE; syncURL(); });
+  $('in-when').addEventListener('change', () => {
+    dateISO = $('in-when').value || DEFAULT_DATE;
+    if (hasRun && !$('results').hidden) renderAllWindows(curStart, curEnd, { updateMap: false });
+    syncURL();
+  });
   $('in-what').addEventListener('input', syncURL);
   updateReadout();
   picker = initPicker($('picker-map'), loc, p => {
     loc = p;
     locSet = true;
+    assignPin();
     updateReadout();
     syncURL();
     if (hasRun) run();
@@ -235,7 +267,7 @@ const STATUS_LABELS = {
 };
 // key → label for the lever registry that populates the dropdown.
 const LEVER_LABEL = Object.fromEntries((LEVERS || DATAPOINTS).map(d => [d.key, d.label]));
-const fmtDate = v => { const iso = (v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? fmtNice(iso) : ''; };
+const fmtDate = v => v ? interventionDate(v) : '';
 
 // Render a saved intervention as a read-only definition list. Only fields with a
 // value are emitted — a sparse record shows just its filled-in rows, no blanks.
@@ -317,6 +349,15 @@ async function handleSubmit() {
   if (!locSet) {
     alert('Please drop a pin on the map to set the intervention location.');
     $('picker-map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
+  if (editId && lookupDistrict && district !== lookupDistrict(loc.lat, loc.lng)) {
+    alert('This intervention is filed in ' + district + '. Keep the pin in that district when updating it.');
+    return;
+  }
+  if (!district || district !== lookupDistrict?.(loc.lat, loc.lng)) {
+    alert(lookupDistrict ? 'Place the pin inside a San Francisco police district.' : 'The district map is unavailable. Reload before saving.');
     return;
   }
 
@@ -467,7 +508,7 @@ function readParams() {
   }
   const lat = parseFloat(p.get('lat')), lng = parseFloat(p.get('lng'));
   const hasLatLng = isFinite(lat) && isFinite(lng);
-  if (hasLatLng) loc = { lat, lng };
+  if (hasLatLng) { loc = { lat, lng }; locSet = true; }
   const r = parseInt(p.get('r'), 10);
   if (isFinite(r)) radiusM = Math.min(1000, Math.max(10, Math.round(r / 10) * 10));
   const d = p.get('date'); if (d) dateISO = d;
@@ -475,7 +516,8 @@ function readParams() {
   if (from && to) urlWindow = { start: from, end: to };
   const what = p.get('what'); if (what) $('in-what').value = what;
   // Prefill the district from where the user came (homepage tab) — not an analysis param.
-  const dist = p.get('district'); if (dist) $('in-district').value = dist;
+  const dist = p.get('district');
+  if (DISTRICTS.includes(dist)) $('in-district').value = dist;
   $('radius-slider') && ($('radius-slider').value = radiusM);
   return Boolean(k || hasLatLng || (from && to));
 }
@@ -489,8 +531,12 @@ function syncURL() {
   if (pid) p.set('view', pid);
   p.set('dp', dps.map(d => d.key).join(','));
   const when = $('in-when').value; if (when) p.set('date', when);
-  p.set('lat', loc.lat.toFixed(5));
-  p.set('lng', loc.lng.toFixed(5));
+  if (locSet) {
+    p.set('lat', loc.lat.toFixed(5));
+    p.set('lng', loc.lng.toFixed(5));
+  } else if (DISTRICTS.includes($('in-district').value)) {
+    p.set('district', $('in-district').value);
+  }
   p.set('r', radiusM);
   if (curStart && curEnd) { p.set('from', curStart); p.set('to', curEnd); }
   const what = ($('in-what').value || '').trim(); if (what) p.set('what', what);
@@ -542,7 +588,7 @@ function setDescription() {
 function methodologyPre() {
   return `<p class="method-pre">Every figure on this page comes from a live query to SF OpenData (Socrata), ` +
     `restricted to within <strong>${radiusM} m</strong> of the pin and to reports since <strong>Jan 1, 2023</strong>. ` +
-    `Open a query link to inspect the raw records.</p>`;
+    `The analysis runs through yesterday in San Francisco. Each source loads in pages of up to 5,000 rows. Open the links to inspect the records.</p>`;
 }
 
 // Per-source filtering description + exact live query for one data point.
@@ -550,7 +596,9 @@ function methodologySources(d, queries) {
   return sourcesOf(d).map((src, i) => {
     const q = queries && queries[i];
     const link = q
-      ? `<a href="${q.url}" target="_blank" rel="noopener">▶ Open this exact query on data.sf.gov</a>`
+      ? q.urls.map((url, index) =>
+          `<a href="${url}" target="_blank" rel="noopener">${q.urls.length === 1 ? 'Open this exact query on data.sf.gov' : 'DataSF page ' + (index + 1)}</a>`
+        ).join(' · ')
       : `<span class="method-pending">Run the analysis to generate the live query link.</span>`;
     return `<div class="method-src">
       <div class="method-src__head">${datasetLabel(src.dataset)} <a class="method-ds" href="https://data.sf.gov/d/${src.dataset}" target="_blank" rel="noopener">${src.dataset}</a></div>
@@ -590,38 +638,31 @@ function buildPanels() {
 
 async function run(scroll = false) {
   const myRun = ++runSeq;
+  activeRequest?.abort();
+  const request = activeRequest = new AbortController();
+  $('results').hidden = true;
+  $('methodology-body').innerHTML = allMethodologyHtml();
+  hasRun = true;
   dateISO = $('in-when').value || DEFAULT_DATE;
   if (!dps.length) dps = [DATAPOINTS[0]];
   setStatus('Querying live SF OpenData…', 'loading');
   $('run-btn').loading = true;
   try {
-    const opts = { lat: loc.lat, lng: loc.lng, radiusM: radiusM };
+    const today = todayISO();
+    const opts = { lat: loc.lat, lng: loc.lng, radiusM, endISO: today, signal: request.signal };
     const results = await Promise.all(dps.map(d => fetchEvents(d, opts)));
     if (myRun !== runSeq) return; // a newer run started — discard this stale result
-    panelData = dps.map((d, i) => {
-      const evs = results[i].events;
-      // When a fetch hit the row cap, the oldest loaded day is the truncation
-      // floor — data before it is missing. renderAllWindows warns if the window
-      // starts earlier than this.
-      const earliest = results[i].truncated
-        ? evs.reduce((m, e) => (e.day && (!m || e.day < m)) ? e.day : m, null)
-        : null;
-      return {
-        dp: d,
-        color: LEVER_COLORS[i % LEVER_COLORS.length],
-        events: evs,
-        queries: results[i].queries,
-        truncated: results[i].truncated,
-        earliest,
-      };
-    });
+    panelData = dps.map((dp, i) => ({
+      dp, color: LEVER_COLORS[i % LEVER_COLORS.length], ...results[i], queryArea: {lat: opts.lat, lng: opts.lng, radiusM: opts.radiusM},
+    }));
     const combined = panelData.flatMap(p => p.events); // default window spans all levers
-    const now = todayISO();
+    const lastDay = addDays(today, -1);
     // A shared link carries its own window; otherwise use the smart default.
     const fromURL = urlWindow;
     const ws = fromURL || detectWindowStart(combined, dateISO, FULL_START);
-    const winStart = ws.start;
-    const winEnd = (fromURL && fromURL.end) || now;
+    const winEnd = fromURL?.end < lastDay ? fromURL.end : lastDay;
+    const winStart = ws.start < FULL_START ? FULL_START : ws.start;
+    if (winStart > winEnd) throw Error('The requested period has no complete San Francisco days in the available history.');
     urlWindow = null; // consumed — later re-runs (e.g. radius change) recompute the default
 
     $('results').hidden = false;
@@ -631,20 +672,27 @@ async function run(scroll = false) {
     $('methodology-body').innerHTML = allMethodologyHtml(qByKey);
     $('chart-note').innerHTML = `Sources &amp; exact queries: <a href="#methodology">How this is measured ↓</a>`;
 
-    await setupSlider(now, winStart, winEnd);
+    await setupSlider(lastDay, winStart, winEnd);
+    if (myRun !== runSeq) return;
     renderAllWindows(winStart, winEnd, { updateMap: true, recenter: true });
     $('range-suggest').textContent = fromURL
-      ? `Showing the shared report’s saved date range. Drag the handles to change.`
+      ? (winEnd !== fromURL.end || winStart !== fromURL.start
+        ? 'The shared range was limited to complete San Francisco days since January 2023.'
+        : 'Showing the shared report’s saved date range. Drag the handles to change.')
       : ws.method === 'regime'
         ? `Default range starts at the detected rise in activity (~${fmtMonthYear(ws.onsetMonth)}) so the before/after isn't diluted by quiet history. Drag the handles to change.`
         : `Default range = recent window (signal too sparse to detect a clear spike). Drag the handles to change.`;
 
-    hasRun = true;
     clearStatus();
     syncURL();
     if (scroll) $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
-    if (myRun === runSeq) setStatus(`Couldn't load data: ${err.message}`, 'error');
+    request.abort();
+    if (myRun === runSeq) {
+      $('results').hidden = true;
+      panelData = [];
+      setStatus(`Comparison unavailable. ${err.message}`, 'error');
+    }
   } finally {
     if (myRun === runSeq) $('run-btn').loading = false;
   }
@@ -679,23 +727,22 @@ async function setupSlider(nowISO, startDay, endDay = nowISO) {
 // Render every lever panel (chart + verdict + stat cards) over the same window,
 // then draw the one shared color-coded map from all panels' windowed events.
 function renderAllWindows(startDay, endDay, { updateMap = true, recenter = false } = {}) {
-  if (endDay <= startDay) endDay = addDays(startDay, 1);
+  if (endDay < startDay) startDay = endDay;
   curStart = startDay; curEnd = endDay; // remember the window for the shareable URL
   const gran = chooseGranularity(startDay, endDay);
   const host = $('panels');
 
+  let hasPartial = false;
   panelData.forEach((p, i) => {
-    const series = bucketSeries(p.events, startDay, endDay, gran);
+    const series = bucketSeries(p.events, startDay, endDay, gran, dateISO);
+    hasPartial ||= series.some(s => s.partial);
     renderChart(host.querySelector(`[data-chart="${i}"]`), series,
       { interventionISO: dateISO, breaks: p.dp.breaks, noun: p.dp.noun, title: p.dp.title });
     // D12 — the slider window is the analysis window; verdict + stats recompute live.
     const w = analyzeWindow(p.events, dateISO, startDay, endDay);
-    let vhtml = verdictHtml(w, p.dp);
-    if (p.truncated && p.earliest && curStart < p.earliest) {
-      vhtml += `<div class="verdict-warn">⚠ This lever hit the ${ROW_CAP.toLocaleString()}-record query cap, so only reports since <strong>${fmtNice(p.earliest)}</strong> are loaded at this radius. Earlier reports in the selected range are missing — narrow the radius or shorten the date range for a complete before/after.</div>`;
-    }
+    const vhtml = verdictHtml(w, p.dp);
     host.querySelector(`[data-verdict="${i}"]`).innerHTML = vhtml;
-    host.querySelector(`[data-stats="${i}"]`).innerHTML = statCards(w, p.dp);
+    host.querySelector(`[data-stats="${i}"]`).innerHTML = statCards(w, p.dp, p.queryArea);
   });
 
   if (updateMap) {
@@ -711,7 +758,8 @@ function renderAllWindows(startDay, endDay, { updateMap = true, recenter = false
   }
 
   const granLabel = gran === 'day' ? 'daily' : gran === 'week' ? 'weekly' : 'monthly';
-  $('range-readout').textContent = `${fmtNice(startDay)} – ${fmtNice(endDay)} · ${granLabel} bars`;
+  $('range-readout').textContent = `${fmtNice(startDay)} – ${fmtNice(endDay)} · ${granLabel} bars` +
+    (hasPartial ? ' · Faded bars cover part of a ' + gran + '.' : '');
 }
 
 function verdictHtml(w, dp) {
@@ -720,7 +768,9 @@ function verdictHtml(w, dp) {
 
   // Anchor the summary to the intervention date
   let html;
-  if (pctValue !== null) {
+  if (!w.preDays || !w.postDays) {
+    html = 'A rate comparison needs at least one complete day before the intervention and one on or after it.';
+  } else if (pctValue !== null) {
     html = `Since this intervention was logged on <strong>${fmtNice(dateISO)}</strong>, ` +
       `${dp.noun || 'report'}s within ${radiusM} m are <strong>${dirWord} ${pctValue}%</strong> ` +
       `vs. the ${w.preDays} day${w.preDays === 1 ? '' : 's'} before it ` +
@@ -733,7 +783,9 @@ function verdictHtml(w, dp) {
 
   html += `<div class="verdict-note">Observational data only — compare carefully with the timeline above.</div>`;
 
-  if (!w.interventionInWindow) {
+  if (dateISO >= todayISO()) {
+    html += '<div class="verdict-warn">Only complete San Francisco days are included. Check again after the start date has ended.</div>';
+  } else if (!w.interventionInWindow) {
     html += `<div class="verdict-warn">⚠ The intervention date (${fmtNice(dateISO)}) is outside the selected range — widen the date slider to span it for a before/after comparison.</div>`;
   } else if (w.shortWindow) {
     html += `<div class="verdict-warn">⚠ Short post-intervention window (${w.postDays} days). Too little data yet for a confident before/after read — interpret with caution.</div>`;
@@ -754,17 +806,28 @@ function verdictHtml(w, dp) {
   return html;
 }
 
-function statCards(w, dp) {
-  const pctLabel = isFinite(w.pct) ? `${w.pct > 0 ? '+' : ''}${w.pct.toFixed(0)}%` : '—';
-  const dirSub = w.direction === 'down' ? 'fewer per day' : w.direction === 'up' ? 'more per day' : 'no change';
+function statCards(w, dp, area) {
+  const split = addDays(w.windowStart, w.preDays);
+  function verify(i) {
+    if (i > 1 || !(i ? w.postDays : w.preDays)) return '';
+    const start = i ? split : w.windowStart;
+    const end = i ? addDays(w.windowEnd, 1) : split;
+    const links = (dp.sources || [dp]).map(src =>
+      `<a href="${countQuery(src, area, start, end)}" target="_blank" rel="noopener"
+          aria-label="Check ${i ? 'after' : 'before'} count on DataSF for ${datasetLabel(src.dataset)} from ${start} through ${addDays(end, -1)}">${datasetLabel(src.dataset)} ↗</a>`);
+    return `<span class="stat__sub">Check count · ${links.join(' + ')}</span>`;
+  }
+  const available = w.preDays > 0 && w.postDays > 0;
+  const pctLabel = available && isFinite(w.pct) ? `${w.pct > 0 ? '+' : ''}${w.pct.toFixed(0)}%` : '—';
+  const dirSub = !available ? 'Missing comparison days' : w.direction === 'down' ? 'fewer per day' : w.direction === 'up' ? 'more per day' : 'no change';
   const cards = [
-    [`Before · ${w.preDays} days`, w.pre, `≈${w.preRate.toFixed(1)} / 30 days`],
-    [`After · ${w.postDays} days`, w.post, `≈${w.postRate.toFixed(1)} / 30 days`],
+    [`Before · ${w.preDays} days`, w.preDays ? w.pre : '—', w.preDays ? `≈${w.preRate.toFixed(1)} / 30 days` : 'No complete days'],
+    [`After · ${w.postDays} days`, w.postDays ? w.post : '—', w.postDays ? `≈${w.postRate.toFixed(1)} / 30 days` : 'No complete days'],
     ['Rate change', pctLabel, dirSub],
     ['In view', w.total, `${dp.noun}s in selected range`],
   ];
   return cards
-    .map(([l, v, s]) => `<div class="stat"><span class="stat__label">${l}</span><span class="stat__value">${v}</span><span class="stat__sub">${s}</span></div>`)
+    .map(([l, v, s], i) => `<div class="stat"><span class="stat__label">${l}</span><span class="stat__value">${v}</span><span class="stat__sub">${s}</span>${verify(i)}</div>`)
     .join('');
 }
 

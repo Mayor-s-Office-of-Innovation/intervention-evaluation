@@ -1,6 +1,6 @@
 // OKR mapping diagram — hand-rolled SVG cubic-bezier wires (no library).
 // Left = draft OKRs from the planning spreadsheet; right = the three dashboard
-// OKRs. Wires are colored by their target dashboard; hover any node to trace.
+// OKRs. Hover or focus a goal to trace its connections.
 
 const DRAFTS = [
   { id: 'd1', html: 'Reduce drug activity in <em>Hayes Hotspots</em>' },
@@ -32,11 +32,12 @@ const $ = id => document.getElementById(id);
 
 // ── render nodes ──
 $('draft-col').innerHTML = DRAFTS.map(d =>
-  `<div class="node node--draft" id="n-${d.id}" data-id="${d.id}">${d.html}</div>`).join('');
+  `<div class="node node--draft" id="n-${d.id}" data-id="${d.id}" tabindex="0"
+        role="group" aria-labelledby="label-${d.id}"><span id="label-${d.id}">${d.html}</span></div>`).join('');
 
 $('okr-col').innerHTML = OKRS.map(o =>
   `<a class="node node--okr" id="n-${o.id}" data-id="${o.id}" href="${o.href}" style="--accent:${o.accent}">
-     <span class="node__dot"></span><span>${o.text}</span><span class="node__go" aria-hidden="true">↗</span>
+     <span class="node__dot"></span><span class="node__label" id="label-${o.id}">${o.text}</span><span class="node__go" aria-hidden="true">↗</span>
    </a>`).join('');
 
 $('legend').innerHTML = OKRS.map(o =>
@@ -68,12 +69,12 @@ function draw() {
   for (const w of wires) {
     const a = anchor($('n-' + w.from), 'right', box);
     const b = anchor($('n-' + w.to),   'left',  box);
-    const dx = Math.max(48, (b.x - a.x) * 0.5);          // horizontal control-point reach
+    const dx = (b.x - a.x) * 0.5;          // horizontal control-point reach
     w.p.setAttribute('d', `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`);
   }
 }
 
-// ── hover: trace an item's connections ──
+// ── Trace the same connections visually and in each goal’s description. ──
 function neighbors(id) {
   const set = new Set([id]);
   for (const w of wires) {
@@ -82,7 +83,7 @@ function neighbors(id) {
   }
   return set;
 }
-function focus(id) {
+function highlightConnections(id) {
   stage.classList.toggle('has-focus', !!id);
   const lit = id ? neighbors(id) : null;
   for (const w of wires)
@@ -93,10 +94,16 @@ function focus(id) {
 
 document.querySelectorAll('.node').forEach(n => {
   const id = n.dataset.id;
-  n.addEventListener('mouseenter', () => focus(id));
-  n.addEventListener('mouseleave', () => focus(null));
-  n.addEventListener('focusin',    () => focus(id));
-  n.addEventListener('focusout',   () => focus(null));
+  const draft = n.classList.contains('node--draft');
+  const related = [...neighbors(id)].filter(other => other !== id);
+  n.setAttribute('aria-describedby', [
+    draft ? 'to-goals' : 'from-goals', ...related.map(other => 'label-' + other),
+  ].join(' '));
+  n.addEventListener('mouseenter', () => highlightConnections(id));
+  n.addEventListener('mouseleave', () =>
+    highlightConnections(stage.querySelector('.node:focus-visible')?.dataset.id));
+  n.addEventListener('focusin', () => highlightConnections(id));
+  n.addEventListener('focusout', () => highlightConnections(null));
 });
 
 // ── keep wires aligned through layout changes ──

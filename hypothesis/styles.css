@@ -69,9 +69,9 @@ a { color: var(--c-blue); }
 .app-header {
   background: var(--c-slate);
   color: #fff;
-  padding: 2rem 1.25rem;
+  padding: 2rem 0;
 }
-.app-header__inner { max-width: 1040px; margin: 0 auto; }
+.app-header__inner { max-width: 1040px; margin: 0 auto; padding-inline: 1.25rem; }
 .app-header__eyebrow {
   text-transform: uppercase;
   letter-spacing: .08em;
@@ -113,9 +113,10 @@ a { color: var(--c-blue); }
   padding-top: 1.25rem;
 }
 /* Asterisk on required fields' labels (wa-* expose the label as a part). */
+.req-field::part(form-control-label) { display: block; text-wrap: balance; }
 .req-field::part(form-control-label)::after,
 .req-label::after {
-  content: ' *';
+  content: '\00a0*';
   color: var(--c-red, #ef4444);
   font-weight: 700;
 }
@@ -242,6 +243,7 @@ html.wa-dark .map-legend__dot { border-color: rgba(255, 255, 255, .25); }
 .chart-axis text { fill: var(--c-gray); font-size: 11px; }
 .chart-bar { fill: var(--c-blue); }
 .chart-bar--post { fill: #93c5fd; }
+.chart-bar--partial { opacity: .55; }
 .chart-marker { stroke: var(--c-red); stroke-width: 2; stroke-dasharray: 4 3; }
 .chart-marker-label { fill: var(--c-red); font-size: 11px; font-weight: 600; }
 .chart-break { stroke: var(--c-gray, #6b7280); stroke-width: 1.5; stroke-dasharray: 1 4; }

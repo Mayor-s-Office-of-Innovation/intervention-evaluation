@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────────────────────────
-// Hand-rolled SVG chart (zero deps), styled to the root tool's look.
+// Hand-rolled SVG chart, styled to the root tool's look.
 // Monthly bars for the focused series + optional overlay lines:
 //   • trailing-12-month average  (the de-seasonalized "larger trend")
 //   • prior-year ghost           (same-season comparison)
@@ -8,6 +8,8 @@
 // bar for the current partial month. Pure consumer of arrays aligned to `months`.
 // ──────────────────────────────────────────────────────────────────────
 
+import { isCitywide } from './districts.js';
+
 function niceStep(rough) {
   const pow = Math.pow(10, Math.floor(Math.log10(rough)));
   const n = rough / pow;
@@ -15,17 +17,79 @@ function niceStep(rough) {
   return step * pow;
 }
 
-const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_ABBR = MONTHS.map(name => name.slice(0, 3));
+const fmt = n => n.toLocaleString('en-US');
+
+// The bars cover the entire chart. Only the highlighted dates apply to the map.
+export function monthlyChartLabel(measure, area, hours, months) {
+  const scope = isCitywide(area) ? area : `${area} district`;
+  const time = hours === 'day' ? 'day only' : hours === 'night' ? 'night only' : 'all hours';
+  return `${measure} by month, ${scope}, ${time}, ${labelLong(months[0], true)} to ${labelLong(months.at(-1), true)}`;
+}
+
+// Keep the fixed set of measure buttons mounted when the chart changes.
+export function updateChartSelector(host, options, selected, onSelect) {
+  if (!host.childElementCount) {
+    for (const [key, label] of options) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'seg';
+      button.dataset.f = key;
+      button.textContent = label;
+      button.addEventListener('click', () => onSelect(key));
+      host.append(button);
+    }
+  }
+  for (const button of host.children) {
+    const active = button.dataset.f === selected;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+}
+
+// Keep the source counts alongside the line. The map selection never changes the chart's scale.
+export function citywideOverlay(district, values, counts) {
+  const districtPeak = Math.max(...values), cityPeak = Math.max(...counts);
+  const numerator = Math.max(1, districtPeak), denominator = Math.max(1, cityPeak);
+  const factor = numerator / denominator;
+  const zeroPeak = !districtPeak || !cityPeak;
+  return {
+    district, counts, scaled: counts.map(n => n * factor),
+    note: zeroPeak
+      ? 'The dotted line shows the citywide trend. The district has no records for the selected hours.'
+      : 'The dotted citywide line is scaled to match the district’s highest monthly count so you can compare trends.',
+    method: `<p class="citywide-scale"><strong>How the citywide line is drawn</strong><br>
+      Across the full chart for the selected hours, the highest monthly count was ${fmt(districtPeak)} in ${district}
+      and ${fmt(cityPeak)} citywide. ${zeroPeak ? 'The scale uses 1 for a peak of zero.' : ''}
+      Each point on the dotted line is the citywide count for that month multiplied by
+      <strong>${fmt(numerator)} ÷ ${fmt(denominator)}</strong>. Hover over a month to see the actual counts.</p>`,
+  };
+}
+
 const labelFor = ym => {
   const [y, m] = ym.split('-').map(Number);
   return m === 1 ? String(y) : MONTH_ABBR[m - 1];
 };
 
+// Leave room for four-digit years and keep ticks on the same months each year.
+function monthLabelStep(count, innerW) {
+  const capacity = Math.max(1, Math.min(14, Math.floor(innerW / 44)));
+  const step = Math.ceil(count / capacity);
+  return [1, 2, 3, 4, 6, 12].find(n => n >= step) ?? 12 * Math.ceil(step / 12);
+}
+
 export function renderChart(host, model) {
   if (host._chartRO) host._chartRO.disconnect();
-  const draw = () => paint(host, model);
-  draw();
-  const ro = new ResizeObserver(draw);
+  // ResizeObserver fires on first observation and on height-only changes.
+  // Replacing the SVG on those callbacks discards the user's active hover.
+  let width = host.clientWidth;
+  paint(host, model);
+  const ro = new ResizeObserver(() => {
+    if (width === host.clientWidth) return;
+    width = host.clientWidth;
+    paint(host, model);
+  });
   ro.observe(host);
   host._chartRO = ro;
 }
@@ -45,26 +109,38 @@ function linePath(values, x, y, band, yMax) {
 
 function paint(host, model) {
   const { months, values, partialIdx, unsettledFromIdx, overlays = {}, breaks = [], noun = 'report',
-          window: win, onBrush, maxSel, minWin = 3 } = model;
-  const W = Math.max(320, host.clientWidth || 900);
-  const H = 340;
-  const M = { top: 18, right: 16, bottom: 42, left: 44 };
+          window: win, onBrush, minSel = 0, maxSel, minWin = 3 } = model;
+  // Small multiples share a scale and use a caption in place of a repeated legend.
+  const { compact = false, scaleMax = 0, chartLabel } = model;
+  const W = Math.max(compact ? 220 : 320, host.clientWidth || 900);
+  const H = compact ? 128 : 340;
+  const M = compact ? { top: 9, right: 14, bottom: 24, left: 36 }
+                    : { top: 18, right: 16, bottom: 42, left: 44 };
   const innerW = W - M.left - M.right;
   const innerH = H - M.top - M.bottom;
   if (!months.length) { host.innerHTML = ''; return; }
 
   // y-axis from bars + any visible overlay lines (so lines don't clip)
-  const lineVals = [overlays.trend, overlays.priorYear, overlays.citywideScaled]
-    .filter(Boolean).flat().filter(v => v != null);
-  const maxN = Math.max(1, ...values, ...lineVals);
-  const step = niceStep(maxN / 4);
+  const { citywide } = overlays;
+  // Keep provisional counts visible as bars. All comparison lines end at
+  // the same full, settled month so the last point has a comparable base.
+  const end = Math.min(months.length, ...[partialIdx, unsettledFromIdx]
+    .filter(i => Number.isInteger(i) && i >= 0));
+  const lines = [
+    ['line-prioryear', overlays.priorYear],
+    ['line-citywide', citywide?.scaled],
+    ['line-trend', overlays.trend],
+  ].filter(([, vals]) => vals).map(([cls, vals]) => [cls, vals.slice(0, end)]);
+  const lineVals = lines.flatMap(([, vals]) => vals).filter(v => v != null);
+  const maxN = Math.max(1, scaleMax, ...values, ...lineVals);
+  const step = compact ? Math.max(1, niceStep(maxN / 5)) : niceStep(maxN / 4);
   const yMax = Math.ceil(maxN / step) * step;
   const yTicks = [];
   for (let v = 0; v <= yMax; v += step) yTicks.push(v);
 
   const band = innerW / months.length;
   const barW = Math.max(1, Math.min(band * 0.7, 40));
-  const labelStep = Math.ceil(months.length / 14);
+  const labelStep = monthLabelStep(months.length, innerW);
   const x = i => M.left + i * band;
   const y = v => M.top + innerH - (v / yMax) * innerH;
   const idxOfMonth = ym => months.indexOf(ym);
@@ -95,7 +171,7 @@ function paint(host, model) {
   if (hasUnsettled) {
     const ux = x(unsettledFromIdx);
     parts.push(`<rect class="chart-unsettled" x="${ux.toFixed(1)}" y="${M.top}" width="${Math.max(0, M.left + innerW - ux).toFixed(1)}" height="${innerH}"/>`);
-    parts.push(`<text class="chart-unsettled-label" x="${Math.min(M.left + innerW - 3, ux + 4).toFixed(1)}" y="${M.top + 12}" text-anchor="start">still settling</text>`);
+    parts.push(`<text class="chart-unsettled-label" x="${M.left + innerW}" y="${M.top - 5}" text-anchor="end">still settling</text>`);
   }
 
   // bars (current partial month faint; bars outside the active window dimmed)
@@ -111,10 +187,6 @@ function paint(host, model) {
 
   // overlay lines — each gets a white/surface "casing" underneath so it stays
   // legible over the bars (including coloured district bars). Trend drawn last (on top).
-  const lines = [];
-  if (overlays.priorYear) lines.push(['line-prioryear', overlays.priorYear]);
-  if (overlays.citywideScaled) lines.push(['line-citywide', overlays.citywideScaled]);
-  if (overlays.trend) lines.push(['line-trend', overlays.trend]);
   const linePaths = lines.map(([cls, vals]) => [cls, linePath(vals, x, y, band, yMax)]);
   for (const [, d] of linePaths) parts.push(`<path class="line-casing" d="${d}"/>`);
   for (const [cls, d] of linePaths) parts.push(`<path class="${cls}" d="${d}"/>`);
@@ -146,56 +218,80 @@ function paint(host, model) {
   // legend — only the series actually drawn (bars + whichever overlay lines exist).
   // Swatches reuse the chart's stroke/fill classes so colour + dash pattern match exactly.
   const legend = [['bar', `Monthly ${noun}s`]];
+  if (end < months.length) legend.push(['partial', hasUnsettled ? 'Partial or still settling' : 'Partial month']);
   if (overlays.trend) legend.push(['line-trend', '12-mo average (trend)']);
   if (overlays.priorYear) legend.push(['line-prioryear', 'A year earlier']);
-  if (overlays.citywideScaled) legend.push(['line-citywide', 'Citywide (scaled)']);
-  const legendHTML =
+  if (citywide) legend.push(['line-citywide', 'Citywide (scaled)']);
+  const legendHTML = compact ? '' :
     `<div class="chart-legend">${legend.map(([k, lab]) =>
       `<span class="cl-item">${legendSwatch(k)}<span>${lab}</span></span>`).join('')}</div>`;
 
   host.innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${noun} reports over time">${parts.join('')}</svg>` +
+    `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img">${parts.join('')}</svg>` +
     legendHTML +
+    (citywide ? `<small class="chart-scale-note repro-note">${citywide.note}</small>` : '') +
     `<div class="chart-tip" hidden></div>`;
+  const svg = host.querySelector('svg');
+  svg.setAttribute('aria-label', chartLabel || `Monthly ${noun}s`);
+  const description = [];
+  if (hasWin) description.push(`Highlighted for the map from ${labelLong(months[win.lo], true)} to ${labelLong(months[win.hi], true)}.`);
+  if (hasUnsettled) description.push(`Counts from ${labelLong(months[unsettledFromIdx], true)} may still change.`);
+  if (months[partialIdx]) description.push(`${labelLong(months[partialIdx], true)} is a partial month.`);
+  if (description.length) svg.setAttribute('aria-description', description.join(' '));
 
+  // At narrow widths a drag handle can cover a whole bar. Resolve its month
+  // from the pointer position, using the same coordinates as the date selection.
+  const monthAt = clientX => {
+    const r = svg.getBoundingClientRect();
+    const sx = (clientX - r.left) * (W / r.width);
+    return Math.floor((sx - M.left) / band);
+  };
   const tip = host.querySelector('.chart-tip');
-  host.querySelectorAll('rect[data-i]').forEach(rect => {
-    rect.addEventListener('mouseenter', () => {
-      const i = +rect.dataset.i;
-      const n = values[i];
-      const py = overlays.priorYear?.[i];
-      const partial = i === partialIdx ? ' (partial)' : '';
-      const pyLine = py != null ? `<br>${py} a year earlier` : '';
-      tip.innerHTML = `<strong>${labelLong(months[i])}${partial}</strong>${n} ${noun}${n === 1 ? '' : 's'}${pyLine}`;
-      tip.style.left = `${x(i) + band / 2}px`;
-      tip.style.top = `${y(Math.min(n, yMax)) - 8}px`;
-      tip.hidden = false;
-    });
-    rect.addEventListener('mouseleave', () => { tip.hidden = true; });
+  const bars = svg.querySelectorAll('.chart-bar');
+  const count = v => `${fmt(v)} ${noun}${v === 1 ? '' : 's'}`;
+  let shown;
+  svg.addEventListener('mousemove', e => {
+    if (e.buttons || !e.target.matches('rect[data-i], .chart-handle')) {
+      tip.hidden = true;
+      return;
+    }
+    const i = e.target.hasAttribute('data-i') ? +e.target.dataset.i : monthAt(e.clientX);
+    if (i < 0 || i >= months.length) { tip.hidden = true; return; }
+    if (shown === i && !tip.hidden) return;
+    shown = i;
+    const n = values[i], py = i < end ? overlays.priorYear?.[i] : null;
+    const partial = i === partialIdx ? ' (partial)' : i >= end ? ' (still settling)' : '';
+    const heading = `<strong>${labelLong(months[i], !!citywide)}${partial}</strong>`;
+    tip.innerHTML = heading + (citywide
+      ? `${citywide.district} · ${count(n)}` +
+        (py != null ? `<br>A year earlier · ${count(py)}` : '') +
+        `<br>Citywide · ${count(citywide.counts[i])}`
+      : `${n} ${noun}${n === 1 ? '' : 's'}` + (py != null ? `<br>${py} a year earlier` : ''));
+    tip.hidden = false;
+    const bounds = host.getBoundingClientRect(), bar = bars[i].getBoundingClientRect();
+    const center = bar.left - bounds.left + bar.width / 2;
+    const half = tip.offsetWidth / 2;
+    tip.style.left = `${Math.max(half, Math.min(bounds.width - half, center))}px`;
+    tip.style.top = `${bar.top - bounds.top - 8}px`;
   });
+  svg.addEventListener('mouseleave', () => { tip.hidden = true; });
 
   if (onBrush && hasWin)
-    wireBrush(host, { Mleft: M.left, band, W, top: M.top, innerH,
+    wireBrush(svg, { Mleft: M.left, band, monthAt, minSel,
                       maxSel: Number.isInteger(maxSel) ? maxSel : months.length - 1, minWin, onBrush, win, tip });
 }
 
 // ── chart-as-scrubber: drag across the plot to set a new window; drag an edge handle to nudge it.
 // Updates the band/handles live (cheap DOM writes — no repaint); fires onBrush(lo,hi,committed).
-function wireBrush(host, geom) {
-  const { Mleft, band, W, top, innerH, maxSel, minWin, onBrush, tip } = geom;
-  const svg = host.querySelector('svg');
-  if (!svg) return;
+function wireBrush(svg, geom) {
+  const { Mleft, band, monthAt, minSel, maxSel, minWin, onBrush, tip } = geom;
   let win = { ...geom.win };
   const bandRect = svg.querySelector('[data-brush="band"]');
   const edges = svg.querySelectorAll('.chart-window-edge');
   const handle = e => svg.querySelector(`rect.chart-handle[data-brush="${e}"]`);
   const grip = e => svg.querySelector(`line.chart-handle-grip[data-brush="${e}"]`);
   const xOf = i => Mleft + i * band;
-  const idxAt = clientX => {
-    const r = svg.getBoundingClientRect();
-    const sx = (clientX - r.left) * (W / r.width);
-    return Math.max(0, Math.min(maxSel, Math.floor((sx - Mleft) / band)));
-  };
+  const idxAt = clientX => Math.max(minSel, Math.min(maxSel, monthAt(clientX)));
   const redraw = () => {
     const wx = xOf(win.lo), ex = xOf(win.hi + 1);
     bandRect?.setAttribute('x', wx.toFixed(1));
@@ -215,8 +311,10 @@ function wireBrush(host, geom) {
     else if (mode === 'hi') win = { lo: win.lo, hi: Math.max(i, win.lo) };
     else win = { lo: Math.min(anchor, i), hi: Math.max(anchor, i) };
     if (win.hi - win.lo + 1 < minWin) {                  // enforce the min-window guard
-      if (mode === 'lo') win.lo = Math.max(0, win.hi - (minWin - 1));
-      else win.hi = Math.min(maxSel, win.lo + (minWin - 1));
+      if (mode === 'lo' || win.lo + minWin - 1 > maxSel) {
+        win.lo = Math.max(minSel, win.hi - minWin + 1);
+      }
+      win.hi = win.lo + minWin - 1;
     }
     redraw();
     onBrush(win.lo, win.hi, false);
@@ -242,6 +340,8 @@ function wireBrush(host, geom) {
 // Tiny legend swatch: a bar pair for the focused series, or a mini line that
 // reuses the matching stroke class (so dashes/colour stay in sync with the chart).
 function legendSwatch(kind) {
+  if (kind === 'partial')
+    return '<svg class="cl-sw" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true"><rect class="chart-bar chart-bar--partial" x="8" y="3" width="6" height="7" rx="1"/></svg>';
   if (kind === 'bar')
     return `<svg class="cl-sw" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true">` +
       `<rect class="chart-bar" x="3" y="3" width="6" height="7" rx="1"/>` +
@@ -250,90 +350,7 @@ function legendSwatch(kind) {
     `<line class="${kind}" x1="1" y1="6" x2="21" y2="6"/></svg>`;
 }
 
-function labelLong(ym) {
+function labelLong(ym, full) {
   const [y, m] = ym.split('-').map(Number);
-  return `${MONTH_ABBR[m - 1]} ${y}`;
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// Stacked monthly bars — used by the "what drug arrests are made of" panel.
-// layers = [{ values:[…aligned to months], color, label }] stacked bottom→top.
-// ──────────────────────────────────────────────────────────────────────
-export function renderStacked(host, model) {
-  if (host._chartRO) host._chartRO.disconnect();
-  const draw = () => paintStacked(host, model);
-  draw();
-  const ro = new ResizeObserver(draw);
-  ro.observe(host);
-  host._chartRO = ro;
-}
-
-function paintStacked(host, model) {
-  const { months, layers, partialIdx } = model;
-  if (!months.length) { host.innerHTML = ''; return; }
-  const W = Math.max(320, host.clientWidth || 900);
-  const H = 320;
-  const M = { top: 16, right: 16, bottom: 42, left: 44 };
-  const innerW = W - M.left - M.right;
-  const innerH = H - M.top - M.bottom;
-
-  const totals = months.map((_, i) => layers.reduce((s, l) => s + (l.values[i] || 0), 0));
-  const maxN = Math.max(1, ...totals);
-  const step = niceStep(maxN / 4);
-  const yMax = Math.ceil(maxN / step) * step;
-  const yTicks = [];
-  for (let v = 0; v <= yMax; v += step) yTicks.push(v);
-
-  const band = innerW / months.length;
-  const barW = Math.max(1, Math.min(band * 0.72, 40));
-  const labelStep = Math.ceil(months.length / 14);
-  const x = i => M.left + i * band;
-  const y = v => M.top + innerH - (v / yMax) * innerH;
-
-  const parts = ['<g class="chart-grid">'];
-  for (const v of yTicks) parts.push(`<line x1="${M.left}" y1="${y(v)}" x2="${M.left + innerW}" y2="${y(v)}"/>`);
-  parts.push('</g><g class="chart-axis">');
-  for (const v of yTicks) parts.push(`<text x="${M.left - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
-  months.forEach((ym, i) => {
-    if (i % labelStep === 0) parts.push(`<text x="${x(i) + band / 2}" y="${M.top + innerH + 16}" text-anchor="middle">${labelFor(ym)}</text>`);
-  });
-  parts.push('</g>');
-
-  months.forEach((ym, i) => {
-    const bx = x(i) + (band - barW) / 2;
-    let acc = 0;
-    const partial = i === partialIdx ? ' chart-stack--partial' : '';
-    layers.forEach(l => {
-      const v = l.values[i] || 0;
-      if (v <= 0) { return; }
-      const yTop = y(acc + v), yBot = y(acc);
-      acc += v;
-      parts.push(`<rect class="chart-stack${partial}" x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, yBot - yTop).toFixed(1)}" fill="${l.color}"/>`);
-    });
-    parts.push(`<rect data-i="${i}" x="${x(i)}" y="${M.top}" width="${band}" height="${innerH}" fill="transparent"/>`);
-  });
-
-  const legendHTML = `<div class="chart-legend">${layers.map(l =>
-    `<span class="cl-item"><svg class="cl-sw" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="${l.color}"/></svg><span>${l.label}</span></span>`).join('')}</div>`;
-
-  host.innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="drug arrest composition over time">${parts.join('')}</svg>` +
-    legendHTML + `<div class="chart-tip" hidden></div>`;
-
-  const tip = host.querySelector('.chart-tip');
-  host.querySelectorAll('rect[data-i]').forEach(rect => {
-    rect.addEventListener('mouseenter', () => {
-      const i = +rect.dataset.i, tot = totals[i];
-      const rows = layers.map(l => {
-        const v = l.values[i] || 0;
-        const pct = tot ? Math.round(v / tot * 100) : 0;
-        return `<br><span style="color:${l.color}">■</span> ${l.label}: ${v} (${pct}%)`;
-      }).join('');
-      tip.innerHTML = `<strong>${labelLong(months[i])}${i === partialIdx ? ' (partial)' : ''}</strong> · ${tot} arrests${rows}`;
-      tip.style.left = `${x(i) + band / 2}px`;
-      tip.style.top = `${y(tot) - 8}px`;
-      tip.hidden = false;
-    });
-    rect.addEventListener('mouseleave', () => { tip.hidden = true; });
-  });
+  return `${(full ? MONTHS : MONTH_ABBR)[m - 1]} ${y}`;
 }

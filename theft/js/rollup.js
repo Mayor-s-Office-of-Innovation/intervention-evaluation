@@ -8,12 +8,14 @@
 // Arrests are SECONDARY CONTEXT (below the chart), not a success target (D11).
 // ──────────────────────────────────────────────────────────────────────
 
+import { trendDirection, smallComparison, MIN_COMPARISON_COUNT } from '../../shared/percent-change.js';
+
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function prettyMonth(ym) {
   const [y, m] = ym.split('-').map(Number);
   return `${MONTH_NAMES[m - 1]} ${y}`;
 }
-export const shortMonth = ym => { const [y, m] = ym.split('-').map(Number); return `${MONTH_NAMES[m - 1]} ${String(y).slice(2)}`; };
+export const shortMonth = prettyMonth;
 export const monthIndex = (agg, ym) => agg.months.indexOf(ym);
 
 /** Sum of the 12 months ending at idx (inclusive); null if <12 months available. */
@@ -50,40 +52,28 @@ export function compareToAverage(series, idx) {
   for (let i = 0; i <= idx; i++) s += series[i] || 0;
   const avg = (idx + 1) > 0 ? s / (idx + 1) : 0;
   const cur = series[idx];
-  return { cur, avg, pct: avg ? (cur - avg) / avg : null };
+  return { cur, avg, pct: s ? (cur * (idx + 1) - s) / s : null };
 }
-
-/** Northern's share of the citywide total over the trailing 12 months ending at idx. */
-export function shareAt(nSeries, cSeries, idx) {
-  const n = trailing12Sum(nSeries, idx), c = trailing12Sum(cSeries, idx);
-  return (n == null || c == null || !c) ? null : n / c;
-}
-
-/** Northern's all-time share (robust baseline — avoids cherry-picking a distorted year). */
-export function shareAllTime(nSeries, cSeries) {
-  const n = nSeries.reduce((a, b) => a + b, 0), c = cSeries.reduce((a, b) => a + b, 0);
-  return c ? n / c : null;
-}
-
-export const fmtSharePct = x => (x == null ? '—' : `${Math.round(x * 100)}%`);
-
-const THRESH = 0.05; // ±5% — below this we treat a move as "flat" given the noise
-const sign = pct => (pct == null ? 0 : pct <= -THRESH ? -1 : pct >= THRESH ? 1 : 0);
 
 /** Per-metric coloring: business reports are good when DOWN. 'good' | 'bad' | 'flat'. */
 export function reportTone(pct) {
-  const s = sign(pct);
+  const s = trendDirection(pct);
   return s === 0 ? 'flat' : s < 0 ? 'good' : 'bad';
 }
 
 /** Headline verdict, based on the de-noised 12-month trend of reports. `noun` lets a non-merchant
  *  signal (e.g. vehicle theft, reported by owners not businesses) read correctly. */
-export function trendVerdict(pct, noun = 'thefts reported by businesses') {
-  const s = sign(pct);
-  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
-  if (s < 0) return { label: 'Improving', tone: 'good', text: `Fewer ${noun} over the past year.` };
-  if (s > 0) return { label: 'Worsening', tone: 'bad', text: `More ${noun} over the past year.` };
-  return { label: 'Little change', tone: 'flat', text: `${Noun} held about flat over the past year.` };
+export function annualRating(trend, noun) {
+  return trend.prior != null && smallComparison(trend.cur, trend.prior)
+    ? { tone: 'flat', label: 'Low counts', text: `At least one year had fewer than ${MIN_COMPARISON_COUNT} reports.` }
+    : trendVerdict(trend.pct, noun);
 }
 
-export const fmtPct = x => (x == null ? '—' : `${x >= 0 ? '▲' : '▼'} ${Math.abs(x * 100).toFixed(0)}%`);
+export function trendVerdict(pct, noun = 'open theft reports') {
+  if (pct == null) return { label: 'No comparison', tone: 'flat', text: 'No percentage change is available for these two years.' };
+  const s = trendDirection(pct);
+  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
+  if (s < 0) return { label: 'Falling', tone: 'good', text: `Fewer ${noun} over the past year.` };
+  if (s > 0) return { label: 'Rising', tone: 'bad', text: `More ${noun} over the past year.` };
+  return { label: 'Little change', tone: 'flat', text: `${Noun} changed little over the past year.` };
+}

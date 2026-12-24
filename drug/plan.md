@@ -324,6 +324,11 @@ drug/
 
 ## 7. Decisions locked
 
+**December 23, 2026 clarification.** The [Drug Activity design principle](../docs/design-principles.md#drug-activity)
+explains how D3 and D9 apply to the homepage and dashboard. D9 supersedes the description
+of dealer enforcement as context in D2 and D4. Paraphernalia remains supporting context
+in **Behind the arrest count**, below the maps.
+
 | # | Decision | Rationale |
 |---|----------|-----------|
 | D1 | **Headline signal = `cfs_drug` (CFS Suspicious Person, drug-noted), emergent-map's 🔴 channel verbatim.** | User's explicit ask. ~95% drug-confidence, citizen-perception, enforcement-robust. The clean measure of the *problem*. |
@@ -429,6 +434,10 @@ methodology sections). Not yet wired into the constellation index / deployed.
 
 ## 9. Changelog
 
+- **2026-12-23 (Behind the arrest count)** — Replaced the stacked chart described in §11 with
+  three separate histories through the latest settled month. An incident can involve several
+  offenses, so adding the groups double-counted some incidents. The two headline measures
+  are unchanged. See the [correction record](../docs/drug-enforcement-breakdown.md).
 - **2026-06-13 (map marker fixes)** — Zoom-in markers: (1) surfaced the **drug-match notes**
   (`call_type_original_notes`/`call_type_final_notes`) in the overlay so a "Suspicious Person" call shows WHY
   it counts as drug activity; (2) **grouped co-located reports** into one count marker (CFS snaps coords to the

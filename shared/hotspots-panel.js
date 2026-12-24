@@ -87,6 +87,8 @@ export function wireSearch({ containerSel = '#map-search' } = {}) {
           setStatus(r.nearby ? 'None logged at this exact corner — see nearby markers'
                              : 'No tracked activity at this corner');
           break;
+        case 'out-of-district':
+          setStatus('That corner is outside the selected police district area.', true); break;
         case 'none':
           setStatus('No results in SF', true); break;
         default:

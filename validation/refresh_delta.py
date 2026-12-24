@@ -92,6 +92,27 @@ def prev_month(agg, month):
     return None
 
 
+def theft_revisions(review):
+    out = ["", "#### Historical theft revisions"]
+    if review['status'] == 'baseline':
+        return out + [f"First snapshot under `{review['version']}`. No prior comparison."]
+    if review['status'] == 'method changed':
+        return out + ["⚠️ Review changes to the counting rule or map. This refresh starts a new baseline."]
+    flags, coverage = review['flags'], review['coverage']
+    out.append(f"Compared with {review['from']} through incident month {review['through']} "
+               f"under `{review['version']}`. {review['changedCounts']} monthly totals changed. "
+               f"{len(coverage)} measure-months had revised exclusions.")
+    if flags or coverage:
+        out.append(f"⚠️ **Review before merging** · {len(flags)} comparison flags · {len(coverage)} coverage changes. "
+                   "See `revisions` in `theft/data/aggregates.json` for the full list.")
+    for f in sorted(flags, key=lambda f: f['kind'] == 'Monthly reports')[:20]:
+        out.append(f"- {f['district']} · {f['key']} · {f['date']} · {f['kind']} · {f['before']} → {f['after']}")
+    for c in coverage[:5]:
+        out.append(f"- {c['key']} · {c['month']} · missing location {c['missing'][0]} → {c['missing'][1]} "
+                   f"· outside {c['outside'][0]} → {c['outside'][1]}")
+    return out
+
+
 def dashboard_section(name, rel):
     out = [f"### {name}"]
     new = load_new(rel)
@@ -115,6 +136,23 @@ def dashboard_section(name, rel):
         out.append("\n_(could not resolve headline months.)_")
         return "\n".join(out)
 
+    geo_path = rel.replace('aggregates.json', 'locations.json')
+    before, after = load_old(geo_path), load_new(geo_path)
+    out += ['', 'Location coverage for the same months, all districts',
+            '| Signal | Eligible | Estimated | Unresolved | Outside |',
+            '|---|---:|---:|---:|---:|']
+    def volume(snapshot, key):
+        rows = [r for r in snapshot['metrics'][key]['history'] if r[0][:7] in months_to_show]
+        outside = sum(r[12].get('outside', 0) for r in rows)
+        excluded = sum(sum(r[12].values()) for r in rows)
+        return [sum(sum(r[1:11]) for r in rows) + excluded,
+                sum(sum(r[11].values()) for r in rows), excluded-outside, outside]
+    for key in after['metrics']:
+        older = volume(before,key) if before and key in before['metrics'] else [None]*4
+        cells = ['—' if a is None else f'{a:,}' for a in older]
+        changes = [f'{a} → {b:,}' for a,b in zip(cells,volume(after,key))]
+        out.append('| ' + key + ' | ' + ' | '.join(changes) + ' |')
+
     sig_keys = list(new.get("signals", {}).keys())
     header = "| Signal | " + " | ".join(months_to_show) + " |"
     rule = "|" + "---|" * (len(months_to_show) + 1)
@@ -125,6 +163,8 @@ def dashboard_section(name, rel):
         for m in months_to_show:
             cells.append(fmt_cell(citywide_at(old, k, m), citywide_at(new, k, m)))
         out.append(f"| {label} | " + " | ".join(cells) + " |")
+    if name == 'Theft':
+        out.extend(theft_revisions(new['revisions']))
     return "\n".join(out)
 
 
@@ -152,11 +192,16 @@ def stops_section():
     def totals(S, C):
         listed = {r["id"] for r in C["rows"] if r.get("matched")}
         by = {x["id"]: x for x in S["stops"]}
-        return {k: sum((by[i]["t12"].get(k) or 0) for i in listed if i in by) for k in S["signals"]}, len(listed)
+        totals = {}
+        for k in S["signals"]:
+            records = {by[i]["intersection"] if k.startswith("cfs_") else i: by[i]["t12"].get(k)
+                       for i in listed if i in by}
+            totals[k] = sum(v for place, v in records.items() if place and v)
+        return totals, len(listed)
     tn, ln = totals(new_s, new_c)
     to, lo = totals(old_s, old_c) if old_c else ({}, 0)
     w = new_s.get("t12_window", ["?", "?"])
-    out += ["", f"Concern list ({lo} → **{ln}** stops), reports within the trailing 12 months ({w[0]}…{w[1]}), summed over listed stops:", "",
+    out += ["", f"Concern list ({lo} → **{ln}** stops), reports within the trailing 12 months ({w[0]}…{w[1]}), counting each listed stop for 311 and each matched intersection once for dispatch:", "",
             "| Signal | committed → rebuilt |", "|---|---|"]
     for k in new_s["signals"]:
         out.append(f"| {new_p['signals'][k]['label']} | {fmt_cell(to.get(k), tn.get(k))} |")
@@ -168,8 +213,8 @@ def main():
         "## Weekly data refresh",
         "",
         "Citywide headline totals, **committed → freshly rebuilt**, at the latest settled month and the "
-        "month before it. Prior-month moves are late reports settling in (expect small, upward). A ⚠️ "
-        f"marks a swing over {CLIFF_THRESHOLD:.0%} — eyeball it for an upstream cliff before merging.",
+        "month before it. Earlier counts can change when records appear, change or disappear. "
+        f"The tables flag swings over {CLIFF_THRESHOLD:.0%}. The separate theft check also covers older months.",
         "",
     ]
     for name, rel in DASHBOARDS:
@@ -183,8 +228,8 @@ def main():
     except Exception as e:
         parts.append(f"### Muni stops & shelters\n\n⚠️ _delta summary failed: {e!r}_")
     parts.append("")
-    parts.append("---\n_Diff should be limited to `*/data/**` (incl. `stops/data/**`). Merge to deploy; a ⚠️ or an unexplained "
-                 "move is a reason to investigate, not merge._")
+    parts.append("---\n_Expect changes only in `*/data/**`, including `stops/data/**`. "
+                 "Investigate each warning and unexplained change before merging to deploy._")
     print("\n".join(parts))
 
 

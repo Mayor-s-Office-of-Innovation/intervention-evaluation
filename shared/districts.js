@@ -12,8 +12,7 @@ export const DISTRICTS = [
   'Bayview', 'Park', 'Richmond', 'Ingleside', 'Taraval',
 ];
 
-// Citywide is a scope, not a district: the true all-SF aggregate (not a sum
-// of the 10). Every dashboard treats it as a first-class, selectable focus.
+// Citywide is the sum of the ten mapped districts for these dashboards.
 export const CITYWIDE = 'Citywide';
 
 // Homepage picker order: the Citywide scope first, then the 10 districts.
@@ -31,3 +30,22 @@ export function fromHash(hash) {
 }
 
 export const toHash = name => '#' + name.toLowerCase();
+
+// Drug Activity and Unhoused bind their maps and live queries to one district
+// at startup. A fragment-only navigation otherwise leaves that document alive.
+export function initDistrictRoute() {
+  const district = fromHash(location.hash) || 'Northern';
+  let reloading = false;
+  function checkDistrict() {
+    // Clearing the district restores the default. Leave footnote anchors alone.
+    const next = location.hash ? fromHash(location.hash) : 'Northern';
+    if (!next || next === district || reloading) return;
+    reloading = true;
+    location.reload();
+  }
+  // Back can restore both the old query (including a pin) and the district
+  // with only popstate. A direct fragment change can fire both events.
+  window.addEventListener('popstate', checkDistrict);
+  window.addEventListener('hashchange', checkDistrict);
+  return district;
+}

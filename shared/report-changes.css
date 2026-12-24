@@ -1,0 +1,36 @@
+/* Keep the homepage comparisons distinct from changes over consecutive periods. */
+.scard__comparisons {
+  width: 100%; min-width: 0; display: grid; gap: .55rem;
+  border-top: 1px solid var(--c-line); padding-top: .6rem;
+}
+.year-changes, .period-changes {
+  display: flex; flex-direction: column; gap: .25rem; min-width: 0;
+}
+.change-label {
+  font-size: .76rem; font-weight: 600; color: var(--muted, var(--c-flat));
+}
+.comparison-dates {
+  font-size: .71rem; font-weight: 400; text-align: center;
+  color: var(--muted, var(--c-flat));
+}
+.year-tags, .comparison-dates, .scard__comparisons .scard__chips {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem;
+}
+.year-tag, .scard__comparisons .chip {
+  display: flex; justify-content: center; align-items: baseline; gap: .3rem;
+  border-radius: 999px; padding: .2rem .25rem; font-size: .74rem;
+  line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.scard__comparisons .chip__h { margin: 0; }
+.year-tag { font-weight: 500; background: var(--bg, var(--wa-color-surface-lowered)); }
+.year-tag--good { background: #dcfce7; color: #166534; }
+.year-tag--bad { background: #fee2e2; color: #991b1b; }
+.wa-dark .year-tag--good { background: #14532d; color: #86efac; }
+.wa-dark .year-tag--bad { background: #450a0a; color: #fca5a5; }
+.scorecard__comparisons .year-changes { margin-bottom: .85rem; }
+#district-measure { margin: 1.25rem 0; }
+#district-measure h3 { font-size: 1rem; margin: 0 0 .4rem; }
+#district-measure .year-changes { max-width: 28rem; }
+@media (max-width: 400px), (min-width: 561px) and (max-width: 720px) {
+  .year-tag, .scard__comparisons .chip { flex-direction: column; align-items: center; gap: 0; border-radius: .55rem; }
+}

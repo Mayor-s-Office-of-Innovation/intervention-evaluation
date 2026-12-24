@@ -1,22 +1,9 @@
-"""Stage 2 · transition classifier — per-intersection hot/cold on the fixed Lurie split (D11/D12).
+"""Build monthly block and district counts for the Unhoused hotspot map.
 
-For each presence signal, canonicalize reports to ~block cells and classify each cell by comparing
-its PRE-Lurie monthly rate (2023-01 → 2024-12) to its "hot now" rate (last 3 complete months):
-
-  • persistent  — hot before AND still hot now (and not a big drop)
-  • cooled      — was hot (pre-Lurie OR a post-Lurie spike) and is now meaningfully lower
-                  (this folds in "emerged post-Lurie then cooled", per the plan)
-  • emerged     — cold before, hot now
-
-Built on the PRESENCE signals only (encampment + the 911 group), never the enforcement/HSOC signal (D8).
-No settling buffer (D13): "now" runs right up to the latest complete month.
-
-Reads  build/cache/<signal>_assigned.json   (date, lat, lng, district — already in the 4 districts)
-Writes unhoused/data/transitions/<key>.json — [{lat,lng,district,category,preRate,nowRate,...}, …]
-                                              + a summary block the page shows.
-
-Thresholds are TUNABLE (D12): a min-event floor + a hot monthly-rate + a cooled drop-fraction.
-Re-run and eyeball the printed category counts; adjust HOT_RATE / FLOOR / COOL_FRAC to taste.
+The saved categories compare 2023–24 with the last three months for validation.
+The browser applies the same rules to the periods and hours the reader selects.
+Cooling requires both a local decline and a decline relative to the district.
+See shared/classify.js and docs/hotspot-cooling.md.
 """
 import datetime
 import json
@@ -26,14 +13,7 @@ from collections import defaultdict, Counter
 
 from tod import BUCKETS, tod_bucket, TOD_BUCKET_NAMES, tod_granular_bucket
 from signals import SIGNALS, GROUPS, TARGET_DISTRICTS, DISTRICT_LABEL
-
-
-def clean_loc(s):
-    """Normalize a report's location label for the cell popup: CFS intersections use a backslash
-    ('BATTERY ST \\ PINE ST' → 'BATTERY ST / PINE ST'); 311 addresses carry a city/state tail we drop
-    ('150 MAIN ST, SAN FRANCISCO, CA …' → '150 MAIN ST')."""
-    s = str(s).strip().replace(" \\ ", " / ").replace("\\", " / ")
-    return s.split(",")[0].strip()
+from location_label import clean_loc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")
@@ -116,7 +96,7 @@ def load_records(member_keys):
     return recs
 
 
-def classify(key, latest, nowset, summary):
+def classify(key, latest, nowset, summary, direct_only=False):
     recs = load_records(MAP_SIGNALS[key])
     # per cell: pre & now counts + a full monthly histogram (for the popup sparkline);
     # track district so we can normalize against the district "tide".
@@ -141,17 +121,24 @@ def classify(key, latest, nowset, summary):
     # map's time-of-day filter normalizes the cell against the SAME slice of the district tide.
     dist_month_todg = {b: defaultdict(lambda: defaultdict(int)) for b in TOD_BUCKET_NAMES}
     for r in recs:
+        if r["recovered"]:
+            if direct_only:
+                continue
+            # Even a cell with only one inferred location publishes only a coarse center.
+            r["lat"], r["lng"] = round(r["lat"], CELL_DECIMALS), round(r["lng"], CELL_DECIMALS)
         cy = round(r["lat"], CELL_DECIMALS)
         cx = round(r["lng"], CELL_DECIMALS)
-        c = cells[(cy, cx)]
+        c = cells[(cy, cx, r["district"])]
         c["lat"] += r["lat"]; c["lng"] += r["lng"]; c["n"] += 1; c["dist"] = r["district"]
         det = r.get("detail") or {}
         loc = det.get("intersection_name") or det.get("address")
-        if loc:
+        if loc and not r["recovered"]:
             c["names"][clean_loc(loc)] += 1
         ym = r["ym"]
         b = tod_bucket(r.get("hour"))
         gb = tod_granular_bucket(r.get("hour"))
+        if r["recovered"] and ym in MONTHS:
+            c.setdefault("estimated", Counter())[(MONTHS.index(ym), b, gb)] += 1
         c["m"][ym] += 1
         c["m_" + b][ym] += 1
         c["m_tod"][gb][ym] += 1
@@ -175,7 +162,7 @@ def classify(key, latest, nowset, summary):
     hot = HOT_RATE[key]
     out = []
     counts = defaultdict(int)
-    for (cy, cx), c in cells.items():
+    for (cy, cx, district), c in cells.items():
         # Window-INDEPENDENT inclusion (D7): emit every block with enough ALL-TIME volume to ever be a
         # hotspot in some scrubbed window, not just those hot under the fixed Lurie split. The browser
         # reclassifies these against any window from their `monthly` array (classify.js).
@@ -192,19 +179,19 @@ def classify(key, latest, nowset, summary):
         if c["pre"] + c["now"] >= FLOOR:
             hot_before = pre_rate >= hot
             hot_now = now_rate >= hot
-            if hot_before or hot_now:
-                rose = now_rate > expected * (1 + BAND)     # grew faster than its district
-                fell = now_rate < expected * (1 - BAND)     # grew slower / shrank vs its district
-                if hot_now and not hot_before:
-                    cat = "emerged" if rose else None        # newly hot AND outpaced the district tide
-                elif fell and (hot_before or now_rate < hot):
-                    cat = "cooled"                           # was hot, fell relative to its district
-                elif hot_before and hot_now:
-                    cat = "persistent"                       # stayed hot, roughly tracking its district
+            if hot_before:
+                if now_rate < pre_rate and now_rate < expected * (1 - BAND):
+                    cat = "cooled"
+                elif hot_now:
+                    cat = "persistent"
+            elif hot_now and now_rate > expected * (1 + BAND):
+                cat = "emerged"
         if cat:
             counts[cat] += 1
 
         out.append({
+            "grid": f"{district}/{cy}/{cx}",
+            "estimated": [[*group, count] for group, count in sorted(c.get("estimated", {}).items())],
             "lat": round(c["lat"] / c["n"], 5),
             "lng": round(c["lng"] / c["n"], 5),
             "name": c["names"].most_common(1)[0][0] if c["names"] else None,  # most-reported spot in the cell
@@ -305,6 +292,17 @@ if __name__ == "__main__":
     for key in keys:
         print(f"Classifying '{key}' …")
         cells = classify(key, latest, nowset, summary)
+        if key == 'encampment':
+            baseline = classify(key, latest, nowset, {}, direct_only=True)
+            def by_grid(rows):
+                return {c['grid']: c['category'] for c in rows if c['category']}
+            before, after = by_grid(baseline), by_grid(cells)
+            summary[key]['changed_cells'] = [
+                [k, before.get(k, 'none'), after.get(k, 'none')]
+                for k in sorted(before.keys() | after.keys()) if before.get(k) != after.get(k)]
+            summary[key]['recovery_sensitivity'] = dict(Counter(
+                f"{before.get(k, 'none')} → {after.get(k, 'none')}"
+                for k in sorted(before.keys() | after.keys())))
         with open(os.path.join(DATA, "transitions", f"{key}.json"), "w") as f:
             json.dump(cells, f, separators=(",", ":"))
     with open(os.path.join(DATA, "transitions", "_meta.json"), "w") as f:

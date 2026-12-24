@@ -1,16 +1,44 @@
-# Theft from Merchants — Northern District
+# Theft reports by San Francisco police district
 
-A static dashboard tracking **theft against Northern-district businesses** and whether the city is
-reducing it. Each merchant-theft type is read on **two axes** — *theft reported by businesses* (want ↓)
-and *arrests by SFPD* (want ↑) — so the metric can't be faked by dialing enforcement up or down.
+The two goals track reports marked **Open or Active** when filed. District charts
+show reports marked **Cite or Arrest Adult** separately for context.
 
 Two signals (see [`plan.md`](plan.md) for the full design, decisions, and data caveats):
 
-- **Shoplifting** — `Larceny Theft - Shoplifting` (the enforcement-reflexive core signal)
-- **Commercial burglary & robbery** — `Burglary - Commercial` + `Robbery - Commercial`, lumped
+- **Shoplifting** includes `Larceny Theft - Shoplifting`.
+- **Commercial burglary & robbery** combines `Burglary - Commercial` and `Robbery - Commercial`.
 
-The `Theft from Merchant or Library` code is **deliberately excluded** (a fading legacy code) — with a
-visible footnote on the dashboard explaining why.
+The `Theft from Merchant or Library` code alone does not qualify a report for either goal.
+
+## How reports are counted
+
+Count each distinct [SFPD report ID](https://sfdigitalservices.gitbook.io/dataset-explainers/sfpd-incident-report-2018-to-present)
+(`incident_id`) once within each measure, even when several offense rows qualify.
+An initial report and a supplement can share a case number (`incident_number`).
+Each counts if it qualifies. Each report uses its own incident date and location.
+The same rule applies to the shoplifting map, vehicle reports and the local
+fraud, dog bite and street robbery measures. The combined filing-delay sample
+counts a report that appears in both merchant measures once.
+
+See the [correction record and district comparisons](../docs/theft-report-counts.md).
+
+## When late reports change the chart
+
+Both lines use the month of the theft. If police file a qualifying follow-up
+months later, it adds to the count for that earlier month.
+
+The dashboard uses filing delays for open business theft reports in Northern
+to choose a common comparison month. If the estimated share filed for the latest
+full month falls below 98.5%, comparisons move back one month. Publication can
+take longer, so earlier counts can change. The gray shading marks newer months.
+Northern fraud shows provisional counts for both years without a percentage.
+
+The blue citation and arrest line stays dashed for 12 full months after
+each incident month ends. The count below the chart allows two full months of
+follow-up and omits the year-over-year percentage while provisional.
+
+See [open reports and revision checks](../docs/theft-report-revisions.md)
+and [citation and arrest timing](../docs/theft-reporting-delays.md).
 
 ## Launch the dashboard
 
@@ -26,21 +54,25 @@ python3 -m http.server 8090
 
 ## Refresh the data
 
-The page reads pre-baked JSON in [`data/`](data/) produced by the Python build. Stdlib only — no
-`pip install`. Unlike the `districts/` build, there's **no point-in-polygon and no raw-row paging**:
-`wg3w-h783` has a native `police_district` field, so the build fetches pre-aggregated monthly counts
-straight from Socrata.
+The Python 3.12 build uses curl to fetch citywide incident rows and Node 24 to
+[assign the October 2026 districts](../docs/district-boundaries/README.md). It preserves the
+resolution filters. The same pull supplies vehicle detail,
+shoplifting corners, the Northern reporting-lag reference and three additional homepage measures.
 
 ```bash
 cd theft
-python3 build/build.py   # → data/aggregates.json + data/provenance.json
+python3 build/build.py   # → data/{aggregates,provenance,locations,shoplifting-map}.json
+python3 build/build.py --cached  # rebuild from the saved inputs at their original cutoff
+python3 ../validation/refresh_delta.py  # review historical changes against the last commit
 ```
 
 ## Run the tests
 
 ```bash
-# from theft/  (first time: `npx playwright install chromium`)
-npx playwright test --config=playwright.config.js
+# from the repository root
+node validation/locations.mjs theft
+node --test validation/theft-revisions.test.mjs
+npm run test:e2e -- --project=theft --project=homepage
 ```
 
 ## What's where
@@ -53,6 +85,7 @@ npx playwright test --config=playwright.config.js
 | `js/chart.js` | hand-rolled SVG line chart (monthly reported & arrests + 12-mo avg) |
 | `js/app.js` | orchestration: renders the two scorecards + charts + footnotes |
 | `build/signals.py` | the 2 signals + the excluded category |
-| `build/build.py` | data pipeline (aggregated SoQL → committed JSON) |
-| `data/aggregates.json` | per-signal monthly series (reported / arrests / online) for Northern |
+| `build/build.py` | district rollups from the assigned reports |
+| `build/revisions.mjs` | fixed-date comparison with the last committed snapshot |
+| `data/aggregates.json` | monthly and weekly series for all ten districts and citywide |
 | `data/provenance.json` | dataset id, exact filters, axis definitions, the excluded category |

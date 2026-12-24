@@ -26,7 +26,11 @@
 // Access-gated upload Worker is the sole writer (../docs/plan-photo-uploads.md).
 // ──────────────────────────────────────────────────────────────────────────
 
-import DISTRICTS from "./districts.js";   // [{district, rings:[[[lng,lat],…]]}] — 4 target SF districts
+import geo from '../../shared/data/police_districts.geojson';
+import { pinDistrictLookup } from '../../shared/intervention-district.js';
+import { sfDate } from '../../shared/sf-calendar.js';
+
+const pinDistrict = pinDistrictLookup(JSON.parse(geo));
 
 const ACTIVE = "intervention:";
 const DELETED = "deleted:";
@@ -38,32 +42,21 @@ const DISTRICT_PREFIX = {
   Northern: 'NOR',
   Mission: 'MIS',
   Tenderloin: 'TEN',
+  Southern: 'SOU',
+  Bayview: 'BAY',
+  Park: 'PAR',
+  Richmond: 'RIC',
+  Ingleside: 'ING',
+  Taraval: 'TAR',
   Other: 'OTH',
 };
 
 // Valid status values
 const VALID_STATUSES = ['open_in_progress', 'closed_completed', 'at_risk_on_hold'];
 
-// ── district from a pin (point-in-polygon) — ports build/02_assign.py's verified ray-casting ──
-function pointInRing(lng, lat, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const xi = ring[i][0], yi = ring[i][1];
-    const xj = ring[j][0], yj = ring[j][1];
-    if (((yi > lat) !== (yj > lat)) && (lng < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi)) {
-      inside = !inside;
-    }
-  }
-  return inside;
-}
-
-/** Police district for a pin, or "Other" if outside the 4 target districts / coords missing. */
+/** Legacy URL saves may be missing a pin or fall outside all ten districts. */
 export function districtFor(lat, lng) {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return "Other";
-  for (const d of DISTRICTS) {
-    for (const ring of d.rings) if (pointInRing(lng, lat, ring)) return d.district;
-  }
-  return "Other";
+  return pinDistrict(lat, lng) ?? 'Other';
 }
 
 /** Pull lat/lng out of a saved hypothesis URL (params are `lat` / `lng`). */
@@ -325,7 +318,12 @@ async function createFull(request, env, cors) {
   if (intervention.length > 500) return json({ error: "intervention title too long (max 500)" }, 400, cors);
   if (!person_submitted) return json({ error: "your name is required" }, 400, cors);
   if (email && (!isEmail(email) || email.length > 254)) return json({ error: "email is not valid" }, 400, cors);
-  if (!district || !DISTRICT_PREFIX[district]) return json({ error: "valid district is required" }, 400, cors);
+  if (!Object.hasOwn(DISTRICT_PREFIX, district)) return json({ error: "valid district is required" }, 400, cors);
+  if (body.lat != null || body.lng != null) {
+    const mapped = pinDistrict(body.lat, body.lng);
+    if (!mapped || mapped !== district)
+      return json({ error: "District must match the intervention pin on the 2026 police district map." }, 400, cors);
+  }
 
   // Validate status if provided
   const status = body.status || "open_in_progress";
@@ -354,7 +352,7 @@ async function createFull(request, env, cors) {
     agencies: truncate(body.agencies, 500),
     levers,
     status,
-    start_date: body.start_date || now.slice(0, 10),
+    start_date: body.start_date || sfDate(new Date(now)),
     end_date: body.end_date || null,
     roadblock: truncate(body.roadblock, 2000),
     outcomes: truncate(body.outcomes, 2000),
@@ -430,8 +428,9 @@ async function closeIntervention(id, env, cors) {
   if (!rec || rec.deleted) return json({ error: "not found" }, 404, cors);
 
   rec.status = "closed_completed";
-  rec.end_date = new Date().toISOString().slice(0, 10);
-  rec.last_edited = new Date().toISOString();
+  const now = new Date();
+  rec.end_date = sfDate(now);
+  rec.last_edited = now.toISOString();
 
   await env.INTERVENTIONS.put(key, JSON.stringify(rec));
   return json({ item: publicItem(id, rec) }, 200, cors);

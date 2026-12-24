@@ -47,7 +47,7 @@ jobs:
         with:
           timeout_minutes: 20
           max_attempts: 3
-          command: cd drug/build && python3 01_pull.py && python3 02_assign.py && python3 03_rollup.py && python3 04_transitions.py && python3 05_markers.py
+          command: cd drug/build && python3 01_pull.py && python3 02_assign.py && python3 03_rollup.py && python3 04_transitions.py && python3 05_markers.py && node 06_public_drug_activity.mjs
       - name: Rebuild unhoused
         uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3.0.2
         with:
@@ -94,15 +94,21 @@ jobs:
 
       # --- Validate: ALL must pass, or the job fails here and NO PR opens (= stop-on-mismatch) ---
       - name: V1+V3 · build invariants + axis alignment
-        run: python3 validation/validate_build.py
+        run: |
+          node --test validation/*.test.mjs
+          python3 -m unittest discover -s validation -p "test_*.py"
+          # Includes node validation/locations.mjs for each dashboard.
+          python3 validation/validate_build.py
       - name: V2 · classifier parity (drug + unhoused)
         run: |
           node validation/parity.mjs drug
           node validation/parity.mjs unhoused
       - name: Source↔baked trace (strong gate on freshly built data)
         run: |
-          python3 validation/trace.py drug
-          python3 validation/trace.py unhoused
+          python3 validation/trace.py drug --fresh
+          python3 validation/trace.py unhoused --fresh
+          python3 validation/trace.py theft --fresh
+          node validation/replay.mjs
       - name: Stops · build invariants + filter parity
         run: python3 validation/validate_stops.py
 

@@ -5,48 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Results for San Francisco Neighborhood Safety Pod - OKR Dashboards</title>
 
-  <!-- Light/dark: follow the OS by default; a small toggle (bottom-right) overrides it for QA. -->
-  <script>
-    (function () {
-      var mq = window.matchMedia('(prefers-color-scheme: dark)');
-      var KEY = 'theme-override';   // 'dark' | 'light' | null → follow OS
-      function override() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
-      function isDark() { var o = override(); return o ? o === 'dark' : mq.matches; }
-      function syncBtn(dark) {
-        var b = document.getElementById('theme-toggle');
-        if (!b) return;
-        b.textContent = dark ? '☀' : '☾';
-        var lbl = (dark ? 'Switch to light mode' : 'Switch to dark mode') +
-                  (override() ? '' : ' (following OS)');
-        b.title = lbl; b.setAttribute('aria-label', lbl);
-      }
-      function apply() {
-        var dark = isDark(), el = document.documentElement;
-        el.classList.toggle('wa-dark', dark);
-        el.classList.toggle('wa-light', !dark);
-        syncBtn(dark);
-        window.dispatchEvent(new CustomEvent('themechange'));
-      }
-      window.__toggleTheme = function () {
-        try { localStorage.setItem(KEY, isDark() ? 'light' : 'dark'); } catch (e) {}
-        apply();
-      };
-      apply();
-      mq.addEventListener('change', function () { if (!override()) apply(); });
-      document.addEventListener('DOMContentLoaded', function () {
-        var b = document.createElement('button');
-        b.id = 'theme-toggle'; b.className = 'theme-toggle'; b.type = 'button';
-        b.addEventListener('click', window.__toggleTheme);
-        document.body.appendChild(b);
-        syncBtn(isDark());
-      });
-    })();
-  </script>
+  <script src="./shared/theme.js"></script>
 
   <link rel="stylesheet" href="https://ka-f.webawesome.com/webawesome@3.7.0/styles/webawesome.css" />
   <script type="module" src="https://ka-f.webawesome.com/webawesome@3.7.0/webawesome.loader.js"></script>
 
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./shared/locations.css">
 </head>
 <body>
   <script type="module" src="./js/app.js"></script>
@@ -138,7 +103,7 @@
         <wa-icon class="tool-card__icon" name="bus"></wa-icon>
         <div class="tool-card__body">
           <h3 class="tool-card__title">Muni stops &amp; shelters</h3>
-          <p class="tool-card__sub">Any stop: encampment, shelter-maintenance, 911 unhoused and drug reports vs. its neighbors, plus routes and the walk to the next stop.</p>
+          <p class="tool-card__sub">Compare a stop with nearby stops using encampment and shelter maintenance reports, unhoused and drug-related dispatch records, routes and walking distances.</p>
         </div>
         <wa-icon class="tool-card__arrow" name="arrow-right" label="Open tool"></wa-icon>
       </a>
@@ -172,11 +137,22 @@
   </main>
 
   <footer class="app-footer">
+    <details id="location-coverage" class="location-coverage">
+      <summary>How reports are counted using the 2026 police district map</summary>
+      <p>The <a href="https://data.sf.gov/d/d4vc-q76h" target="_blank" rel="noopener">October 2026 police district map</a>
+        applies to every year so you can compare the same areas over time. Each report counts in the district
+        where its coordinates fall, even if the report says “Out of SF.”</p>
+      <p>The citywide total is the sum of all 10 district totals. Both district and citywide totals exclude
+        reports with no reliable location and reports outside all 10 districts.</p>
+      <h3 id="comparison-counts" tabindex="-1">Dates and counts</h3>
+      <p>Choose a measure to compare both years. “Excluded citywide” counts reports without a reliable
+        location or outside all 10 districts. These reports can’t be assigned to a district.</p>
+      <p id="comparison-note"></p>
+      <div id="coverage-metrics">Loading report counts…</div>
+    </details>
     <small>
       Sources: SF OpenData (<a href="https://data.sf.gov" target="_blank" rel="noopener">data.sf.gov</a>).
     </small>
-    <!-- Provenance for the homepage's OWN live numbers (the district KR#3 emerging signals).
-         Populated by renderMethodology() in js/app.js; degrades to the generic <small> above if JS fails. -->
     <div id="home-methodology"></div>
   </footer>
 </body>

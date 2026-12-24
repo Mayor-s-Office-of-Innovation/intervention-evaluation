@@ -1,0 +1,21 @@
+{
+  "effective": "2026-10-01",
+  "retrieved": "2026-12-22T21:36:28.405Z",
+  "files": {
+    "addresses.json.gz": {
+      "id": "3mea-di5p",
+      "rows": 224297,
+      "sha256": "36d95c0ffb024dae03d9089d291679dc17df86a805dbd3c0b986c5ce1e5e7ff5"
+    },
+    "intersections.json.gz": {
+      "id": "jfxm-zeee",
+      "rows": 21055,
+      "sha256": "f1054cb23220da88cdd2ad2cef0e944d5da14302d2bc1a14a53ea2d31b10a402"
+    },
+    "../../data/police_districts.geojson": {
+      "id": "d4vc-q76h",
+      "rows": 10,
+      "sha256": "a26da8408cb9bd3e64b97af09c025ec2156849a5ac95c60bc7df796254620d58"
+    }
+  }
+}

@@ -1,9 +1,7 @@
 """Signal registry for the stops tool (plan D2/D3).
 
-Four community-reported signals, each viewed on its own — never blended. The 311/911 filters are
-VERBATIM copies of the registries in ../../unhoused/build/signals.py and ../../drug/build/signals.py
-so a count here equals the same count on those dashboards for the same place and month
-(validation/validate_stops.py asserts the parity).
+The source filters match the unhoused and drug dashboards. Stop assignment is separate
+from district assignment, so the geographies and totals differ.
 
 Every signal carries the fields 01_pull needs (dataset, select, where, date col) and the
 fields 04_rollup needs for provenance (label, caveat, runnable query builders).
@@ -14,7 +12,7 @@ HISTORY_START = "2023-01-01"          # same epoch as drug/ and unhoused/
 STOP_RADIUS_M = 25                    # 311 → stop (plan D6)
 RING_M = 250                          # displacement annulus (25–250 m)
 NEIGHBOUR_M = 400                     # attribution baseline: 3 nearest unsheltered stops within this
-INTERSECTION_SNAP_M = 100             # stop → parent 911 intersection centroid (plan D6), nearest fallback
+INTERSECTION_SNAP_M = 60             # stop → parent 911 intersection centroid (plan D6), nearest fallback
 INTERSECTION_NAME_M = 160             # …but prefer a centroid whose name carries the stop's on+at streets
 
 DATASET_NAME = {
@@ -91,21 +89,19 @@ SIGNALS = {
     ),
     "cfs_presence": _cfs(
         _CFS_PRESENCE_WHERE,
-        label="911 unhoused-presence calls (Sit/Lie + Homeless Complaint)",
-        short="911 unhoused",
+        label="Unhoused dispatch records (Sit/Lie + Homeless Complaint)",
+        short="Unhoused dispatch",
         source="unhoused/build/signals.py · cfs_sitlie + cfs_homeless",
-        caveat="Community-reported SFPD calls (onview N or HSOC, SF-flagged dups dropped). 911 points are "
-               "intersection centroids, so calls attach to every stop at the same intersection and are "
-               "labelled 'at this intersection', never 'at this stop'. Mid-block stops get none.",
+        caveat="Homeless Complaint and Sit/Lie Enforcement records from the dispatch center or 311 via HSOC. "
+               "Records flagged as duplicates are excluded.",
     ),
     "cfs_drug": _cfs(
         _CFS_DRUG_WHERE,
-        label="911 drug-activity reports (Suspicious Person, drug-noted)",
-        short="911 drug",
+        label="Drug-related dispatch records",
+        short="Drug dispatch",
         source="drug/build/signals.py · cfs_drug",
-        caveat="Community 'Suspicious Person' calls whose notes mention drugs/dealing/meth — the drug "
-               "dashboard's headline channel (~95% drug-related). Intersection-resolution like the other "
-               "911 signal.",
+        caveat="Suspicious Person dispatch records from the dispatch center or 311 via HSOC with drug-related "
+               "terms in the notes. A keyword match alone cannot confirm drug activity.",
     ),
 }
 
@@ -135,18 +131,16 @@ def stop_query_template(sig):
     else:
         soql = (f"SELECT date_trunc_ym({sig['date_col']}) AS month, count(*) AS reports "
                 f"WHERE {sig['where']} AND {sig['date_col']} >= '{HISTORY_START}T00:00:00' "
-                f"AND intersection_name = '{{intersection}}' "
+                f"AND intersection_point IS NOT NULL AND intersection_name = '{{intersection}}' "
                 f"GROUP BY month ORDER BY month")
     # Leave placeholders unencoded so the page can substitute, then encode.
     return f"https://{sig['domain']}/resource/{sig['dataset']}.json?$query=" + soql
 
 
 def stop_total_template(sig):
-    """Per-stop query returning ONE number: the count over a closed [{from}, {to}) window, so the
-    link under a displayed total returns exactly that total rather than a series the reader must sum
-    (stops-review.md F10). The page fills {from}/{to} from META.t12_window."""
+    """Twelve-month source check. The 311 radius can also include cases assigned to another stop."""
     geo = (f"AND within_circle({sig['point_col']}, {{lat}}, {{lng}}, {STOP_RADIUS_M}) "
-           if sig["geo_kind"] == "latlong" else "AND intersection_name = '{intersection}' ")
+           if sig["geo_kind"] == "latlong" else "AND intersection_point IS NOT NULL AND intersection_name = '{intersection}' ")
     soql = (f"SELECT count(*) AS reports "
             f"WHERE {sig['where']} "
             f"AND {sig['date_col']} >= '{{from}}T00:00:00' AND {sig['date_col']} < '{{to}}T00:00:00' "

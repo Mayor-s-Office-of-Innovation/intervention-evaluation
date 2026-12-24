@@ -1,17 +1,4 @@
-"""Stage 0 · step 3 — roll records up into the JSON the frontend consumes.
-
-Two signal kinds (see signals.py):
-  • "point"    — read the assigned cache (cfs_drug), emit per-district + citywide monthly series
-                 AND the compact points array the map uses.
-  • "agg_only" — fetch pre-grouped monthly counts straight from Socrata
-                 (count(distinct id) by month × native police_district), canonicalize the district
-                 casing to the UPPERCASE keys, emit the same series shape (no points).
-
-Also emits the composition group (arrest_mix), the wg3w-h783 settling lag (theft-style), and
-provenance (dataset + exact filter + runnable query per signal — D7).
-
-Writes  drug/data/aggregates.json · drug/data/points/<point-signal>.json · drug/data/provenance.json
-"""
+"""Roll up the geographically assigned snapshot. Only included reports enter any series."""
 import datetime
 import json
 import os
@@ -20,13 +7,23 @@ import urllib.parse
 from collections import defaultdict
 
 from httpget import get_json
-from tod import BUCKETS, tod_bucket, tod_case_sql
+from tod import BUCKETS, tod_bucket
 from signals import (
-    SIGNALS, GROUPS, TARGET_DISTRICTS, DISTRICT_LABEL, DISTRICT_REGION, HISTORY_START,
-    LURIE_INAUGURATION, DATASET_NAME, SETTLE_LAG_MONTHS, query_url, query_url_by_district,
+    SIGNALS, GROUPS, TARGET_DISTRICTS, DISTRICT_LABEL, HISTORY_START,
+    LURIE_INAUGURATION, DATASET_NAME, SETTLE_LAG_MONTHS,
 )
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, '../../shared/build')))
+from sources import registry, monthly_query, publish_coverage
+
+SPECS = registry('drug', SIGNALS, HISTORY_START)
+
+
+def query_url(sig, where=None):
+    key = next(k for k in SIGNALS if SIGNALS[k] is sig)
+    return monthly_query(SPECS[key], HISTORY_START, where)
+
 CACHE = os.path.join(HERE, "cache")
 DATA = os.path.join(os.path.dirname(HERE), "data")
 EPOCH = datetime.date(2023, 1, 1)
@@ -78,6 +75,17 @@ def settled_week(weeks, latest_settled_month):
     return result
 
 
+def comparison_note(agg):
+    # Weekly keys are Mondays. Give both endpoints of the displayed two weeks.
+    monday = datetime.date.fromisoformat(agg["latest_settled_week"])
+    start, end = monday - datetime.timedelta(days=7), monday + datetime.timedelta(days=6)
+    month = datetime.date.fromisoformat(agg["latest_settled_month"] + "-01")
+    return ("SFPD incident reports can take time to appear in the public data. "
+            f"The two-week comparison for dealer arrests covers {start:%b %d, %Y} through {end:%b %d, %Y}. "
+            f"The one-month and three-month comparisons end in {month:%B %Y}. "
+            "Drug-related dispatch records use the latest full weeks and months.")
+
+
 def soql(domain, dataset, params):
     url = f"https://{domain}/resource/{dataset}.json?" + urllib.parse.urlencode(params)
     return get_json(url)
@@ -97,8 +105,7 @@ def _series_weekly(by_dist_week, city_week, weeks):
     return s
 
 
-# ── point signal (cfs_drug): from the assigned cache, + compact points for the map ──
-def rollup_point(key, agg, points_out, provenance, months, weeks):
+def rollup_assigned(key, agg, points_out, provenance, months, weeks):
     sig = SIGNALS[key]
     with open(os.path.join(CACHE, f"{key}_assigned.json")) as f:
         records = json.load(f)
@@ -113,6 +120,8 @@ def rollup_point(key, agg, points_out, provenance, months, weeks):
     tod_code = {"day": 0, "night": 1}
     pts = []
     for r in records:
+        if not r["district"]:
+            continue
         ym = r["ym"]
         b = tod_bucket(r.get("hour"))
         wk = week_start(r["date"])
@@ -122,9 +131,9 @@ def rollup_point(key, agg, points_out, provenance, months, weeks):
         if d in by_dist:
             by_dist[d][b][ym] += 1
             wk_by_dist[d][wk] += 1
-            if r["lat"] is not None:
+            if r["lat"] is not None and not r["recovered"] and sig["kind"] == "point":
                 day = (datetime.date.fromisoformat(r["date"]) - EPOCH).days
-                pts.append([r["lat"], r["lng"], day, dist_idx[d], tod_code[b]])
+                pts.append([round(r["lat"], 5), round(r["lng"], 5), day, dist_idx[d], tod_code[b]])
 
     def merged(get):  # {ym: count} summed across buckets for the (unchanged) total series
         out = defaultdict(int)
@@ -138,101 +147,10 @@ def rollup_point(key, agg, points_out, provenance, months, weeks):
     series_tod = {b: _series({d: by_dist[d][b] for d in TARGET_DISTRICTS}, city[b], months) for b in BUCKETS}
     series_weekly = _series_weekly(wk_by_dist, wk_city, weeks)
     _store_signal(key, sig, series, agg, series_tod, series_weekly)
-    points_out[key] = pts
+    if sig["kind"] == "point":
+        points_out[key] = pts
     _store_provenance(key, sig, len(records), provenance)
-    print(f"  [{key}] point · {len(pts):,} in-district points · citywide total {sum(series['Citywide']):,} "
-          f"(day {sum(series_tod['day']['Citywide']):,} · night {sum(series_tod['night']['Citywide']):,})")
-
-
-# ── weekly counts for an agg_only signal (homepage 2wk chip) — daily groups bucketed to Monday
-# weeks locally (Socrata has no date_trunc_yw). Only fetched for signals flagged weekly=True. ──
-def _weekly_agg(sig, weeks):
-    cnt = f"count(distinct {sig['id_col']})" if sig.get("distinct") else "count(*)"
-    full_where = f"({sig['where']}) AND {sig['date_col']} >= '{HISTORY_START}'"
-    dfield = sig.get("district_field")
-    if dfield and not sig.get("citywide_only"):
-        rows = soql(sig["domain"], sig["dataset"], {
-            "$select": f"date_trunc_ymd({sig['date_col']}) AS d, {dfield} AS dist, {cnt} AS n",
-            "$where": full_where, "$group": f"d, {dfield}", "$order": "d", "$limit": "50000",
-        })
-        wk_city = defaultdict(int)
-        wk_by_dist = {d: defaultdict(int) for d in TARGET_DISTRICTS}
-        for r in rows:
-            wk, n = week_start(r["d"]), int(r["n"])
-            wk_city[wk] += n
-            canon = (r.get("dist") or "").upper()
-            if canon in wk_by_dist:
-                wk_by_dist[canon][wk] += n
-        return _series_weekly(wk_by_dist, wk_city, weeks)
-    rows = soql(sig["domain"], sig["dataset"], {
-        "$select": f"date_trunc_ymd({sig['date_col']}) AS d, {cnt} AS n",
-        "$where": full_where, "$group": "d", "$order": "d", "$limit": "50000",
-    })
-    wk_city = defaultdict(int)
-    for r in rows:
-        wk_city[week_start(r["d"])] += int(r["n"])
-    return {"Citywide": [wk_city.get(w, 0) for w in weeks]}
-
-
-# ── agg_only signal: grouped count straight from Socrata ──
-def rollup_agg(key, agg, provenance, months, weeks):
-    sig = SIGNALS[key]
-    cnt = f"count(distinct {sig['id_col']})" if sig.get("distinct") else "count(*)"
-    full_where = f"({sig['where']}) AND {sig['date_col']} >= '{HISTORY_START}'"
-    dfield = sig.get("district_field")
-    # Day/Night split done server-side: an extra CASE grouping dimension on the hour. Each incident
-    # has one timestamp → one bucket, so a distinct-incident count splits cleanly and day+night==total.
-    tod_sql = tod_case_sql(sig["date_col"])
-
-    if dfield and not sig.get("citywide_only"):
-        rows = soql(sig["domain"], sig["dataset"], {
-            "$select": f"date_trunc_ym({sig['date_col']}) AS ym, {dfield} AS dist, {tod_sql} AS tod, {cnt} AS n",
-            "$where": full_where, "$group": f"ym, {dfield}, {tod_sql}", "$order": "ym", "$limit": "50000",
-        })
-        by_dist = {d: {b: defaultdict(int) for b in BUCKETS} for d in TARGET_DISTRICTS}
-        city = {b: defaultdict(int) for b in BUCKETS}
-        total_records = 0
-        for r in rows:
-            ym = r["ym"][:7]
-            n = int(r["n"])
-            b = r.get("tod") or "night"
-            total_records += n
-            city[b][ym] += n                    # citywide = every district, not just the target 4
-            canon = (r.get("dist") or "").upper()
-            if canon in by_dist:
-                by_dist[canon][b][ym] += n
-
-        def merged(get):
-            out = defaultdict(int)
-            for b in BUCKETS:
-                for mo, n in get(b).items():
-                    out[mo] += n
-            return out
-
-        series = _series({d: merged(lambda b: by_dist[d][b]) for d in TARGET_DISTRICTS},
-                         merged(lambda b: city[b]), months)
-        series_tod = {b: _series({d: by_dist[d][b] for d in TARGET_DISTRICTS}, city[b], months) for b in BUCKETS}
-    else:
-        rows = soql(sig["domain"], sig["dataset"], {
-            "$select": f"date_trunc_ym({sig['date_col']}) AS ym, {tod_sql} AS tod, {cnt} AS n",
-            "$where": full_where, "$group": f"ym, {tod_sql}", "$order": "ym", "$limit": "50000",
-        })
-        city = {b: defaultdict(int) for b in BUCKETS}
-        for r in rows:
-            city[r.get("tod") or "night"][r["ym"][:7]] += int(r["n"])
-        total_records = sum(sum(c.values()) for c in city.values())
-        merged = defaultdict(int)
-        for b in BUCKETS:
-            for mo, n in city[b].items():
-                merged[mo] += n
-        series = {"Citywide": [merged.get(mo, 0) for mo in months]}
-        series_tod = {b: {"Citywide": [city[b].get(mo, 0) for mo in months]} for b in BUCKETS}
-
-    series_weekly = _weekly_agg(sig, weeks) if sig.get("weekly") else None
-    _store_signal(key, sig, series, agg, series_tod, series_weekly)
-    _store_provenance(key, sig, total_records, provenance)
-    tag = "citywide-only" if sig.get("citywide_only") else "by-district"
-    print(f"  [{key}] agg ({tag}) · citywide total {sum(series['Citywide']):,} "
+    print(f"  [{key}] {len(pts):,} published map points · citywide total {sum(series['Citywide']):,} "
           f"(day {sum(series_tod['day']['Citywide']):,} · night {sum(series_tod['night']['Citywide']):,})")
 
 
@@ -261,7 +179,6 @@ def _store_provenance(key, sig, total_records, provenance):
         "dataset_name": DATASET_NAME.get(sig["dataset"], sig["dataset"]),
         "filter": sig["where"],
         "query_url": query_url(sig),
-        "query_url_by_district": query_url_by_district(sig),
         "records": total_records,
         "axis": sig.get("axis"),
         "goal": sig.get("goal"),
@@ -365,15 +282,10 @@ if __name__ == "__main__":
     points_out = {}
     provenance = {
         "generated": TODAY.isoformat(),
-        "districts_geojson": "qgnn-b9vv",
+        "districts_geojson": "d4vc-q76h",
         "history_start": HISTORY_START[:10],
         "latest_settled_month": latest_settled,
-        "settle_note": (f"Dealer/paraphernalia arrest counts come from SFPD incident reports, which appear "
-                        f"only after supervisor approval, so the {SETTLE_LAG_MONTHS} most recent complete "
-                        f"months under-report and are shown shaded; the arrest cards evaluate the latest "
-                        f"settled month ({latest_settled}), and the homepage 2-week figure reflects the "
-                        f"latest settled fortnight ({latest_settled_week}). Community 911 calls and 311 "
-                        f"needle reports are creation-stamped (no lag) — only the in-progress month is partial."),
+        "settle_note": comparison_note(agg),
         "note": "Each signal lists its dataset and a runnable Socrata query so every number ties back to "
                 "source data (plan D7).",
         "signals": {},
@@ -383,14 +295,12 @@ if __name__ == "__main__":
     for k in keys:
         sig = SIGNALS[k]
         print(f"Rolling up '{k}' …")
-        if sig.get("kind") == "point":
-            rollup_point(k, agg, points_out, provenance, months, weeks)
-        else:
-            rollup_agg(k, agg, provenance, months, weeks)
+        rollup_assigned(k, agg, points_out, provenance, months, weeks)
     print("Building groups …")
     build_groups(agg, provenance)
 
     os.makedirs(DATA, exist_ok=True)
+    publish_coverage('drug', SPECS)
     os.makedirs(os.path.join(DATA, "points"), exist_ok=True)
     with open(os.path.join(DATA, "aggregates.json"), "w") as f:
         json.dump(agg, f, separators=(",", ":"))
