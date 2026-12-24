@@ -23,25 +23,18 @@ jobs:
   # (The source↔data trace is network/flaky, so it runs nightly in trace.yml, not here.)
   test:
     runs-on: ubuntu-latest
-    # Run inside Playwright's official image (Chromium + all its system libs pre-installed) so CI never
-    # touches apt / the flaky azure.archive.ubuntu.com mirror that was hanging `--with-deps`. Pin the
-    # tag to the @playwright/test version in package-lock.json (1.60.0) so the image's pre-baked
-    # browsers match the installed client; bump both together when upgrading Playwright.
-    container:
-      image: mcr.microsoft.com/playwright:v1.60.0-noble
+    # Use the runner's Python tool cache with its own system libraries. The Playwright
+    # container can have an older libcrypto than the runner's Python SSL module needs.
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with: { python-version: '3.12' }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: '24', cache: 'npm' }
-      - run: npm ci
-      # Browsers are baked into the image, so this is a no-op when versions match — kept (without
-      # --with-deps) as a cheap self-heal if the client ever drifts ahead of the image tag. No apt.
-      - run: npx playwright install chromium
+        with: { node-version: '24' }
       - name: V1+V3 · build invariants + axis alignment
         run: |
+          python3 -c "import sys, ssl; print(sys.version, ssl.OPENSSL_VERSION)"
           node --test validation/*.test.mjs
           python3 -m unittest discover -s validation -p "test_*.py"
           # Includes node validation/locations.mjs for each dashboard.
@@ -52,13 +45,31 @@ jobs:
         run: |
           node validation/parity.mjs drug
           node validation/parity.mjs unhoused
+
+  browser:
+    runs-on: ubuntu-latest
+    # Run inside Playwright's official image (Chromium + all its system libs pre-installed) so CI never
+    # touches apt / the flaky azure.archive.ubuntu.com mirror that was hanging `--with-deps`. Pin the
+    # tag to the @playwright/test version in package-lock.json (1.60.0) so the image's pre-baked
+    # browsers match the installed client; bump both together when upgrading Playwright.
+    container:
+      image: mcr.microsoft.com/playwright:v1.60.0-noble
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: '24', cache: 'npm' }
+      - run: npm ci
+      # Browsers are baked into the image, so this is a no-op when versions match — kept (without
+      # --with-deps) as a cheap self-heal if the client ever drifts ahead of the image tag. No apt.
+      - run: npx playwright install chromium
       - name: e2e suites (V5 + V7 included)
         # One root playwright.config.js with a project per dashboard (plan-test-harness-consolidation.md).
         # Baked suites only here — hypothesis hits the live Socrata API, a poor deploy gate, so it stays out.
         run: npx playwright test --project=homepage --project=drug --project=unhoused --project=theft --project=stops
 
   deploy:
-    needs: test
+    needs: [test, browser]
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
