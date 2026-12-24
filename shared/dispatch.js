@@ -1,6 +1,6 @@
-import { reconcile, shiftDay } from './locations.js';
-import { changeMagnitude } from './percent-change.js';
-import { isSmallCount, MIN_COMPARISON_COUNT, yearRanges } from './report-changes.js';
+import { reconcile, shiftDay, inputUrl, districtDownload } from './locations.js';
+import { changeMagnitude, smallComparison, MIN_COMPARISON_COUNT } from './percent-change.js';
+import { yearRanges } from './report-changes.js';
 
 const format = n => n.toLocaleString('en-US');
 const month = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -13,9 +13,9 @@ function dates([start, end], index) {
 }
 
 function change(prior, current) {
-  if (prior === 0) return `${format(current)} vs 0`;
+  if (smallComparison(prior, current)) return `${format(current)} vs ${format(prior)}`;
   const pct = (current - prior) / prior;
-  return `${isSmallCount(prior) ? '~' : ''}${pct > 0 ? '+' : pct < 0 ? '−' : ''}${changeMagnitude(pct)}`;
+  return `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${changeMagnitude(pct, true)}`;
 }
 
 function delta(n, label) {
@@ -45,6 +45,10 @@ function comparison(data, key, district, filter, ranges, index) {
   const explanation = !prior.hsoc && !now.hsoc
     ? `${delta(center - earlierCenter, 'Records from the 911 dispatch center')} Neither period had referrals from 311 via HSOC.`
     : `${delta(now.hsoc - prior.hsoc, 'Referrals from 311 via HSOC')} ${delta(center - earlierCenter, 'Records from the 911 dispatch center')}`;
+  const channelMetric = { ...now.inputs[0], where: now.inputs.map(m => '(' + m.where + ')').join(' OR ') };
+  const links = [previous, current].map(span =>
+    `<a href="${inputUrl(channelMetric, span, filter, false, 'onview_flag')}" target="_blank" rel="noopener">${dates(span,index)} ↗</a>`);
+  if (key === 'cfs_presence') links.push(`<a href="${inputUrl(data.metrics.hsoc, current, filter)}" target="_blank" rel="noopener">All HSOC dispatches · ${dates(current,index)} ↗</a>`);
   return `<div class="dispatch-period" data-period="${index}">
     <table>
       <caption>${area}${hours} · ${windows[index]} compared with last year</caption>
@@ -54,9 +58,9 @@ function comparison(data, key, district, filter, ranges, index) {
         ${row('Total', prior.count, now.count)}</tbody>
     </table>
     <p><strong>${explanation}</strong></p>${overlap}
-    ${!prior.hsoc || !earlierCenter ? '<p>When the earlier count was zero, the change column shows both counts.</p>' : ''}
-    ${[prior.hsoc, earlierCenter, prior.count].some(isSmallCount)
-      ? `<p>A ~ marks a comparison with fewer than ${MIN_COMPARISON_COUNT} records a year earlier.</p>` : ''}
+    <p>Citywide before location checks · N means dispatch center, HSOC means 311 via HSOC.<br>${links.join(' · ')}</p>
+    ${[prior.hsoc, earlierCenter, prior.count, now.hsoc, center, now.count].some(n => smallComparison(n))
+      ? `<p>For counts below ${MIN_COMPARISON_COUNT}, the change column shows both counts, latest first.</p>` : ''}
   </div>`;
 }
 
@@ -74,6 +78,7 @@ export function dispatchBreakdown(agg, data, key, district, filter = 'both') {
       ${windows.map((label, i) => `<label><input type="radio" name="period-${key}" value="${i}" ${i === 1 ? 'checked' : ''}> ${label}</label>`).join('')}
       ${windows.map((_, i) => comparison(data, key, district, filter, ranges.slice(2*i, 2*i+2), i)).join('')}
     </fieldset>
+    ${key === 'cfs_presence' ? `<p>All dispatch types routed through HSOC${districtDownload(data, 'hsoc', filter)}</p>` : ''}
     <div class="dispatch-guide">
       <p><strong>911 dispatch center</strong>The center handles emergency and non-emergency calls. The records don’t show which number someone dialed.</p>
       <p><strong>311 via HSOC</strong>These 311 requests reached dispatch through the Healthy Streets Operations Center (HSOC). People can submit requests by phone, on the web or through the SF311 app.</p>

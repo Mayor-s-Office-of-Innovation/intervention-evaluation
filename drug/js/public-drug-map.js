@@ -52,6 +52,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     period = el('period'),
     view = el('geo'),
     pin = el('pin'),
+    callout = el('callout'),
     layer = el('data');
   const modes = [...root.querySelectorAll('[data-mapmode]')];
   names.forEach((s, i) => district.add(new Option(s, i)));
@@ -180,6 +181,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     cyScreen,
     facets = [],
     domain = 1,
+    dismissed = false,
     hover = null;
   const rad = Math.PI / 180;
   const sx = (x, y) => w / 2 + ((x - cx) * co - (y - cy) * si) * scale;
@@ -191,7 +193,13 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
   const heightOf = (b) => (mode === 'dots' ? 0 : (rise * b[mode]) / domain);
   const project = (x, y, z = 0) => [sx(x, y), sy(x, y) - z];
   const shown = (b) => within(sx(b.x, b.y), sy(b.x, b.y));
-  const val = (b) => (mode === 'days' ? count(b.days, 'day') : count(b.n, 'report'));
+  function columnLabel(b) {
+    const value = mode === 'days' ? count(b.days, 'day') + ' with reports' : count(b.n, 'report');
+    if (!near[b.id]) return value;
+    // Keep numbered streets distinct from avenues. The readout uses the full street names.
+    const corner = near[b.id].split(' & ').map(s => /^\d/.test(s) ? s : s.replace(/ St$/, '')).join(' & ');
+    return value + ' near ' + corner;
+  }
   const colors = {};
   let groundCache;
   const probe = document.createElement('span');
@@ -289,7 +297,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       return;
     }
     sortBins();
-    hot = (preserve && binMap.get(prior)) || (destination ? null : bins[0]);
+    hot = (preserve && binMap.get(prior)) || (destination || dismissed ? null : bins[0]);
     if (!preserve) zoom = 1;
     size(!preserve || fitted());
     if (!preserve && d === -1) downtown();
@@ -452,7 +460,11 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     } else if (tilt) {
       drawPrisms(g, moving);
     } else {
-      for (const b of bins) if (visible(b)) face(g, points(b), tint(b));
+      for (const b of bins) if (visible(b)) {
+        const cap = points(b);
+        face(g, cap, tint(b));
+        facets.push({ b, faces: [cap] });
+      }
     }
   }
   function face(g, p, fill) {
@@ -535,13 +547,15 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     }
     return hit;
   }
-  function hitAt(x, y) {
+  function hitAt(x, y, touch = false) {
     if (facets.length) {
       for (let i = facets.length - 1; i >= 0; i--) {
         const { b, faces } = facets[i];
         if (faces.some((p) => inside(p, x, y))) return b;
       }
     }
+    // Gaps between columns are empty space. Keep a small target for taps and points.
+    if (mode !== 'dots' && !touch) return null;
     let min = Infinity,
       best;
     for (const r of mode === 'dots' ? list : bins) {
@@ -551,7 +565,35 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
         min = dist;
       }
     }
-    return min <= Math.max(10, mode === 'dots' ? 0 : scale * A) ? binMap.get(best.id) : null;
+    return min <= 10 ? binMap.get(best.id) : null;
+  }
+  // Only measure the label when its text or available width changes. During
+  // a drag the leader and label can move together without a layout read.
+  let labelWidth, labelHeight, measuredAt;
+  function drawCallout(g, choice, x, y, edge, occupied) {
+    const text = columnLabel(choice);
+    if (callout.hidden || callout.textContent !== text || measuredAt !== w) {
+      callout.hidden = false;
+      callout.textContent = text;
+      labelWidth = callout.offsetWidth;
+      labelHeight = callout.offsetHeight;
+      measuredAt = w;
+    }
+    const left = Math.max(8, Math.min(w - labelWidth - 8, x - labelWidth / 2));
+    const right = left + labelWidth;
+    let top = y - edge - labelHeight - 12;
+    // If the space above the cap is occupied by controls, place it below.
+    const above = top >= 6 && !occupied.some(([l, t, r, b]) =>
+      l < right && r > left && t < top + labelHeight && b > top);
+    if (!above) top = Math.min(h - 60 - labelHeight, Math.max(left < 59 ? 105 : 60, y + edge + 12));
+    callout.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    g.strokeStyle = colors.pin;
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.moveTo(x, y + (above ? -edge : edge));
+    g.lineTo(left + labelWidth / 2, top + labelHeight / 2);
+    g.stroke();
+    occupied.push([left, top, right, top + labelHeight]);
   }
   function drawCover(moving = false) {
     const g = ctx(el('cover')),
@@ -564,7 +606,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       r = scale * A;
     const d = +district.value;
     const choice = hover || hot;
-    pin.hidden = !destination || !shown(destination) || !!choice;
+    pin.hidden = dismissed || !destination || !shown(destination) || !!choice;
     if (!pin.hidden) {
       const x = sx(destination.x, destination.y), y = sy(destination.x, destination.y);
       pin.style.left = x + 'px';
@@ -589,34 +631,9 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       g.stroke();
       const edge = Math.max(r * foreshorten, 10);
       occupied.push([x - r - 7, y - edge - 7, x + r + 7, y + edge + 7]);
-      if (mode !== 'dots' && within(x, y)) {
-        const txt = val(choice);
-        g.font = '600 12px -apple-system,system-ui,sans-serif';
-        const bw = g.measureText(txt).width + 20;
-        let tx = Math.min(w - bw / 2 - 5, Math.max(bw / 2 + 5, x)),
-          ty = y - edge - 24;
-        if (ty < 18 || (ty < 110 && tx < 61 + bw / 2) || (ty < 65 && tx > w - 154 - bw / 2)) {
-          tx = x + (x < w / 2 ? 1 : -1) * (r + bw / 2 + 15);
-          ty = Math.max(y, 65);
-          tx = Math.min(w - bw / 2 - 5, Math.max(bw / 2 + 5, tx));
-        }
-        g.fillStyle = colors.pin;
-        g.strokeStyle = colors.pin;
-        g.lineWidth = 1.3;
-        g.beginPath();
-        g.moveTo(x, y - edge - 1);
-        g.lineTo(tx, ty);
-        g.stroke();
-        g.beginPath();
-        g.roundRect(tx - bw / 2, ty - 12, bw, 24, 7);
-        g.fill();
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillStyle = colors.pinbg;
-        g.fillText(txt, tx, ty);
-        occupied.push([tx - bw / 2, ty - 12, tx + bw / 2, ty + 12]);
-      }
-    }
+      if (mode !== 'dots' && within(x, y)) drawCallout(g, choice, x, y, edge, occupied);
+      else callout.hidden = true;
+    } else callout.hidden = true;
     if (moving) return;
     const blocks = bins
       .filter(visible)
@@ -863,10 +880,11 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     return Math.max(2, 1.25 / initialScale);
   }
   function pick(b, center = false) {
-    if (!b) return;
+    // An empty click keeps the view clear until the next deliberate selection.
+    dismissed = !b;
     hover = null;
     hot = b;
-    if (center && !fitted()) {
+    if (b && center && !fitted()) {
       cx = b.x;
       cy = b.y;
       draw();
@@ -923,6 +941,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       }
     }
     hover = hot = null;
+    dismissed = false;
     destination = place;
     pin.textContent = name;
     if (points) {
@@ -959,7 +978,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
   el('fit').onclick = () => {
     hover = null;
     clearDestination();
-    hot ??= bins[0];
+    if (!dismissed) hot ??= bins[0];
     if (fitted() && +district.value === -1) downtown();
     else {
       zoom = 1;
@@ -973,7 +992,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     saveFilters();
   };
   period.onchange = () => {
-    update(!!hot || !!destination);
+    update(!!hot || !!destination || dismissed);
     saveFilters();
   };
   function setMode(value) {
@@ -990,22 +1009,52 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     };
   }
 
-  // Navigation is local to this map. Ordinary page scrolling still works
-  // until someone focuses the map, or explicitly uses a pinch or modifier.
-  let wheelEnd;
-  view.addEventListener('wheel', (e) => {
-    if (drag || !e.deltaY || (!e.ctrlKey && !e.metaKey && !view.matches(':focus-within'))) return;
-    e.preventDefault();
+  // Pinching over the map works before focus in either drag mode. A normal
+  // scroll still moves the page until the map has focus.
+  const touches = new Map();
+  let wheelEnd, gestureScale = null;
+  function zoomAtPointer(e, factor) {
     const rect = view.getBoundingClientRect();
     const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    if (within(x, y)) zoomBy(factor, x, y, x, y, true);
+    else zoomBy(factor, w / 2, cyScreen, w / 2, cyScreen, true);
+  }
+  view.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey && (!e.deltaY || !view.matches(':focus-within'))) return;
+    e.preventDefault();
+    if (!e.deltaY || drag || touches.size || gestureScale !== null) return;
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h : 1);
     const rate = e.ctrlKey ? 0.009 : 0.002;
-    zoomBy(Math.exp(-Math.max(-0.25, Math.min(0.25, delta * rate))), x, y, x, y, true);
+    zoomAtPointer(e, Math.exp(-Math.max(-0.25, Math.min(0.25, delta * rate))));
     clearTimeout(wheelEnd);
     wheelEnd = setTimeout(() => draw(), 110);
   }, { passive: false });
+
+  // Safari supplies a cumulative scale from the start of the gesture.
+  // Touchscreen pinches already use the two pointer positions below.
+  view.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    clearTimeout(wheelEnd);
+    gestureScale = 1;
+  }, { passive: false });
+  view.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    if (gestureScale === null || !Number.isFinite(e.scale) || e.scale <= 0) return;
+    const factor = e.scale / gestureScale;
+    gestureScale = e.scale;
+    if (!drag && !touches.size && factor !== 1) zoomAtPointer(e, factor);
+  }, { passive: false });
+  view.addEventListener('gestureend', (e) => {
+    e.preventDefault();
+    gestureScale = null;
+    draw();
+  }, { passive: false });
+
   view.onkeydown = (e) => {
-    if (e.key === 'Escape') return e.target.blur();
+    if (e.key === 'Escape') {
+      pick(null);
+      return e.target.blur();
+    }
     if (e.target !== view || e.ctrlKey || e.metaKey || e.altKey) return;
     const steps = { ArrowLeft: [-60,0], ArrowRight: [60,0], ArrowUp: [0,-60], ArrowDown: [0,60] };
     if (e.key === '+' || e.key === '=') zoomBy(zoomStep);
@@ -1024,11 +1073,11 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     view.classList.toggle('is-panning', on);
     el('hint').textContent = (on
       ? 'Drag to move. Select Pan again to rotate.'
-      : 'Drag to rotate. Select Pan or hold Shift to move.') + ' Pinch to zoom, or click the map and scroll.';
+      : 'Drag to rotate. To move, select Pan or drag with Shift or the right mouse button held down.') +
+      ' Pinch to zoom, or click the map and scroll.';
   }
   panMode(false);
   pan.onclick = () => panMode(!view.classList.contains('is-panning'));
-  const touches = new Map();
   function touchPair() {
     const [a, b] = touches.values();
     const rect = view.getBoundingClientRect();
@@ -1038,8 +1087,14 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
     };
   }
+  // A secondary drag pans for this gesture only. Some browsers dispatch
+  // contextmenu on press, before the pointer has had a chance to move.
+  const secondaryClick = e => e.button === 2 || (e.button === 0 && e.ctrlKey);
+  view.oncontextmenu = e => {
+    if (secondaryClick(e) && !e.target.closest('button')) e.preventDefault();
+  };
   view.onpointerdown = (e) => {
-    if (e.target.closest('button') || e.button !== 0) return;
+    if (e.target.closest('button') || (e.button !== 0 && e.button !== 2)) return;
     if (e.pointerType === 'touch' && touches.size === 1) {
       touches.set(e.pointerId, e);
       view.setPointerCapture(e.pointerId);
@@ -1048,14 +1103,17 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     }
     if (drag || !e.isPrimary) return;
     if (e.pointerType === 'touch') touches.set(e.pointerId, e);
+    const secondary = secondaryClick(e);
     drag = {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
       heading, cx, cy,
-      pan: e.shiftKey || view.classList.contains('is-panning'),
+      secondary,
+      pan: secondary || e.shiftKey || view.classList.contains('is-panning'),
       moved: false,
     };
+    if (secondary) pan.setAttribute('aria-pressed', 'true');
     view.setPointerCapture(e.pointerId);
   };
   function dragTo(e) {
@@ -1084,7 +1142,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     }
     if (drag) {
       if (e.pointerId === drag.id) dragTo(e);
-    } else if (e.pointerType === 'mouse') {
+    } else if (!dismissed && e.pointerType === 'mouse') {
       const box = view.getBoundingClientRect();
       const newHover = e.target.closest('button') ? null : hitAt(e.clientX - box.left, e.clientY - box.top);
       if (newHover !== hover) {
@@ -1112,10 +1170,11 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     if (released) dragTo(e);
     const gesture = drag;
     drag = null;
+    if (gesture.secondary) pan.setAttribute('aria-pressed', String(view.classList.contains('is-panning')));
     if (gesture.moved) refreshPose();
-    else if (released) {
+    else if (released && !gesture.secondary) {
       const box = view.getBoundingClientRect();
-      pick(hitAt(e.clientX - box.left, e.clientY - box.top));
+      pick(hitAt(e.clientX - box.left, e.clientY - box.top, e.pointerType === 'touch'));
     }
   }
   view.onpointerup = view.onpointercancel = view.onlostpointercapture = finish;

@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────────────────────────
-// Hand-rolled SVG chart (zero deps), styled to the root tool's look.
+// Hand-rolled SVG chart, styled to the root tool's look.
 // Monthly bars for the focused series + optional overlay lines:
 //   • trailing-12-month average  (the de-seasonalized "larger trend")
 //   • prior-year ghost           (same-season comparison)
@@ -7,6 +7,8 @@
 // Plus a dashed break marker (e.g. the 2025-06 category reroute) and a faint
 // bar for the current partial month. Pure consumer of arrays aligned to `months`.
 // ──────────────────────────────────────────────────────────────────────
+
+import { isCitywide } from './districts.js';
 
 function niceStep(rough) {
   const pow = Math.pow(10, Math.floor(Math.log10(rough)));
@@ -18,6 +20,33 @@ function niceStep(rough) {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH_ABBR = MONTHS.map(name => name.slice(0, 3));
 const fmt = n => n.toLocaleString('en-US');
+
+// The bars cover the entire chart. Only the highlighted dates apply to the map.
+export function monthlyChartLabel(measure, area, hours, months) {
+  const scope = isCitywide(area) ? area : `${area} district`;
+  const time = hours === 'day' ? 'day only' : hours === 'night' ? 'night only' : 'all hours';
+  return `${measure} by month, ${scope}, ${time}, ${labelLong(months[0], true)} to ${labelLong(months.at(-1), true)}`;
+}
+
+// Keep the fixed set of measure buttons mounted when the chart changes.
+export function updateChartSelector(host, options, selected, onSelect) {
+  if (!host.childElementCount) {
+    for (const [key, label] of options) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'seg';
+      button.dataset.f = key;
+      button.textContent = label;
+      button.addEventListener('click', () => onSelect(key));
+      host.append(button);
+    }
+  }
+  for (const button of host.children) {
+    const active = button.dataset.f === selected;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+}
 
 // Keep the source counts alongside the line. The map selection never changes the chart's scale.
 export function citywideOverlay(district, values, counts) {
@@ -52,9 +81,15 @@ function monthLabelStep(count, innerW) {
 
 export function renderChart(host, model) {
   if (host._chartRO) host._chartRO.disconnect();
-  const draw = () => paint(host, model);
-  draw();
-  const ro = new ResizeObserver(draw);
+  // ResizeObserver fires on first observation and on height-only changes.
+  // Replacing the SVG on those callbacks discards the user's active hover.
+  let width = host.clientWidth;
+  paint(host, model);
+  const ro = new ResizeObserver(() => {
+    if (width === host.clientWidth) return;
+    width = host.clientWidth;
+    paint(host, model);
+  });
   ro.observe(host);
   host._chartRO = ro;
 }
@@ -87,8 +122,16 @@ function paint(host, model) {
 
   // y-axis from bars + any visible overlay lines (so lines don't clip)
   const { citywide } = overlays;
-  const lineVals = [overlays.trend, overlays.priorYear, citywide?.scaled]
-    .filter(Boolean).flat().filter(v => v != null);
+  // Keep provisional counts visible as bars. All comparison lines end at
+  // the same full, settled month so the last point has a comparable base.
+  const end = Math.min(months.length, ...[partialIdx, unsettledFromIdx]
+    .filter(i => Number.isInteger(i) && i >= 0));
+  const lines = [
+    ['line-prioryear', overlays.priorYear],
+    ['line-citywide', citywide?.scaled],
+    ['line-trend', overlays.trend],
+  ].filter(([, vals]) => vals).map(([cls, vals]) => [cls, vals.slice(0, end)]);
+  const lineVals = lines.flatMap(([, vals]) => vals).filter(v => v != null);
   const maxN = Math.max(1, scaleMax, ...values, ...lineVals);
   const step = compact ? Math.max(1, niceStep(maxN / 5)) : niceStep(maxN / 4);
   const yMax = Math.ceil(maxN / step) * step;
@@ -144,10 +187,6 @@ function paint(host, model) {
 
   // overlay lines — each gets a white/surface "casing" underneath so it stays
   // legible over the bars (including coloured district bars). Trend drawn last (on top).
-  const lines = [];
-  if (overlays.priorYear) lines.push(['line-prioryear', overlays.priorYear]);
-  if (citywide) lines.push(['line-citywide', citywide.scaled]);
-  if (overlays.trend) lines.push(['line-trend', overlays.trend]);
   const linePaths = lines.map(([cls, vals]) => [cls, linePath(vals, x, y, band, yMax)]);
   for (const [, d] of linePaths) parts.push(`<path class="line-casing" d="${d}"/>`);
   for (const [cls, d] of linePaths) parts.push(`<path class="${cls}" d="${d}"/>`);
@@ -179,6 +218,7 @@ function paint(host, model) {
   // legend — only the series actually drawn (bars + whichever overlay lines exist).
   // Swatches reuse the chart's stroke/fill classes so colour + dash pattern match exactly.
   const legend = [['bar', `Monthly ${noun}s`]];
+  if (end < months.length) legend.push(['partial', hasUnsettled ? 'Partial or still settling' : 'Partial month']);
   if (overlays.trend) legend.push(['line-trend', '12-mo average (trend)']);
   if (overlays.priorYear) legend.push(['line-prioryear', 'A year earlier']);
   if (citywide) legend.push(['line-citywide', 'Citywide (scaled)']);
@@ -187,12 +227,17 @@ function paint(host, model) {
       `<span class="cl-item">${legendSwatch(k)}<span>${lab}</span></span>`).join('')}</div>`;
 
   host.innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${noun} reports over time">${parts.join('')}</svg>` +
+    `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img">${parts.join('')}</svg>` +
     legendHTML +
     (citywide ? `<small class="chart-scale-note repro-note">${citywide.note}</small>` : '') +
     `<div class="chart-tip" hidden></div>`;
   const svg = host.querySelector('svg');
-  if (chartLabel) svg.setAttribute('aria-label', chartLabel);
+  svg.setAttribute('aria-label', chartLabel || `Monthly ${noun}s`);
+  const description = [];
+  if (hasWin) description.push(`Highlighted for the map from ${labelLong(months[win.lo], true)} to ${labelLong(months[win.hi], true)}.`);
+  if (hasUnsettled) description.push(`Counts from ${labelLong(months[unsettledFromIdx], true)} may still change.`);
+  if (months[partialIdx]) description.push(`${labelLong(months[partialIdx], true)} is a partial month.`);
+  if (description.length) svg.setAttribute('aria-description', description.join(' '));
 
   // At narrow widths a drag handle can cover a whole bar. Resolve its month
   // from the pointer position, using the same coordinates as the date selection.
@@ -214,8 +259,8 @@ function paint(host, model) {
     if (i < 0 || i >= months.length) { tip.hidden = true; return; }
     if (shown === i && !tip.hidden) return;
     shown = i;
-    const n = values[i], py = overlays.priorYear?.[i];
-    const partial = i === partialIdx ? ' (partial)' : '';
+    const n = values[i], py = i < end ? overlays.priorYear?.[i] : null;
+    const partial = i === partialIdx ? ' (partial)' : i >= end ? ' (still settling)' : '';
     const heading = `<strong>${labelLong(months[i], !!citywide)}${partial}</strong>`;
     tip.innerHTML = heading + (citywide
       ? `${citywide.district} · ${count(n)}` +
@@ -295,6 +340,8 @@ function wireBrush(svg, geom) {
 // Tiny legend swatch: a bar pair for the focused series, or a mini line that
 // reuses the matching stroke class (so dashes/colour stay in sync with the chart).
 function legendSwatch(kind) {
+  if (kind === 'partial')
+    return '<svg class="cl-sw" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true"><rect class="chart-bar chart-bar--partial" x="8" y="3" width="6" height="7" rx="1"/></svg>';
   if (kind === 'bar')
     return `<svg class="cl-sw" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true">` +
       `<rect class="chart-bar" x="3" y="3" width="6" height="7" rx="1"/>` +

@@ -116,7 +116,7 @@
         <div class="map-controls" id="ra-recency" role="group" aria-label="Recency window"></div>
       </div>
       <p class="ra-lead">Select a hexagon to see locations. Select or drag across the hour bars to filter the map.</p>
-      <p class="repro-note">Live map · source coordinates only. Reports located by address or intersection contribute to the historical totals and block map only.</p>
+      <p class="repro-note">The live map and historical drug counts use coordinates from the source records.</p>
       <div id="ra-status" class="ra-status" hidden></div>
       <div id="ra-body" hidden>
         <h3 class="ra-subhead">Where — report density</h3>
@@ -163,6 +163,7 @@
               <canvas id="sf311-cover" aria-hidden="true"></canvas>
             </div>
             <span id="sf311-pin" hidden></span>
+            <span id="sf311-callout" aria-hidden="true" hidden></span>
             <div class="sf-zoom">
               <button class="sf-button" type="button" aria-label="Zoom in" id="sf311-in">+</button>
               <button class="sf-button" type="button" aria-label="Zoom out" id="sf311-out">−</button>

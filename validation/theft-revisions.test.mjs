@@ -77,7 +77,7 @@ test('one report in the oldest rating month can change the rating even as dates 
   add(now, 'commercial', '2024-11-02', 1);
   const { flags } = compareSnapshots(old, now);
   assert.ok(flags.some(f => f.kind === '12-month rating' && f.date === '2026-10'
-    && f.before === 'Worsening' && f.after === 'Little change'));
+    && f.before === 'Rising' && f.after === 'Little change'));
   assert.ok(!flags.some(f => f.kind === 'Monthly reports'));
   assert.deepEqual(reportRevisions({ ...now.data, revisions: { flags } }, 'commercial', 'Northern'), []);
 });

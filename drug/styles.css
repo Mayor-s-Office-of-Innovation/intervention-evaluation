@@ -505,6 +505,13 @@ html.wa-dark .ra-bar__fill { background: #2ba98a; }   /* brighter teal for the d
   content: ""; position: absolute; left: 50%; top: calc(100% + 9px); transform: translate(-50%, -50%);
   background: var(--c-blue); width: 11px; height: 11px; border-radius: 50%; border: 2px solid white;
 }
+#sf311-callout {
+  position: absolute; left: 0; top: 0; pointer-events: none;
+  background: var(--pin); color: var(--pinbg); border-radius: 7px; padding: 5px 10px;
+  font-size: .78rem; line-height: 1.3; font-weight: 600;
+  width: max-content; max-width: min(19rem, 100% - 16px); box-sizing: border-box;
+  text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+}
 #sf311-map .sf-readout.is-empty :is(.sf-bars, .sf-date, #sf311-check) { display: none; }
 #sf311-map .sf-angle { display: flex; flex: 1 1 172px; max-width: 232px; align-items: center; gap: 9px; font-size: 0.9rem; }
 #sf311-map .sf-angle output { font-size: 0.88em; min-width: 4.9em; white-space: nowrap; }
@@ -564,8 +571,13 @@ html.wa-dark #sf311-map { color-scheme: dark; }
 #sf311-status.is-loading { min-height: 790px; }
 #sf311-display { display: grid; min-width: 0; gap: 12px; }
 #sf311-map .sf-filters { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; }
-#sf311-map .sf-filters label { display: flex; width: auto; align-items: center; gap: 8px; font-size: 0.84rem; font-weight: 600; }
-#sf311-map select { width: auto; min-width: 9.25rem; appearance: auto; }
+#sf311-map .sf-filters label { display: grid; grid-template-columns: auto 1fr; width: auto; align-items: center; gap: 8px; font-size: 0.84rem; font-weight: 600; }
+#sf311-map .sf-filters label::after, #sf311-map select { grid-area: 1 / 2; }
+#sf311-map .sf-filters label::after {
+  content: ''; justify-self: end; margin-right: 14px; pointer-events: none;
+  border: solid currentColor; border-width: 0 1.6px 1.6px 0; width: 7px; height: 7px;
+  transform: translateY(-2px) rotate(45deg);
+}
 #sf311-map select,
 #sf311-map .sf-button {
   border: 1px solid var(--c-line);
@@ -578,6 +590,7 @@ html.wa-dark #sf311-map { color-scheme: dark; }
   padding: 6px 10px;
   min-height: 36px;
 }
+#sf311-map select { width: auto; min-width: 9.25rem; appearance: none; padding-right: 2.25rem; }
 #sf311-map .sf-button { font-size: 0.84rem; min-width: 36px; box-shadow: var(--shadow); }
 #sf311-map .sf-spin button,
 #sf311-map .sf-zoom button,
@@ -620,8 +633,10 @@ html.wa-dark #sf311-map button[aria-pressed='true'] { color: var(--bg); backgrou
 #sf311-map details p:last-child { margin-bottom: 0; }
 @container (max-width:560px) {
   #sf311-search { flex-basis: 100%; max-width: none; order: 1; }
-  #sf311-map .sf-filters label { flex: 1 1 40%; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; }
-  #sf311-map select { width: 100%; min-width: 0; padding-inline: 4px; font-size: 0.8rem; }
+  #sf311-map .sf-filters label { flex: 1 1 7rem; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
+  #sf311-map .sf-filters label:last-of-type { flex-basis: 9rem; }
+  #sf311-map .sf-filters label::after, #sf311-map select { grid-area: 2 / 1; }
+  #sf311-map select { width: 100%; min-width: 0; padding-left: 8px; padding-right: 1.9rem; font-size: 0.8rem; }
   #sf311-total { width: 100%; margin: 0; }
   #sf311-map .sf-modes { display: flex; width: 100%; }
   #sf311-map .sf-modes .seg { flex: auto; white-space: normal; font-size: 0.78rem; padding-inline: 0.35rem; }

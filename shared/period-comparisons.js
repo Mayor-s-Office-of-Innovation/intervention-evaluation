@@ -1,5 +1,5 @@
 import { periodComparison, prettyMonth } from './rollup.js';
-import { fmtPct, trendDirection, TREND_THRESHOLD } from './percent-change.js';
+import { fmtPct, trendDirection, TREND_THRESHOLD, smallComparison, MIN_COMPARISON_COUNT } from './percent-change.js';
 
 const count = n => n.toLocaleString('en-US');
 
@@ -12,25 +12,25 @@ function comparisonTitle(months, end, length, comparison) {
     + (prior ? '' : '. The earlier count was zero, so there is no percentage change to calculate.');
 }
 
-function displayChange(comparison, annual) {
+function displayChange(comparison) {
   if (!comparison) return '—';
-  if (comparison.prior === 0) return `${count(comparison.cur)} vs 0`;
-  return fmtPct(comparison.pct, annual);
+  if (smallComparison(comparison.cur, comparison.prior)) return `${count(comparison.cur)} vs ${count(comparison.prior)}`;
+  return fmtPct(comparison.pct);
 }
 
 export function trendBadge(series, months, end, goalUp = false) {
   const comparison = periodComparison(series, end, 12);
   const title = comparisonTitle(months, end, 12, comparison);
   let tone = 'flat', text = 'Not enough history';
-  if (comparison?.prior === 0) {
-    text = comparison.cur ? `12-mo · ${displayChange(comparison, true)}` : '0 in both years';
+  if (comparison && smallComparison(comparison.prior, comparison.cur)) {
+    text = comparison.cur || comparison.prior ? `12-mo · ${displayChange(comparison)}` : '0 in both years';
   } else if (comparison) {
     const direction = trendDirection(comparison.pct);
     let label = 'Little change';
     if (direction) {
       const good = (direction > 0) === goalUp;
       tone = good ? 'good' : 'bad';
-      label = goalUp ? (good ? 'Rising — good' : 'Falling short') : (good ? 'Improving' : 'Worsening');
+      label = direction > 0 ? 'Rising' : 'Falling';
     }
     text = `${label} · 12-mo ${fmtPct(comparison.pct)}`;
   }
@@ -42,10 +42,10 @@ export function previousPeriodChips(series, months, end, goalUp = false) {
   const chips = horizons.map(([label, n]) => {
     const comparison = periodComparison(series, end, n);
     const pct = comparison?.pct;
-    const direction = n === 12 ? trendDirection(pct) : Math.sign(pct ?? 0);
+    const direction = smallComparison(comparison?.cur, comparison?.prior) ? 0 : trendDirection(pct);
     const tone = !direction ? 'flat' : (direction > 0) === goalUp ? 'good' : 'bad';
     return `<span class="chip delta-${tone}" title="${comparisonTitle(months, end, n, comparison)}">
-      <span class="chip__h">${label}</span> ${displayChange(comparison, n === 12)}</span>`;
+      <span class="chip__h">${label}</span> ${displayChange(comparison)}</span>`;
   });
   return `<span class="period-changes"><span class="change-label">Compared with the previous period</span>
     <span class="scard__chips">${chips.join('')}</span></span>`;
@@ -54,4 +54,4 @@ export function previousPeriodChips(series, months, end, goalUp = false) {
 export const ratingMethod = `<h3>How the 12-month rating works</h3>
   <p>The rating compares the 12 months ending in the month on the card with the previous 12 months.
     A change of less than ${TREND_THRESHOLD * 100}% in either direction counts as “Little change.”
-    The rating uses the counts before rounding. When the earlier count is zero, the card shows both counts.</p>`;
+    The rating uses the counts before rounding. If either year has fewer than ${MIN_COMPARISON_COUNT} records, the card shows both counts without a rating.</p>`;

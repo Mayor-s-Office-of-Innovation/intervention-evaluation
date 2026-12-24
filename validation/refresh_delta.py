@@ -192,11 +192,16 @@ def stops_section():
     def totals(S, C):
         listed = {r["id"] for r in C["rows"] if r.get("matched")}
         by = {x["id"]: x for x in S["stops"]}
-        return {k: sum((by[i]["t12"].get(k) or 0) for i in listed if i in by) for k in S["signals"]}, len(listed)
+        totals = {}
+        for k in S["signals"]:
+            records = {by[i]["intersection"] if k.startswith("cfs_") else i: by[i]["t12"].get(k)
+                       for i in listed if i in by}
+            totals[k] = sum(v for place, v in records.items() if place and v)
+        return totals, len(listed)
     tn, ln = totals(new_s, new_c)
     to, lo = totals(old_s, old_c) if old_c else ({}, 0)
     w = new_s.get("t12_window", ["?", "?"])
-    out += ["", f"Concern list ({lo} → **{ln}** stops), reports within the trailing 12 months ({w[0]}…{w[1]}), summed over listed stops:", "",
+    out += ["", f"Concern list ({lo} → **{ln}** stops), reports within the trailing 12 months ({w[0]}…{w[1]}), counting each listed stop for 311 and each matched intersection once for dispatch:", "",
             "| Signal | committed → rebuilt |", "|---|---|"]
     for k in new_s["signals"]:
         out.append(f"| {new_p['signals'][k]['label']} | {fmt_cell(to.get(k), tn.get(k))} |")

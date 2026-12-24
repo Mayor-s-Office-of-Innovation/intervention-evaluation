@@ -1,6 +1,6 @@
 // Hand-rolled SVG multi-line chart (no chart lib).
 // Draws monthly series as lines over the full months axis, with year gridlines,
-// the current partial month flagged, and a small legend.
+// unsettled months shaded, and a small legend.
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (name, attrs = {}) => {
@@ -23,7 +23,8 @@ export function drawChart(host, months, lines, opts = {}) {
   const n = months.length;
 
   const allVals = lines.flatMap(l => l.values.filter(v => v != null));
-  const maxV = Math.max(1, ...allVals);
+  // The midpoint and upper gridline must both fall on whole report counts.
+  const maxV = Math.max(2, 2 * Math.ceil(Math.max(...allVals) / 2));
   const x = i => m.l + (n <= 1 ? 0 : (i / (n - 1)) * iw);
   const y = v => m.t + ih - (v / maxV) * ih;
 
@@ -46,7 +47,7 @@ export function drawChart(host, months, lines, opts = {}) {
     const yy = y(v);
     svg.appendChild(el('line', { x1: m.l, y1: yy, x2: W - m.r, y2: yy, class: 'chart-grid' }));
     const t = el('text', { x: m.l - 6, y: yy + 3, 'text-anchor': 'end', class: 'chart-axis' });
-    t.textContent = Math.round(v);
+    t.textContent = v;
     svg.appendChild(t);
   });
 

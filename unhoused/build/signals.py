@@ -89,13 +89,8 @@ SIGNALS = {
         ],
         "label": "311 encampment and unhoused reports",
         "tier": 1,
-        "caveat": "Community 311 reports of unhoused presence. In mid-2025 SF's DEM+311 deliberately SPLIT "
-                  "the single 'Encampment' request into (a) encampments (tents/structures/many large items) "
-                  "and (b) unhoused-individual concerns (a person, or a person with a few small items). "
-                  "Before the split both were filed as 'Encampment' and can't be separated, so this headline "
-                  "unions both report types (deduped) to keep the trend continuous across the change. Read it "
-                  "as combined report volume, not confirmed encampments; use the 'Encampment only' sub-view "
-                  "for the tents/structures signal (cleaner from July 2025 on).",
+        "caveat": "This count combines encampment reports with 311 requests about individuals. "
+                  "Before June 2025, both were filed under Encampment.",
         # D7: combined signal → expose each part's filter so the union is auditable.
         "provenance_parts": {
             "encampment_only": "service_name IN ('Encampment','Encampments')",
@@ -106,13 +101,8 @@ SIGNALS = {
             "month": "2025-06",
             "label": "311 split encampment vs. unhoused-individual reports",
             "detail": (
-                "In mid-2025 (live late June/July) SF's DEM+311 deliberately split the single 'Encampment' "
-                "request into encampments (tents/structures/many large items) and unhoused-individual "
-                "concerns (a person, or a person with a few small items), which now file under 'General "
-                "Request' / homelessness_and_supportive_housing. This series unions both so the trend stays "
-                "continuous, but pre-split everything was 'Encampment' — so counts straddling this date "
-                "reflect a reporting-quality change, not a real-world jump. The individual bucket's rise also "
-                "exceeds the encampment dip, so the union rose across the boundary."
+                "In June 2025, SF311 began recording some requests about individuals separately. "
+                "The combined count includes both categories throughout the chart."
             ),
         }],
     },
@@ -123,21 +113,14 @@ SIGNALS = {
         "label": "Encampment only (tents/structures)",
         "tier": 1,
         "subview_of": "encampment",
-        "caveat": "A sub-view of '311 encampment and unhoused reports' showing only the dedicated 311 "
-                  "'Encampment' category (tents, structures, tarps, mattresses, many large items). After the "
-                  "mid-2025 split, lone-individual concerns were separated out of this category, so from July "
-                  "2025 on this is a CLEANER count of actual encampments — but the step down at mid-2025 is "
-                  "that reporting refinement, not a real-world drop. Pre-split months still include "
-                  "individuals. Use the headline union for a continuous cross-2025 trend.",
+        "caveat": "Only reports in the Encampment category appear here. Before June 2025, "
+                  "this category also included requests about individuals.",
         "breaks": [{
             "month": "2025-06",
-            "label": "individuals split out → cleaner encampment count",
+            "label": "311 category change",
             "detail": (
-                "This view counts only the dedicated 'Encampment' category. In mid-2025 SF split lone "
-                "unhoused-individual concerns out of it (into 'General Request' / "
-                "homelessness_and_supportive_housing), so it steps down here for a reporting reason, not "
-                "because encampments fell. From July 2025 on it's a cleaner tents/structures count; earlier "
-                "months still bundle individuals in."
+                "In June 2025, SF311 began recording some requests about individuals separately. "
+                "That change can affect comparisons across June 2025."
             ),
         }],
     },

@@ -1,12 +1,13 @@
-import { citywideCountLabel, loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
+import { citywideCountLabel, loadLocations, districtDownload, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
 import { dispatchBreakdown } from '../shared/dispatch.js';
 import { dealerArrestsNote, localReportNote, theftReportNote } from '../shared/measure-notes.js';
-import { DISTRICT_KR3, allowsForLateReports, comparisonDates, comparisonNote, fraudNote,
+import { DISTRICT_KR3, allowsForLateReports, comparisonDates, comparisonNote, provisionalNote,
   periodLabel, reportRevisions, yearChanges, yearRanges } from '../shared/report-changes.js';
 const locationData = {};
 import { parseTSV, groupBy } from './tsv.js';
 import { listInterventions, closeIntervention, reopenIntervention, updateIntervention, getIntervention, photoSrc, openPhotoWidget, onPhotosUpdated } from './interventions-client.js';
 import { LEVERS } from '../hypothesis/js/datapoints.js';
+import { interventionDate as formatDate } from '../shared/sf-calendar.js';
 import { DISTRICTS, PICKER, CITYWIDE, fromHash, toHash, isCitywide } from '../shared/districts.js';
 
 // Base OKR definitions (shared across districts)
@@ -77,6 +78,8 @@ const WORKING_LABELS = { yes: 'Working', no: 'Not working', inconclusive: 'Incon
 
 // Map KR labels to their parent OKR for color-coding
 const KR_TO_OKR = {
+  drug: 'drug', homeless_presence: 'unhoused', encampments: 'unhoused',
+  shoplifting: 'theft', commercial_burglary: 'theft', street_robbery: 'theft',
   'Drug-related dispatch records': 'drug',
   'Unhoused dispatch records': 'unhoused',
   // Keep historical intervention labels working.
@@ -133,11 +136,11 @@ function renderKRTicker(okr, district) {
     const changes = yearChanges(data, locationData[okr.id], kr.signal, district);
     const dates = data ? comparisonDates(data, kr.signal) : [];
     const commonYear = dates.length && dates.every(d => d.year === dates[0].year) ? dates[0].year : '';
-    const dateLabel = [commonYear, kr.signal === 'fraud' ? 'Provisional' : ''].filter(Boolean).join(' · ');
+    const dateLabel = [commonYear, changes?.[0].provisional ? 'Provisional' : ''].filter(Boolean).join(' · ');
     const badges = changes?.map(change => {
       const title = badgeTitle(change, data, kr.signal);
       const cls = change.showCounts ? 'kr-ticker--counts'
-        : `kr-ticker--${change.tone}${change.low ? ' kr-ticker--lowbase' : ''}`;
+        : `kr-ticker--${change.tone}`;
       const value = change.showCounts ? `${change.now} <span>vs ${change.prior}</span>` : change.text;
       return `<span class="kr-ticker__badge ${cls}" title="${title}">${value}</span>`;
     }).join('') ?? '<span class="kr-ticker__badge kr-ticker--nodata">—</span>';
@@ -200,12 +203,6 @@ function renderOKRCards() {
   `;
 }
 
-function formatDate(dateStr) {
-  if (!dateStr) return '—';
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 function renderImpactBadge(impact) {
   if (!impact) return '—';
   const num = parseFloat(impact);
@@ -252,8 +249,8 @@ const INTERVENTION_COLUMNS = [
 function renderLeverBadges(levers, targetKr) {
   if (levers?.length) {
     return levers.map(l => {
-      const okrId = KR_TO_OKR[l] || 'default';
-      return `<span class="kr-badge kr-badge--${okrId}">${esc(l)}</span>`;
+      const okrId = Object.hasOwn(KR_TO_OKR, l) ? KR_TO_OKR[l] : 'default';
+      return `<span class="kr-badge kr-badge--${okrId}">${esc(leverLabel(l))}</span>`;
     }).join(' ');
   }
   if (targetKr) return renderKRBadge(targetKr);
@@ -376,11 +373,8 @@ function renderEditor(i) {
   </div>`;
 }
 
-// Target KR label per hypothesis datapoint — mirrors the titles in hypothesis/js/datapoints.js.
-const KR_LABEL = {
-  drug: 'Drug-related complaints', overflow: 'Overflowing trash cans', dumping: 'Illegal dumping',
-  hazard: 'Health-hazard waste', homeless_presence: 'Homelessness presence',
-};
+const KR_LABEL = new Map(LEVERS.map(l => [l.key, l.title || l.label]));
+const leverLabel = key => KR_LABEL.get(key) || sentenceCase(key.replaceAll('_', ' '));
 const sentenceCase = s => { s = (s || '').trim(); return s ? s[0].toUpperCase() + s.slice(1) : s; };
 
 // Map a saved hypothesis (KV) to an interventions-table row. Now includes all tracker fields.
@@ -395,7 +389,7 @@ function savedToRow(s) {
     owner: s.owner || '',
     agencies: s.agencies || '',
     levers: s.levers || [],
-    target_kr: KR_LABEL[s.dp] || (s.dp ? sentenceCase(s.dp) : ''),
+    target_kr: s.dp ? leverLabel(s.dp) : '',
     status: s.status || 'open_in_progress',
     start_date: s.start_date || s.date || '',
     end_date: s.end_date || '',
@@ -763,8 +757,9 @@ function renderMeasureCounts(id, { signal, label }) {
         </tr>
       </tbody>`).join('')}
     </table>
+    ${districtDownload(data, signal)}
     ${id === 'theft' ? reportNote : ''}
-    ${signal === 'fraud' ? `<p>${fraudNote}</p>` : ''}
+    ${DISTRICT_KR3[currentDistrict]?.signal === signal ? `<p>${provisionalNote}</p>` : ''}
     ${signal === 'dealer_arrests' ? dealerArrestsNote : dispatchBreakdown(aggregatesData[id], data, signal, currentDistrict)}
     ${signal === 'encampment' ? `<p>For 311 reports without usable coordinates, the location can come from an
       <a href="https://data.sf.gov/d/3mea-di5p" target="_blank" rel="noopener">address</a> or
@@ -832,7 +827,7 @@ function renderMethodology() {
     skip the two most recent full months of SFPD incident reports.
     For those three measures, the 2-week count ends on the last day of the month shown. Other measures use two full Monday–Sunday weeks.</p>
     <p>Police reports can appear in the public data months after filing. Each report counts in the month of the incident.
-    ${fraudNote}</p>
+    ${provisionalNote}</p>
     <p>Both dispatch measures include records from the 911 dispatch center and 311 requests routed through
     the Healthy Streets Operations Center (HSOC). Open the dispatch counts above to compare the two sources.
     A 311 request can also lead to a dispatch, so adding the two unhoused measures can count the same situation twice.</p></details>`;

@@ -12,7 +12,7 @@ let locations;
 // Plus the interactive transition map (D11/D12) and the methodology footnote (D7).
 // ──────────────────────────────────────────────────────────────────────
 import { loadAggregates, loadProvenance, loadTransitionMeta, loadTransitions, loadMarkers } from '../../shared/data.js';
-import { citywideOverlay, renderChart } from '../../shared/chart.js';
+import { citywideOverlay, monthlyChartLabel, renderChart, updateChartSelector } from '../../shared/chart.js';
 import {
   monthIndex, prettyMonth, trailing12Line, priorYearLine, periodComparison,
 } from '../../shared/rollup.js';
@@ -219,7 +219,8 @@ function renderFocusChart() {
       priorYear: priorYearLine(series),
       citywide,
     },
-    breaks: fi.breaks || [], noun: 'report',
+    chartLabel: monthlyChartLabel(fi.label, active, todFilter, months),
+    breaks: fi.breaks || [], noun: focus === 'cfs_presence' ? 'dispatch record' : 'report',
     ...periods.chartOptions(),
   });
   $('#chart-note').textContent = fi.note || '';
@@ -228,9 +229,7 @@ function renderFocusChart() {
 
 function buildChartSelector() {
   const opts = [['aggregate', 'Aggregate'], ['encampment', '311 encampment & unhoused'], ['cfs_presence', AGG.groups.cfs_presence.label]];
-  $('#chart-selector').innerHTML = opts.map(([k, lab]) =>
-    `<button class="seg ${focus === k ? 'is-active' : ''}" data-f="${k}">${lab}</button>`).join('');
-  $('#chart-selector').querySelectorAll('.seg').forEach(b => b.onclick = () => setFocus(b.dataset.f));
+  updateChartSelector($('#chart-selector'), opts, focus, setFocus);
 }
 
 function setFocus(f) {
@@ -377,14 +376,14 @@ function buildMapControls() {
 
 // ── map-level time-of-day filter (granular: morning/afternoon/evening/night) ──
 function buildMapTodFilter() {
-  const chips = Object.entries(TIME_BUCKETS).map(([key, { label }]) => {
+  const chips = Object.entries(TIME_BUCKETS).map(([key, { label, range }]) => {
     const active = mapTodFilter ? mapTodFilter.has(key) : false;
-    return `<button class="map-tod-chip ${active ? 'is-active' : ''}" data-tod="${key}" aria-pressed="${active}">${label}</button>`;
+    return `<button class="map-tod-chip ${active ? 'is-active' : ''}" data-tod="${key}" aria-pressed="${active}">${label} <small>${range}</small></button>`;
   }).join('');
 
   $('#map-tod-filter').innerHTML = `
     <span class="map-tod-filter__label">Time of day</span>
-    <button class="map-tod-chip ${!mapTodFilter ? 'is-active' : ''}" data-tod-all aria-pressed="${!mapTodFilter}">All</button>
+    <button class="map-tod-chip ${!mapTodFilter ? 'is-active' : ''}" data-tod-all aria-pressed="${!mapTodFilter}">${todFilter === 'both' ? 'All' : 'Use page hours'}</button>
     ${chips}`;
 
   $('#map-tod-filter').querySelectorAll('.map-tod-chip').forEach(btn => {
@@ -422,6 +421,7 @@ function applyTod(filter) {
   // pie contradict the (filtered) marker size, so exclude → force Combined view. (See plan §guardrails.)
   if (todFilter !== 'both' && getSplitView()) { setSplitView(false); refreshSplitToggle(); }
   renderTodControls();
+  buildMapTodFilter();
   syncUrl();
   renderSummary();
   renderFocusChart();   // also refreshes the citywide card

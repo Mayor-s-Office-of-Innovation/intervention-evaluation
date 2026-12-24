@@ -13,7 +13,7 @@ let locations;
 // show enforcement context without treating the overlapping groups as a total.
 // ──────────────────────────────────────────────────────────────────────
 import { loadAggregates, loadProvenance, loadTransitionMeta, loadTransitions, loadMarkers } from '../../shared/data.js';
-import { citywideOverlay, renderChart } from '../../shared/chart.js';
+import { citywideOverlay, monthlyChartLabel, renderChart, updateChartSelector } from '../../shared/chart.js';
 import {
   monthIndex, prettyMonth, trailing12Line, priorYearLine,
 } from '../../shared/rollup.js';
@@ -194,7 +194,8 @@ function renderFocusChart() {
       priorYear: priorYearLine(series),
       citywide,
     },
-    noun: sig(fi.key).axis === 'enforcement' ? 'arrest' : 'report',
+    chartLabel: monthlyChartLabel(fi.label, fi.citywideOnly ? CITYWIDE : active, todFilter, months),
+    noun: fi.key === 'cfs_drug' ? 'dispatch record' : sig(fi.key).axis === 'enforcement' ? 'arrest' : 'report',
     ...periods.chartOptions(),
   });
   let note = fi.note || '';
@@ -204,9 +205,7 @@ function renderFocusChart() {
 }
 
 function buildChartSelector() {
-  $('#chart-selector').innerHTML = CHART_SIGNALS.map(([k, lab]) =>
-    `<button class="seg ${focus === k ? 'is-active' : ''}" data-f="${k}" aria-pressed="${focus === k}">${lab}</button>`).join('');
-  $('#chart-selector').querySelectorAll('.seg').forEach(b => b.onclick = () => setFocus(b.dataset.f));
+  updateChartSelector($('#chart-selector'), CHART_SIGNALS, focus, setFocus);
 }
 function setFocus(f) {
   focus = f;

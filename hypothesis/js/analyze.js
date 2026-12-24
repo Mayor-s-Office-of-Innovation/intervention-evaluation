@@ -36,43 +36,42 @@ export function chooseGranularity(startDay, endDay) {
 
 /**
  * Zero-filled buckets between startDay..endDay (inclusive) at the given
- * granularity. Each bucket: { start, label, tip, n }.
+ * granularity. A week or month spanning the intervention becomes two
+ * partial bars. Their counts use the same split as analyzeWindow().
  */
-export function bucketSeries(events, startDay, endDay, granularity) {
-  const inRange = events.filter(e => e.day && e.day >= startDay && e.day <= endDay);
+export function bucketSeries(events, startDay, endDay, granularity, interventionISO) {
   const counts = new Map();
-  const bump = key => counts.set(key, (counts.get(key) || 0) + 1);
+  for (const { day } of events) {
+    if (day >= startDay && day <= endDay) counts.set(day, (counts.get(day) || 0) + 1);
+  }
+
   const out = [];
-
-  if (granularity === 'day') {
-    for (const e of inRange) bump(e.day);
-    for (let t = Date.parse(startDay); t <= Date.parse(endDay); t += DAY_MS) {
-      const iso = new Date(t).toISOString().slice(0, 10);
-      out.push({ start: iso, label: dayLabel(iso), tip: dayTip(iso), n: counts.get(iso) || 0 });
+  for (let start = startDay; start <= endDay;) {
+    let first = start, last = start;
+    let label = dayLabel(start), tip = dayTip(start);
+    if (granularity === 'week') {
+      first = mondayOf(start);
+      last = addDays(first, 6);
+      tip = `Week of ${dayTip(first)}`;
+    } else if (granularity === 'month') {
+      const ym = start.slice(0, 7);
+      first = ym + '-01';
+      const [y, m] = ym.split('-').map(Number);
+      last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+      label = monthLabel(ym);
+      tip = monthTip(ym);
     }
-    return out;
-  }
-
-  if (granularity === 'week') {
-    for (const e of inRange) bump(mondayOf(e.day));
-    let wk = mondayOf(startDay);
-    const endWk = mondayOf(endDay);
-    while (wk <= endWk) {
-      out.push({ start: wk, label: dayLabel(wk), tip: `Week of ${dayTip(wk)}`, n: counts.get(wk) || 0 });
-      wk = addDays(wk, 7);
+    let end = last > endDay ? endDay : last;
+    if (start < interventionISO && interventionISO <= end) end = addDays(interventionISO, -1);
+    const partial = start !== first || end !== last;
+    if (partial) {
+      label = dayLabel(start);
+      tip = (start === end ? dayTip(start) : dayTip(start) + ' – ' + dayTip(end)) + ' (partial)';
     }
-    return out;
-  }
-
-  // month
-  for (const e of inRange) bump(e.day.slice(0, 7));
-  let [y, m] = startDay.slice(0, 7).split('-').map(Number);
-  const endYm = endDay.slice(0, 7);
-  let cur = `${y}-${String(m).padStart(2, '0')}`;
-  while (cur <= endYm) {
-    out.push({ start: `${cur}-01`, label: monthLabel(cur), tip: monthTip(cur), n: counts.get(cur) || 0 });
-    if (++m > 12) { m = 1; y++; }
-    cur = `${y}-${String(m).padStart(2, '0')}`;
+    let n = 0;
+    for (let day = start; day <= end; day = addDays(day, 1)) n += counts.get(day) || 0;
+    out.push({ start, end, label, tip, n, partial });
+    start = addDays(end, 1);
   }
   return out;
 }

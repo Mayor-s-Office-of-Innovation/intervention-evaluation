@@ -2,9 +2,9 @@
 
 **Status:** 🟢 Stage 1 + Stage 1.1 built & working (5 data points, OS dark mode, adjustable radius, slider-driven summary). Smart default date window (§8.3). **Save & share via URL (§8.4).** Playwright e2e suite in `tests/` (`npm test`, 8 passing). **Next up: Stage 2 (AI verdict).**
 **Source brief:** [`spce-self-hypothesis-test.md`](spce-self-hypothesis-test.md)
-**Owner:** Aaron · **Drafted:** 2026-06-01 · **Last updated:** 2026-06-02
+**Owner:** Aaron · **Drafted:** 2026-06-01 · **Last updated:** 2026-12-24
 
-> This is a **living document** — keep it current as we make changes. See the Changelog (§13).
+> This is a **living document** — keep it current as we make changes. See the Changelog (§14).
 
 ---
 
@@ -72,7 +72,7 @@ Why this matters, from stakeholder conversations:
 | D10 | **Normalize the SF 311 taxonomy migration** (2024-06-13 Title Case → snake_case) in every litter filter via `lower(...) LIKE`. | Otherwise the time series shows a fake cliff on that date. |
 | D11 | **Stale-run guard.** Rapid dropdown/pin changes discard in-flight fetches; only the latest selection renders. | Prevents race conditions clobbering the UI. |
 | D12 | **Slider window = analysis window.** The date-range slider also bounds the before/after used by the verdict + stat cards (split at the intervention date). | One coherent window drives chart, map, stats, and verdict; lets users interactively define their comparison. |
-| D14 | **Smart default date window.** The slider's default *start* = detected elevated-regime onset (overrideable); end = today. | Avoids diluting the before/after against quiet baseline — an ongoing spike shouldn't look resolved. |
+| D14 | **Smart default date window.** The default range starts at the detected rise or the fallback date and ends on the last complete San Francisco day. The slider can narrow or expand it within the available history. | Avoids diluting the before/after against quiet baseline — an ongoing spike shouldn't look resolved. |
 | D15 | **Save & share reports as URL state — no backend, live re-query.** A report is just its inputs (`dp, date, lat, lng, r, from, to, what`) serialized as plain query params; the data is never stored, it's re-queried live from Socrata on open. Address bar live-syncs via `history.replaceState`; a "Copy shareable link" button copies it. | The tool stores no data, so a report is fully reproducible from a tiny, human-readable URL. Fits D1 (no backend). Tradeoff: a shared link re-queries, so counts drift as new data lands (a feature here — always current); a frozen snapshot would need storage (deferred). |
 | D13 | **Multi-source data points + within-source dedup.** A data point may declare `sources: [...]` across datasets; each is fetched, deduped by record id, then concatenated. Cross-source records are kept (no shared key). | Lets one option (e.g. "homelessness presence") combine 311 + 911 without double-counting rows; cross-system overlap is genuinely distinct reports. |
 
@@ -141,16 +141,16 @@ Each data point in `js/datapoints.js` is self-contained:
   dataset, dateCol, geoCol, select, signalWhere, mapRow }
 ```
 
-A data point is **single-source** (dataset/geoCol/… directly on the object) or **multi-source**
-(a `sources: [...]` array of the same shape) per D13. `soda.js` `fetchEvents(dp, {lat,lng,radiusM,
-startISO})` fetches each source — `within_circle(<geoCol>, lat,lng,radiusM) AND <dateCol> >= startISO
-AND <signalWhere>`, `$limit 5000`, maps rows via `mapRow` to `{ datetime, day, ym, id, place, lat,
-lng, notes }`, **dedupes within the source by `id`** — then concatenates. Returns
-`{ events, queries:[{dataset,url}] }`; every source's Socrata URL is surfaced (transparency norm).
+A data point can use one dataset or a `sources` array. For each source,
+`fetchEvents(dp, {lat, lng, radiusM, startISO, endISO})` selects matching records within the
+chosen radius, starting January 1, 2023 by default and ending before midnight at the start of
+the current San Francisco day. A district identifies the pin. The radius may cross that boundary.
 
-- **Spatial:** `within_circle` — radius fixed at **250 m** (adjustable slider planned, §8.1).
-- **Temporal:** full history `2023-01-01` → today, as individual events (chart + map both consume).
-- Works across two datasets: SFPD CFS `2zdj-bwza` (911) and SF311 `vw6y-z8j6`.
+The query loads pages of 5,000 rows ordered by date and source row ID. Each source deduplicates
+its own records across pages. The tool combines the results only after every source finishes.
+The return value is `{ events, queries: [{ dataset, urls }] }`. Each query link opens its page of
+source records. The [December 24 corrections](../docs/dashboard-bug-fixes-2026-12-24.md#interventions)
+document the checks and the effect on saved evaluations.
 
 ---
 
@@ -230,8 +230,8 @@ pre-intervention counts; baseline = median excluding the trailing 3 months; thre
 `max(2×baseline, baseline+2)`; walk back over a **3-month rolling average** while it stays ≥ threshold
 (the smoothing rides over one-month dips — a raw threshold picked Apr, smoothing recovers the true
 fall-2025 onset). **Fallback:** a recent 90-day window when history is short (<6 mo) or too sparse
-(<12 pre events). End = today; before/after still splits at the intervention date (D12); the slider
-overrides, and a note explains the pick.
+(<12 pre events). The default end is yesterday in San Francisco. The intervention date is the
+first day of the after period (D12). The slider controls the evaluated dates.
 
 **Chosen option 2a** (default chart zooms to onset→now). Koshland (drug): default = **Oct 2025 → now**,
 verdict **≈7.9 → ≈10.0 / 30 days (▲27%)** — i.e. the spike is *continuing*, the honest read — vs the
@@ -525,6 +525,10 @@ integration **out of scope** (design-style reuse only). No Tailwind / CSS framew
 ---
 
 ## 14. Changelog
+
+- **2026-12-24** — Load all source pages, use complete San Francisco days, split chart bars
+  at the intervention and assign new pins using all ten 2026 police districts. See the
+  [corrections log](../docs/dashboard-bug-fixes-2026-12-24.md#interventions).
 
 - **2026-06-05** — **Investigated a cardboard data point** (§8.6) for the Chinatown merchant-cardboard
   problem. Found 311 can't isolate cardboard: no structured category (bucketed into generic loose/boxed

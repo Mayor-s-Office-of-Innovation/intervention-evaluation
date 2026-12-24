@@ -6,7 +6,7 @@ export async function expectShares(table, district, city, end, length = 1) {
   const sum = (series, start) => series.slice(start, end + 1).reduce((a, n) => a + n, 0);
   const expected = [end - length + 1, 0].flatMap(start => {
     const count = sum(district, start), total = sum(city, start);
-    return [fmt(count), fmt(total), total ? Math.round(count / total * 100) + '%' : '—'];
+    return [fmt(count), fmt(total), total ? count && count / total < .005 ? '<1%' : Math.round(count / total * 100) + '%' : '—'];
   });
   await expect(table).toBeVisible();
   await expect(table.locator('tbody td')).toHaveText(expected);
@@ -18,6 +18,15 @@ export async function expectCitywideLine(page, district, series, index, noun = '
   const count = n => `${fmt(n)} ${noun}${n === 1 ? '' : 's'}`;
   const chart = page.locator('wa-card:defined #chart');
   await expect(chart.locator('.chart-scale-note')).toContainText('highest monthly count');
+  const ends = await chart.evaluate((node, idx) => {
+    const bar = node.querySelector(`rect[data-i="${idx}"]`);
+    const lastX = Number(bar.getAttribute('x')) + Number(bar.getAttribute('width')) / 2;
+    return [...node.querySelectorAll('path.line-citywide, path.line-trend, path.line-prioryear')]
+      .map(p => Math.abs(lastX - p.getPointAtLength(p.getTotalLength()).x));
+  }, index);
+  expect(ends).toHaveLength(3);
+  for (const difference of ends) expect(difference).toBeLessThan(0.2);
+  await expect(chart.locator('.chart-legend')).toContainText('Partial');
   const details = page.locator('#chart-note + .coverage-notes details');
   const before = page.url();
   await page.locator('.cw__share a').press('Enter');

@@ -26,7 +26,7 @@ For Playwright: `npx playwright test --headed` to watch tests run; `--ui` for in
 - [ ] **District tabs**: Four tabs (Northern, Central, Mission, Tenderloin) render
 - [ ] **Tab selection**: Clicking a tab updates the view and URL hash (`#northern`, etc.)
 - [ ] **OKR cards**: Three OKR cards render per district with KR tickers
-- [ ] **KR tickers**: Each card shows 1mo and 3mo change badges (up/down arrows + percentages)
+- [ ] **KR tickers**: Each card shows two weeks, one month and three months. Show counts below 20 in either period and for provisional local measures. Use neutral colors under 5%.
 - [ ] **Card navigation**: Clicking an OKR card navigates to the sub-dashboard with district hash
 - [ ] **Content tabs**: OKRs / Interventions tabs switch views
 - [ ] **Interventions table**: Shows intervention rows with target KR, status badges

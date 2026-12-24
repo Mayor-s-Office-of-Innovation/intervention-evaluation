@@ -1,3 +1,4 @@
+import { smallComparison } from './percent-change.js';
 import { prettyMonth } from './rollup.js';
 import { coverage, period, placeCoverage } from './locations.js';
 
@@ -13,7 +14,7 @@ export function districtShares(months, local, city, end, length = 1) {
   return { recent: end >= length - 1 ? row(end - length + 1) : null, history: row(0) };
 }
 
-export const sharePercent = row => row?.percent == null ? '—' : row.percent + '%';
+export const sharePercent = row => row?.percent == null ? '—' : row.count > 0 && !row.percent ? '<1%' : row.percent + '%';
 
 const fmt = n => n.toLocaleString('en-US');
 export function shareTable(district, { recent, history }) {
@@ -34,8 +35,10 @@ const longMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numer
 export function shareSummary(district, { recent, history }, noun) {
   const month = longMonth.format(new Date(recent.to + '-01'));
   const start = longMonth.format(new Date(history.from + '-01'));
+  const portion = smallComparison(recent.count, recent.total)
+    ? `${fmt(recent.count)} of ${fmt(recent.total)}` : `${sharePercent(recent)} of`;
   const sentence = recent.total
-    ? `${district} accounted for <strong>${sharePercent(recent)}</strong> of citywide ${noun} in ${month},
+    ? `${district} accounted for <strong>${portion}</strong> citywide ${noun} in ${month},
        compared with <strong>${sharePercent(history)}</strong> since ${start}.`
     : `There were no ${noun} citywide in ${month}.`;
   return `<span class="cw__share">${sentence} <a href="#chart-calculation">See counts</a></span>`;

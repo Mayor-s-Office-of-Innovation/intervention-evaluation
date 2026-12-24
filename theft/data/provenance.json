@@ -60,10 +60,144 @@
       "where": "incident_description = 'Theft from Merchant or Library'",
       "reason": "A report must list shoplifting, commercial burglary or commercial robbery to count toward either goal.",
       "why": "The linked query counts each report with this code once per year. The code alone does not qualify a report for either goal.",
-      "query_url": "https://data.sf.gov/resource/wg3w-h783.json?%24query=SELECT+incident_year%2C+count%28distinct+incident_id%29+AS+n+WHERE+%28incident_description+%3D+%27Theft+from+Merchant+or+Library%27%29+GROUP+BY+incident_year+ORDER+BY+incident_year"
+      "query_url": "https://data.sf.gov/resource/wg3w-h783.json?%24query=SELECT+incident_year%2C+count%28distinct+incident_id%29+AS+n+WHERE+%28incident_description+%3D+%27Theft+from+Merchant+or+Library%27%29+AND+incident_date+%3C+%272026-12-23%27+GROUP+BY+incident_year+ORDER+BY+incident_year"
     }
   ],
   "shoplifting_map": {
-    "note": "Static concentration map: reported shoplifting per intersection, summed over the selected time window. A hot corner \u2248 a single store, whose loss-prevention reporting can switch on or off \u2014 read counts as that store's reporting, not the whole block. See ../map-hotspot-findings.md for why a 'what moved since Lurie' framing was rejected."
+    "note": "Several businesses can share one intersection. Changes can reflect reporting practices.",
+    "leaders": {
+      "Northern": {
+        "3": {
+          "intersection": "BUSH ST \\ FILLMORE ST",
+          "current": 27,
+          "prior": 6
+        },
+        "12": {
+          "intersection": "BUSH ST \\ FILLMORE ST",
+          "current": 99,
+          "prior": 9
+        }
+      },
+      "Central": {
+        "3": {
+          "intersection": "OFARRELL ST \\ POWELL ST",
+          "current": 90,
+          "prior": 8
+        },
+        "12": {
+          "intersection": "OFARRELL ST \\ POWELL ST",
+          "current": 318,
+          "prior": 30
+        }
+      },
+      "Mission": {
+        "3": {
+          "intersection": "23RD ST \\ MISSION ST",
+          "current": 17,
+          "prior": 6
+        },
+        "12": {
+          "intersection": "CASTRO ST \\ JERSEY ST",
+          "current": 95,
+          "prior": 132
+        }
+      },
+      "Tenderloin": {
+        "3": {
+          "intersection": "OFARRELL ST \\ SHANNON ST",
+          "current": 3,
+          "prior": 0
+        },
+        "12": {
+          "intersection": "OFARRELL ST \\ SHANNON ST",
+          "current": 3,
+          "prior": 0
+        }
+      },
+      "Southern": {
+        "3": {
+          "intersection": "04TH ST \\ MISSION ST",
+          "current": 144,
+          "prior": 215
+        },
+        "12": {
+          "intersection": "04TH ST \\ MISSION ST",
+          "current": 648,
+          "prior": 491
+        }
+      },
+      "Bayview": {
+        "3": {
+          "intersection": "SAN BRUNO AVE \\ THORNTON AVE",
+          "current": 23,
+          "prior": 4
+        },
+        "12": {
+          "intersection": "SAN BRUNO AVE \\ THORNTON AVE",
+          "current": 93,
+          "prior": 22
+        }
+      },
+      "Park": {
+        "3": {
+          "intersection": "BRODERICK ST \\ OAK ST",
+          "current": 2,
+          "prior": 1
+        },
+        "12": {
+          "intersection": "GEARY BLVD \\ PRESIDIO AVE",
+          "current": 19,
+          "prior": 9
+        }
+      },
+      "Richmond": {
+        "3": {
+          "intersection": "CALIFORNIA ST \\ SPRUCE ST",
+          "current": 12,
+          "prior": 2
+        },
+        "12": {
+          "intersection": "CALIFORNIA ST \\ SPRUCE ST",
+          "current": 31,
+          "prior": 7
+        }
+      },
+      "Ingleside": {
+        "3": {
+          "intersection": "GENEVA AVE \\ LONDON ST",
+          "current": 22,
+          "prior": 3
+        },
+        "12": {
+          "intersection": "GENEVA AVE \\ LONDON ST",
+          "current": 82,
+          "prior": 13
+        }
+      },
+      "Taraval": {
+        "3": {
+          "intersection": "PORTOLA DR \\ TERRACE DR",
+          "current": 41,
+          "prior": 3
+        },
+        "12": {
+          "intersection": "20TH AVE \\ BUCKINGHAM WAY \\ WINSTON DR",
+          "current": 92,
+          "prior": 68
+        }
+      },
+      "Citywide": {
+        "3": {
+          "intersection": "04TH ST \\ MISSION ST",
+          "current": 144,
+          "prior": 215
+        },
+        "12": {
+          "intersection": "04TH ST \\ MISSION ST",
+          "current": 648,
+          "prior": 491
+        }
+      }
+    }
   }
 }

@@ -62,12 +62,14 @@
 
     <section id="stop-card" class="card stop-card" hidden aria-live="polite"></section>
 
+    <div class="sr-only" id="table-status" role="status"></div>
+
     <section class="card concern-block" id="concern-block">
       <div class="card__head">
-        <h2>The concern list</h2>
+        <h2 id="concern-title">The concern list</h2>
         <p class="field-hint" id="concern-meta"></p>
       </div>
-      <div class="table-wrap"><table class="tbl" id="concern-table"></table></div>
+      <div class="table-wrap"><table class="tbl" id="concern-table" aria-labelledby="concern-title"></table></div>
       <p class="field-hint concern-foot--detail">Counts are the last 12 complete months. <em>Basis</em> is where the concern came from:
         <b>contractor</b> = shelter-cleaning crew found the shelter occupied (missed servicing);
         <b>cbd</b> = flagged by a community benefit district; <b>state</b> = a State agency complaint.
@@ -84,8 +86,7 @@
       <fieldset class="citywide-signals" id="citywide-signals">
         <legend>Count which signals</legend>
       </fieldset>
-      <div id="citywide-curve" class="curve"></div>
-      <div class="table-wrap"><table class="tbl" id="citywide-table"></table></div>
+      <div id="citywide-results"></div>
     </section>
 
     <section id="methodology" class="methodology">

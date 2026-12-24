@@ -1,8 +1,8 @@
-import { DISTRICT_KR3, fraudNote, reportRevisions, withYearRanges, yearNote, yearRanges, yearTags } from '../../shared/report-changes.js';
-import { citywideCountLabel, loadLocations, coverage, comparisons, period, method, wireFootnotes } from '../../shared/locations.js';
+import { DISTRICT_KR3, provisionalNote, reportRevisions, withYearRanges, yearNote, yearRanges, yearTags } from '../../shared/report-changes.js';
+import { citywideCountLabel, loadLocations, coverage, comparisons, period, method, inputUrl, reconcile, wireFootnotes } from '../../shared/locations.js';
 import { districtShares, sharePercent, shareTable } from '../../shared/district-share.js';
 import { theftReportNote } from '../../shared/measure-notes.js';
-import { fmtPct, TREND_THRESHOLD } from '../../shared/percent-change.js';
+import { fmtPct, TREND_THRESHOLD, smallComparison, MIN_COMPARISON_COUNT } from '../../shared/percent-change.js';
 let locations;
 // Orchestration: render a per-signal card for reports open at filing
 // (latest full month + three reference comparisons + a 12-mo-trend badge),
@@ -11,7 +11,7 @@ let locations;
 import { loadAggregates, loadProvenance } from './data.js';
 import {
   prettyMonth, shortMonth, monthIndex, trailingYoY, trailing12Line,
-  compareMonth, compareToAverage, reportTone, trendVerdict,
+  compareMonth, compareToAverage, reportTone, annualRating,
 } from './rollup.js';
 import { drawChart } from './chart.js';
 import { initShopliftingMap, setShopliftingDistrict } from './shoplifting-map.js';
@@ -81,29 +81,70 @@ function renderDistrict() {
     ${yearTags(AGG, locations, extra.signal, active)}
     ${revisionNote(extra.signal)}
     ${coverage(locations, extra.signal, active, yearRanges(AGG, extra.signal), null, extra.label,
-      'These counts include reports regardless of their status when filed and allow two full months for late reports. ' + (extra.signal === 'fraud'
-        ? fraudNote + ' The two weeks cover the same weekdays 52 weeks apart. The longer periods compare the same months a year apart.'
-        : yearNote))}` : '';
+      'These counts include reports regardless of their status when filed and allow two full months for late reports. ' + provisionalNote + ' ' + yearNote)}` : '';
 
   renderDetailSections(AGG);
   renderExclusion(AGG);
   renderReportingNote(AGG);
   renderFootnotes(PROV);
   document.getElementById('fn-enforcement').hidden = isCitywide(active);
-  wireFootnotes('#cards .fnref, #vehicle-cards .fnref, #reporting-note .fnref');
+  wireFootnotes('#cards .fnref, #vehicle-cards .fnref, #reporting-note .fnref, #theft-timing .fnref');
 
   const draw = () => charts.forEach(fn => fn());
   draw();
 }
 
-function chip(label, detail, pct) {
-  const t = reportTone(pct);
+function averageLabel(avg) {
+  return avg > 0 && avg < 1 ? '&lt;1' : avg.toLocaleString('en-US', {maximumFractionDigits: 1});
+}
+
+function comparisonText({ cur, ref, avg, prior, pct }) {
+  const earlier = ref ?? avg ?? prior;
+  if (earlier == null) return '—';
+  if (smallComparison(cur, earlier)) {
+    const value = avg == null ? fmtNum(earlier) : averageLabel(avg);
+    return `${fmtNum(cur)} vs ${value}`;
+  }
+  return fmtPct(pct);
+}
+
+function chip(label, detail, comparison) {
+  const t = smallComparison(comparison.cur, comparison.avg ?? comparison.ref) ? 'flat' : reportTone(comparison.pct);
   return `
     <div class="chip chip--${t}">
-      <span class="chip__delta">${fmtPct(pct)}</span>
+      <span class="chip__delta">${comparisonText(comparison)}</span>
       <span class="chip__label">${label}</span>
       <span class="chip__detail">${detail}</span>
     </div>`;
+}
+
+// Intersection counts come from the same build as the map. The denominator
+// includes reports assigned to a district even when the corner is missing.
+function shopliftingContext(agg, reported, idx) {
+  const leaders = PROV.shoplifting_map?.leaders?.[active];
+  if (!leaders || PROV.latest_settled_month !== agg.months[idx]) return '';
+  const total = (n, end) => reported.slice(end - n + 1, end + 1).reduce((a,b) => a + b, 0);
+  const lines = [12, 3].map(n => {
+    const corner = leaders[n];
+    if (!corner) return '';
+    return `<p><strong>${prettyMonth(agg.months[idx-n+1])}–${prettyMonth(agg.months[idx])}</strong> ·
+      ${prettyCorner(corner.intersection)} accounted for ${fmtNum(corner.current)} of ${fmtNum(total(n,idx))} reports,
+      compared with ${fmtNum(corner.prior)} of ${fmtNum(total(n,idx-12))} in the same months a year earlier.</p>`;
+  }).join('');
+  const monthly = [idx, idx-12].map(i => {
+    const r = reconcile(locations, 'shoplifting', 'Citywide', period(agg.months[i]));
+    return `${fmtNum(r.eligible-r.included)} of ${fmtNum(r.eligible)} in ${prettyMonth(agg.months[i])}`;
+  });
+  const year = leaders[12];
+  return `<details class="location-coverage shoplifting-context">
+    <summary><span>${year ? `${prettyCorner(year.intersection)} · ${fmtNum(year.current)} of ${fmtNum(total(12,idx))} reports in 12 months` : 'Shoplifting comparison details'}<br>Citywide exclusions · ${monthly.join(' and ')}</span></summary>
+    ${lines}<p>These are the intersections with the most reports for each period. An intersection can include several stores.
+      Changes in filing practices can raise or lower the count.</p>
+    <p>Reports with no reliable location or a location outside the district map are excluded.
+      Different exclusion rates can affect comparisons.</p>
+    <p>Reports can appear months after filing. Earlier monthly totals can change substantially.</p>
+    <a href="./data/shoplifting-map.json" download>Intersection counts by district and month (JSON)</a>
+  </details>`;
 }
 
 function renderCard(key, sig, agg, idx, host = cardsHost) {
@@ -123,13 +164,14 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
 
   const month = agg.months[idx];
   const trend = trailingYoY(reported, idx);
-  const v = trendVerdict(trend.pct, sig.noun);
+  const v = annualRating(trend, sig.noun);
   // Keep the enforcement block district-only.
   const noArrests = !!sig.no_arrests || cw || !arrests;   // vehicle theft: MVT arrests are near-zero, so we suppress the block
 
   const vsLast = compareMonth(reported, idx, idx - 1);
   const vsYear = compareMonth(reported, idx, idx - 12);
   const vsAvg = compareToAverage(reported, idx);
+  const avgLabel = averageLabel(vsAvg.avg);
   const startYear = agg.months[0].slice(0, 4);
 
   // Preview a positive count for a newer full month without using it for the rating.
@@ -188,18 +230,19 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
       <div class="primary__figure">
         <span class="primary__num">${fmtNum(reported[idx])}</span>
         <span class="primary__unit">${reported[idx] === 1 ? 'report' : 'reports'}</span>
-        <span class="primary__trend trend--${v.tone}">12-mo trend ${fmtPct(trend.pct)}</span>
+        <span class="primary__trend trend--${v.tone}">12-mo trend ${comparisonText(trend)}</span>
       </div>
       ${showPeek ? `<div class="primary__peek" title="Reports are still arriving for this month. Comparisons use an earlier month.">
         ${shortMonth(agg.latest_complete_month)} so far <strong>${fmtNum(reported[completeIdx])}</strong>
       </div>` : ''}
       <p class="verdict verdict--${v.tone}">${v.text}</p>
       ${revisionNote(key)}
+      ${key === 'shoplifting' ? shopliftingContext(agg, reported, idx) : ''}
     </div>`;
   // The two business goals already show the percentage in the 1 mo tag.
   // The vehicle card has no row of year-over-year tags.
   const yearComparison = wide
-    ? chip('vs a year ago', `${shortMonth(agg.months[idx - 12])}: ${fmtNum(vsYear.ref)}`, vsYear.pct)
+    ? chip('vs a year ago', `${shortMonth(agg.months[idx - 12])}: ${fmtNum(vsYear.ref)}`, vsYear)
     : `<div class="chip chip--flat">
         <span class="chip__counts">${fmtNum(vsYear.cur)} vs ${fmtNum(vsYear.ref)}</span>
         <span class="chip__label">${new Date(month + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long' })} reports</span>
@@ -207,9 +250,9 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
       </div>`;
   const chipsBlock = `
     <div class="chips">
-      ${chip('vs last month', `${shortMonth(agg.months[idx - 1])}: ${fmtNum(vsLast.ref)}`, vsLast.pct)}
+      ${chip('vs last month', `${shortMonth(agg.months[idx - 1])}: ${fmtNum(vsLast.ref)}`, vsLast)}
       ${yearComparison}
-      ${chip('vs typical month', `avg ${Math.round(vsAvg.avg)}/mo since ${startYear}`, vsAvg.pct)}
+      ${chip('vs typical month', `avg ${avgLabel}/mo since ${startYear}`, vsAvg)}
     </div>`;
   const chartBlock = `
     <div class="chart-host" id="chart-${key}"></div>
@@ -226,7 +269,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
       <div class="sf-context__head">Across San Francisco</div>
       <div class="sf-context__row">
         <span class="sf-context__label">Citywide 12-mo trend</span>
-        <span class="sf-context__val delta--${reportTone(cityTrend.pct)}">${fmtPct(cityTrend.pct)}</span>
+        <span class="sf-context__val delta--${smallComparison(cityTrend.cur, cityTrend.prior) ? 'flat' : reportTone(cityTrend.pct)}">${comparisonText(cityTrend)}</span>
       </div>
       <div class="sf-context__row">
         <a class="sf-context__label fnref" href="#share-${key}">${active} share of SF</a>
@@ -272,19 +315,21 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   card.innerHTML = wide ? body : `${header}${body}`;
   host.appendChild(card);
 
-  const avg = s => trailing12Line(s).map(x => (x == null ? null : x / 12));
-  const settledIdx = monthIndex(agg, agg.latest_settled_month);
+  // The average uses the same settled months as the scorecard. Raw counts
+  // can include a still-settling month once the calendar month has ended.
+  const avg = trailing12Line(reported.slice(0, idx + 1)).map(x => (x == null ? null : x / 12));
+  const fullMonths = agg.months.slice(0, completeIdx + 1);
   const lines = [
-    { values: avg(reported), color: chartColor('--chart-trend'), width: 2.5, label: 'Reported 12mo' },
-    { values: reported, color: chartColor('--chart-monthly'), width: 2.25, label: 'Reported monthly' },
+    { values: avg, color: chartColor('--chart-trend'), width: 2.5, label: 'Reported 12mo' },
+    { values: reported.slice(0, fullMonths.length), color: chartColor('--chart-monthly'), width: 2.25, label: 'Reported monthly' },
   ];
   // Arrests line only where an arrests axis is meaningful (not vehicle theft).
   if (!noArrests) lines.splice(1, 0,
-    { values: arrests, color: chartColor('--chart-arrests'), width: 1.5, opacity: 0.85,
+    { values: arrests.slice(0, fullMonths.length), color: chartColor('--chart-arrests'), width: 1.5, opacity: 0.85,
       dashTailFrom: provisionalIdx, label: 'Reports involving a citation or arrest' });
   charts.push(() => drawChart(
-    card.querySelector(`#chart-${key}`), agg.months, lines,
-    { unsettledFromIdx: settledIdx + 1,
+    card.querySelector(`#chart-${key}`), fullMonths, lines,
+    { unsettledFromIdx: idx + 1,
       label: `${sig.label}. Monthly counts of reports open at filing and 12-month average.` +
         (noArrests ? '' : ` Reports involving a citation or arrest are provisional from ${provisionalLabel} onward.`) },
   ));
@@ -295,7 +340,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
 // for stable percentages; the hour histogram is the honest home for "when" after the Day/Night toggle
 // was dropped (see theft/day-night-findings.md). ──
 const TYPE_ORDER = [['auto', 'Auto'], ['truck', 'Truck'], ['motorcycle', 'Motorcycle'], ['other', 'Other']];
-const prettyCorner = s => s.replace(/\s*\\\s*/g, ' & ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+const prettyCorner = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replace(/\s*\\\s*/g, ' & ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 const hourLabel = i => ({ 0: '12a', 6: '6a', 12: '12p', 18: '6p' }[i] || '');
 
 function renderDetailSections(agg) {
@@ -331,7 +376,7 @@ function detailSection(sig, d, chartStartYear) {
   const maxHour = Math.max(1, ...d.hours);
   const peak = d.hours.indexOf(Math.max(...d.hours));
   const hourBars = d.hours.map((n, i) => {
-    const h = Math.max(2, Math.round((n / maxHour) * 100));
+    const h = n ? Math.max(2, Math.round((n / maxHour) * 100)) : 0;
     const hr = i % 12 === 0 ? 12 : i % 12;
     const ampm = i < 12 ? 'am' : 'pm';
     return `<span class="hour-bar${i === peak ? ' hour-bar--peak' : ''}" style="height:${h}%"
@@ -347,7 +392,7 @@ function detailSection(sig, d, chartStartYear) {
     </div>`).join('');
 
   const queries = coverage(locations,'vehicle_detail',active,[[d.start,locations.metrics.vehicle_detail.end]],
-    null,'Vehicle detail','Type comes from the incident description. Hour uses the recorded incident time. Top intersections omit blank names.');
+    null,'Vehicle detail','Type comes from the incident description. Hour uses the recorded incident time. Top intersections omit blank names. <a href="./data/vehicle-counts.csv" download>District totals by type, hour and intersection (CSV)</a>. Each breakdown counts the same reports.');
   return `<section class="detail" aria-labelledby="vehicle-detail-heading">
     <h2 id="vehicle-detail-heading" class="detail__head">${sig.reported_label} in depth · ${active}</h2>
     <p class="detail__note">This breakdown includes reports from ${startYear} onward, regardless of their status when filed.
@@ -397,9 +442,9 @@ function renderReportingNote(agg) {
       All districts use that month for open reports, including vehicle theft.
       Delays can differ by district and type of theft.${preview}
       <a class="fnref" href="#fn-settled">How reporting delays are estimated</a></p>
-    <p>The <strong>12-month trend</strong> determines the rating for each goal.
-      A drop of ${TREND_THRESHOLD * 100}% or more means “Improving.” A rise of ${TREND_THRESHOLD * 100}% or more means “Worsening.”
-      Smaller changes count as “Little change.”</p>`;
+    <p>The <strong>12-month trend</strong> compares annual report totals.
+      A change of at least ${TREND_THRESHOLD * 100}% counts as “Rising” or “Falling.” Smaller changes count as “Little change.”
+      If either count is below ${MIN_COMPARISON_COUNT}, the comparison shows counts without a rating. Calendar months vary in length.</p>`;
 }
 
 function renderFootnotes(prov) {
@@ -430,9 +475,15 @@ function renderFootnotes(prov) {
       body: `${prov.axes.reported.why} `
           + `${code(prov.axes.reported.where)}<br>`
           + `${prov.axes.arrests.why} `
-          + `${code(prov.axes.arrests.where)}` });
+          + `${code(prov.axes.arrests.where)}<p>Citations or arrests by month, citywide before location checks · `
+          + ['shoplifting', 'commercial'].map(key => {
+            const m = locations.metrics[key + '_arrests'];
+            const url = inputUrl(m, [AGG.months[0]+'-01', m.end], null, false, `date_trunc_ym(${m.date})`);
+            return `<a href="${url}" target="_blank" rel="noopener">${prov.signals[key].label} ↗</a>`;
+          }).join(' · ') + '</p>' });
   }
-  document.getElementById('settle-method').innerHTML = prov.settle_note;
+  document.getElementById('settle-method').innerHTML = prov.settle_note +
+    '<p><a href="./data/filing-delays.csv" download>Northern filing samples by days to file (CSV)</a>. Each row gives the number of reports with that delay.</p>';
   const veh = prov.signals.vehicle;
   if (veh) {
     items.push({ id: 'fn-vehicle', title: veh.label,

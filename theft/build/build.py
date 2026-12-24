@@ -1,4 +1,5 @@
 """Build theft series, maps and homepage indicators from shared geographic assignments."""
+import csv
 import datetime
 import json
 import os
@@ -63,6 +64,7 @@ def reporting_lag(resolution, district="Northern"):
                 if days >= 0:
                     lags.append(days)
     lags.sort()
+    filing_delays[resolution] = Counter(lags)
     n = len(lags)
     pctile = lambda p: lags[min(n - 1, int(p / 100 * n))] if n else None
     within = lambda d: round(sum(1 for x in lags if x <= d) / n * 100) if n else None
@@ -173,6 +175,45 @@ def vehicle_detail(sig, district):
 LURIE_MONTH = "2025-01"
 
 
+def top_intersection(corners, months, end, length):
+    # The denominator on the card includes reports without an intersection.
+    idx = months.index(end) + 1
+    counts = defaultdict(Counter)
+    for corner in corners:
+        counts[corner["i"]].update(corner["m"])
+    def total(name, stop):
+        return sum(counts[name][m] for m in months[stop-length:stop])
+    if idx < length + 12 or not counts:
+        return None
+    top = min(counts, key=lambda n: (-total(n, idx), n))
+    if not total(top, idx):
+        return None
+    return {"intersection": top, "current": total(top, idx), "prior": total(top, idx-12)}
+
+
+def write_checks():
+    # Publish only grouped counts for the sample and the vehicle detail charts.
+    with open(os.path.join(DATA, "filing-delays.csv"), "w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(["district", "sample", "status", "days_to_file", "reports"])
+        for status, delays in filing_delays.items():
+            for days, n in sorted(delays.items()):
+                writer.writerow(["Northern", settling["ref_window"], status, days, n])
+    with open(os.path.join(DATA, "vehicle-counts.csv"), "w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(["district", "breakdown", "category", "reports"])
+        for district, detail in agg["signals"]["vehicle"]["detail"].items():
+            mix = detail["type_mix"]
+            for name, n in {**mix["buckets"], "untyped": mix["untyped"]}.items():
+                writer.writerow([district, "type", name, n])
+            for hour, n in enumerate(detail["hours"]):
+                writer.writerow([district, "hour", hour, n])
+            corners = Counter(r.get("intersection") or "" for r in records["vehicle"][district])
+            for name, n in sorted(corners.items()):
+                safe = "'" + name if name.lstrip().startswith(("=", "-", "+", "@")) else name
+                writer.writerow([district, "intersection", safe, n])
+
+
 def shoplifting_map(district):
     corners = {}
     for r in records['shoplifting'][district]:
@@ -217,6 +258,7 @@ if __name__ == "__main__":
     months = month_axis(HISTORY_START[:7], cur_ym)
     latest_complete = months[-2]                       # current month is partial
 
+    filing_delays = {}
     settling = reporting_lag(RES_REPORTED)
     settling_arrests = reporting_lag(RES_ARREST)
     rep_cdf = settling.pop("cdf")                      # keep the raw curve out of the baked JSON
@@ -362,7 +404,7 @@ if __name__ == "__main__":
 
     for e in EXCLUDED:
         eq = (f"SELECT incident_year, count(distinct incident_id) AS n WHERE ({e['where']}) "
-              f"GROUP BY incident_year ORDER BY incident_year")
+              f"AND {DATE_COL} < '{coverage['metrics']['shoplifting']['end']}' GROUP BY incident_year ORDER BY incident_year")
         provenance["excluded"].append({**e, "query_url": query_url(eq)})
 
     # Shoplifting concentration map (Workstream C) — a separate, deferred-loaded artifact so the map's
@@ -386,14 +428,14 @@ if __name__ == "__main__":
         "districts": map_districts,
     }
     provenance["shoplifting_map"] = {
-        "note": ("Static concentration map: reported shoplifting per intersection, summed over the "
-                 "selected time window. A hot corner ≈ a single store, whose loss-prevention reporting "
-                 "can switch on or off — read counts as that store's reporting, not the whole block. "
-                 "See ../map-hotspot-findings.md for why a 'what moved since Lurie' framing was rejected."),
-
+        "note": "Several businesses can share one intersection. Changes can reflect reporting practices.",
+        "leaders": {d: {length: top_intersection(corners, months, latest_settled, length)
+                        for length in (3, 12)}
+                    for d, corners in {**map_districts, "Citywide": sum(map_districts.values(), [])}.items()},
     }
 
     os.makedirs(DATA, exist_ok=True)
+    write_checks()
     agg["revisions"] = json.loads(subprocess.check_output(
         ["node", os.path.join(HERE, "revisions.mjs")], input=json.dumps(agg), text=True))
     print(f"revision check: {agg['revisions']['status']} · {len(agg['revisions']['flags'])} flags")

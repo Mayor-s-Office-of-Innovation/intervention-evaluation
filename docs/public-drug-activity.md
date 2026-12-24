@@ -28,8 +28,11 @@ hotspot and arrest measures. Do not add them together.
   have separate citywide exclusion counts for the selected dates.
 - A case contributes to one district. Citywide includes all ten. A hexagon can
   straddle a district line, so filtering happens by case before counting hexagons.
-  The label names a nearby intersection based on the center of the hexagon.
-  It is not the address of every request.
+  Column labels show the selected measure and the nearest eligible intersection
+  within 245 meters of the hexagon center. “15 reports near Bush & Leavenworth”
+  means 15 reports in that hexagon. The reports may come from different blocks.
+  The full street names appear below the map. If no qualifying intersection is
+  available, the label shows just the count.
 
 ## Reading the map
 
@@ -65,10 +68,19 @@ selected measure. The small bars always show reports by day.
 
 ## Map interaction
 
-Use **+** and **−** for small steps around the current center. Click the map
-and scroll to zoom at the pointer, or pinch on a touchscreen. Press Escape
-to return scrolling to the page. Select **Pan** or hold Shift while dragging
-to move. With the map focused, the arrow keys also move the view.
+Pinch over the map to zoom in either drag mode. Trackpad zoom works without
+selecting **Pan** or clicking the map first. For ordinary scrolling, click the
+map first to zoom at the pointer. Press Escape to return scrolling to the page.
+Use **+** and **−** for small steps around the current center.
+
+Drag to rotate. To move the map temporarily, drag with the right mouse button
+or hold Shift while dragging. On a Mac, Control-drag also works. Release to
+return to the previous mode. Select **Pan** to keep moving the map with the
+primary button. With the map focused, the arrow keys also move the view.
+
+Click or tap empty space, or press Escape with the map focused, to clear the
+label and outline. Moving the pointer over columns leaves the view clear.
+Select a column or use the arrows below the map to bring the label back.
 
 Search for a park, **Downtown** or cross streets such as **16th & Mission**.
 The map uses the local [intersection index](../shared/data/sf-intersections.json)

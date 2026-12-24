@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { DISTRICTS } from '../shared/districts.js';
 import { manifest, checked, sha } from '../shared/build/recovery.mjs';
-import { shiftDay, reconcile, period } from '../shared/locations.js';
+import { shiftDay, reconcile, period, dailyCounts } from '../shared/locations.js';
 import { DISTRICT_KR3, yearChanges, yearRanges } from '../shared/report-changes.js';
 import { districtShares } from '../shared/district-share.js';
 
@@ -168,6 +168,22 @@ function check(dash) {
       }
     }
   }
+  // Check the downloadable rows, including excluded cases and the HSOC subset.
+  for (const key of new Set([...Object.keys(data.metrics), ...headlines[dash]])) {
+    for (const filter of theft ? ['both'] : ['both', 'day', 'night']) {
+      const [header, ...days] = dailyCounts(data, key, filter);
+      assert.deepEqual(header.slice(1,11), DISTRICTS);
+      for (const row of days) assert.equal(row[11], sum(row.slice(1,11)));
+      const span = [days[0][0], shiftDay(days.at(-1)[0], 1)];
+      const total = i => sum(days.map(row => row[i]));
+      for (const [i, district] of DISTRICTS.entries()) {
+        const r = reconcile(data, key, district, span, filter);
+        assert.equal(total(i+1), r.count);
+        if (r.hsoc != null) assert.equal(total(i+14), r.hsoc);
+        if (!i) assert.deepEqual([total(12), total(13)], [r.missing, r.outside]);
+      }
+    }
+  }
   for (const district of scopes) {
     const keys = [...headlines[dash]];
     if (theft && DISTRICT_KR3[district]) keys.push(DISTRICT_KR3[district].signal);
@@ -176,13 +192,13 @@ function check(dash) {
       const changes = yearChanges(agg, data, key, district);
       assert.deepEqual(changes.flatMap(c => [c.now, c.prior]), counts, key + ' comparisons ' + district);
       for (const { now, prior, text, low, tone } of changes) {
-        if (key === 'fraud' || prior === 0) {
+        assert.equal(low, Math.min(now, prior) < 20);
+        if (DISTRICT_KR3[district]?.signal === key || low) {
           assert.equal(text, `${now} vs ${prior}`);
           assert.equal(tone, 'nodata');
         } else {
-          assert.equal(low, prior < 20);
-          assert.equal(text.startsWith('~'), low);
-          if (now === 0) assert.ok(text.endsWith('↓100%'));
+          assert.equal(tone === 'nodata', Math.abs(now - prior) / prior < 0.05);
+          assert.ok(text.endsWith('%'));
         }
       }
       if (key === 'cfs_presence' || key === 'cfs_drug') {

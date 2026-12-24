@@ -16,6 +16,7 @@ import datetime
 import json
 import os
 
+from location_label import clean_loc
 from signals import SIGNALS, GROUPS, TARGET_DISTRICTS, LURIE_INAUGURATION
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,10 +54,8 @@ def clean(col, val):
     if val is None:
         return ""
     s = str(val).strip()
-    if col == "address":            # "855 PINE ST, SAN FRANCISCO, CA 94108" → "855 PINE ST"
-        return s.split(",")[0].strip()
-    if col == "intersection_name":  # "CABRILLO ST \ LA PLAYA" → "CABRILLO ST / LA PLAYA"
-        return s.replace(" \\ ", " / ").replace("\\", " / ")
+    if col in ("address", "intersection_name"):
+        return clean_loc(s)
     return s
 
 

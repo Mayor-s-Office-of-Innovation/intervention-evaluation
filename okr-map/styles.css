@@ -64,6 +64,7 @@ a { color: var(--c-blue); }
 /* ── nodes ── */
 .node { background: var(--surface); border: 1px solid var(--c-line); border-radius: var(--radius); box-shadow: var(--shadow);
   padding: .8rem 1rem; font-size: .96rem; transition: opacity .15s ease, transform .15s ease, box-shadow .15s ease; }
+.node:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
 .node--draft { color: var(--text); }
 /* emphasize the place-specific phrasing — the part the reframe had to drop */
 .node--draft em { font-style: normal; font-weight: 650; color: var(--okr-merchant);
@@ -104,8 +105,15 @@ a { color: var(--c-blue); }
 .theme-toggle:hover { opacity: 1; transform: translateY(-1px); }
 .theme-toggle:focus-visible { opacity: 1; outline: 2px solid var(--c-blue); outline-offset: 2px; }
 
-/* narrow screens: let the diagram scroll horizontally rather than collapse the wires */
+/* Keep the focused goal and the goals it connects to in the same viewport. */
 @media (max-width: 720px) {
-  .stage { gap: 4rem; }
+  .stage { gap: clamp(1.5rem, 9vw, 4rem); overflow-wrap: anywhere; }
   .col__head { font-size: .68rem; }
+}
+@media (max-width: 520px) {
+  .app-main { padding-inline: 1rem; }
+  .node { padding: .65rem .5rem; font-size: .9rem; }
+  .node--okr { display: grid; grid-template-columns: 1fr auto; gap: .25rem; }
+  .node__label { grid-column: 1 / -1; grid-row: 2; }
+  .node__go { line-height: 1; }
 }

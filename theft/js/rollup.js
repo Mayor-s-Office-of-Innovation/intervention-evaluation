@@ -8,14 +8,14 @@
 // Arrests are SECONDARY CONTEXT (below the chart), not a success target (D11).
 // ──────────────────────────────────────────────────────────────────────
 
-import { trendDirection } from '../../shared/percent-change.js';
+import { trendDirection, smallComparison, MIN_COMPARISON_COUNT } from '../../shared/percent-change.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function prettyMonth(ym) {
   const [y, m] = ym.split('-').map(Number);
   return `${MONTH_NAMES[m - 1]} ${y}`;
 }
-export const shortMonth = ym => { const [y, m] = ym.split('-').map(Number); return `${MONTH_NAMES[m - 1]} ${String(y).slice(2)}`; };
+export const shortMonth = prettyMonth;
 export const monthIndex = (agg, ym) => agg.months.indexOf(ym);
 
 /** Sum of the 12 months ending at idx (inclusive); null if <12 months available. */
@@ -63,11 +63,17 @@ export function reportTone(pct) {
 
 /** Headline verdict, based on the de-noised 12-month trend of reports. `noun` lets a non-merchant
  *  signal (e.g. vehicle theft, reported by owners not businesses) read correctly. */
+export function annualRating(trend, noun) {
+  return trend.prior != null && smallComparison(trend.cur, trend.prior)
+    ? { tone: 'flat', label: 'Low counts', text: `At least one year had fewer than ${MIN_COMPARISON_COUNT} reports.` }
+    : trendVerdict(trend.pct, noun);
+}
+
 export function trendVerdict(pct, noun = 'open theft reports') {
   if (pct == null) return { label: 'No comparison', tone: 'flat', text: 'No percentage change is available for these two years.' };
   const s = trendDirection(pct);
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
-  if (s < 0) return { label: 'Improving', tone: 'good', text: `Fewer ${noun} over the past year.` };
-  if (s > 0) return { label: 'Worsening', tone: 'bad', text: `More ${noun} over the past year.` };
+  if (s < 0) return { label: 'Falling', tone: 'good', text: `Fewer ${noun} over the past year.` };
+  if (s > 0) return { label: 'Rising', tone: 'bad', text: `More ${noun} over the past year.` };
   return { label: 'Little change', tone: 'flat', text: `${Noun} changed little over the past year.` };
 }

@@ -67,12 +67,8 @@
           <div class="wa-grid" style="--min-column-size: 14rem;">
             <wa-input id="in-submitter" label="Your name" class="req-field"
                       placeholder="Who is submitting this?" required></wa-input>
-            <wa-select id="in-district" label="District" class="req-field" required>
-              <wa-option value="Central">Central</wa-option>
-              <wa-option value="Northern">Northern</wa-option>
-              <wa-option value="Mission">Mission</wa-option>
-              <wa-option value="Tenderloin">Tenderloin</wa-option>
-            </wa-select>
+            <wa-select id="in-district" label="District" class="req-field" required
+                       placeholder="Place a pin" hint="The pin sets the police district."></wa-select>
           </div>
 
           <!-- Start date (required; defaults to today) -->

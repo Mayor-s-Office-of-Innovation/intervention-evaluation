@@ -27,7 +27,6 @@
 .year-tag--bad { background: #fee2e2; color: #991b1b; }
 .wa-dark .year-tag--good { background: #14532d; color: #86efac; }
 .wa-dark .year-tag--bad { background: #450a0a; color: #fca5a5; }
-.year-tag--low strong { text-decoration: underline dotted; text-underline-offset: .15em; }
 .scorecard__comparisons .year-changes { margin-bottom: .85rem; }
 #district-measure { margin: 1.25rem 0; }
 #district-measure h3 { font-size: 1rem; margin: 0 0 .4rem; }

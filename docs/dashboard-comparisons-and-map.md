@@ -2,6 +2,13 @@
 
 December 24, 2026 · T5, T7 and D7 · Local branch `newdistricts` at `4441e20` with the earlier review edits · December 22 data snapshot
 
+## December 24 follow-up
+
+The [new comparison rule](homepage-comparisons.md#decision) applies to every period.
+Both counts must reach 20 before the dashboard shows a percentage change.
+Annual labels describe rising or falling counts. Below 5%, colors stay neutral.
+The dated checks below describe the earlier release.
+
 ## T5 Rounding and ratings
 
 The 12-month rating compares the total for the 12 months ending in the month

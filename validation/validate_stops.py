@@ -5,8 +5,7 @@
 Exit 0 = all checks hold, 1 = violations (each printed).
 
 Parity: the encampment / 911-presence / 911-drug filters in stops/build/signals.py must be byte-identical
-to the registries they were copied from (unhoused/, drug/) — a count on the stop card must equal the same
-count on those dashboards (plan D3).
+to the registries they were copied from (unhoused/, drug/) (plan D3).
 """
 import importlib.util
 import json
@@ -88,14 +87,44 @@ def main():
     sdir = os.path.join(ROOT, "stops", "data", "series")
     covered = set()
     by_id = {s["id"]: s for s in S["stops"]}
+    sheltered = {s["intersection"] for s in S["stops"] if s["shelter"]}
+    city = data("citywide.json")
+    corners = {}
     for fn in os.listdir(sdir):
         for sid, ser in json.load(open(os.path.join(sdir, fn))).items():
             covered.add(sid)
-            for key in S["signals"]:
+            s = by_id[sid]
+            name = s["intersection"]
+            seen = {name, None} | sheltered
+            for nb in s["dispatch_neighbours"]:
+                other = by_id[nb]["intersection"]
+                if other in seen or not name:
+                    errs.append(f"{sid}: invalid dispatch comparison {nb}")
+                seen.add(other)
+            if name:
+                limit = stops_sig.INTERSECTION_NAME_M if s["intersection_match"] == "streets" else stops_sig.INTERSECTION_SNAP_M
+                if s["intersection_m"] > limit:
+                    errs.append(f"{sid}: intersection beyond {limit} m")
+            for idx, key in enumerate(S["signals"]):
+                v = ser[key]["stop"]
+                if (v is None) != (key.startswith("cfs_") and not name):
+                    errs.append(f"{sid}: wrong availability for {key}")
+                if s["t12"][key] != (sum(v[-13:-1]) if v else None):
+                    errs.append(f"{sid}: wrong trailing year for {key}")
+                if name and key.startswith("cfs_") and corners.setdefault((name,key), v) != v:
+                    errs.append(f"{sid}: inconsistent counts at {name}")
+                if s["shelter"]:
+                    summary = city["stops"].get(sid)
+                    if summary:
+                        mask = str(sum(1 << i for i,n in enumerate(v[:-1]) if n)) if v else None
+                        if (summary["mask"][idx],summary["all"][idx],summary["t12"][idx]) != (mask,sum(v[:-1]) if v else None,s["t12"][key]):
+                            errs.append(f"{sid}: citywide totals or active months disagree for {key}")
+                    elif v and any(v[:-1]):
+                        errs.append(f"{sid}: missing citywide totals for {key}")
                 for part in ("stop", "ring"):
                     v = ser[key][part]
                     if v is None:
-                        errs.append(f"stop {sid} {key}.{part} is null")
+                        if part == "ring": errs.append(f"stop {sid} {key}.{part} is null")
                         continue
                     if len(v) != len(months):
                         errs.append(f"stop {sid} {key}.{part} length {len(v)} != {len(months)}")
@@ -104,12 +133,14 @@ def main():
     if covered != ids:
         errs.append(f"series shards cover {len(covered)} stops, stops.json has {len(ids)}")
 
-    # D6 sanity: far-side stops on Market must not all be zero on 911 now that we join by intersection
-    probe = [by_id[i] for i in ("5683", "5676") if i in by_id]
-    for s in probe:
-        if s["intersection"] is None:
-            errs.append(f"D6: {s['name']} ({s['id']}) has no parent intersection")
-
+    # Exercise matching independently of the changing intersection inventory.
+    join = load_module(os.path.join(ROOT, "stops", "build", "03_join.py"), "stops_join")
+    sample = {"on":"3rd St", "at":"Brannan St"}
+    candidates = [(70, "13TH ST \\ BRANNAN ST"), (133, "03RD ST \\ BRANNAN ST")]
+    if join.match_corner(sample, candidates)[0] != 133 or join.match_corner(sample, candidates[:1])[0] is not None:
+        errs.append("D6: wrong normalized cross street")
+    if not any(s["on"] == "MARKET ST" and s["intersection_match"] == "streets" for s in S["stops"]):
+        errs.append("D6: no exact matches on Market")
     # overlay
     C = data("concern.json")
     for r in C["rows"]:

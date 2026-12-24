@@ -52,11 +52,32 @@ test('headline cards, citywide card, scrubber, chart, map render (no console err
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('accessible chart name tracks the measure, district and hours separately from the map dates', async ({ page }) => {
+  await page.goto(url('northern'));
+  const graph = page.locator('#chart > svg');
+  const month = ym => new Date(ym + '-01T00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const span = `${month(AGG.months[0])} to ${month(AGG.months.at(-1))}`;
+  const dispatch = `Drug-related dispatch records by month, Northern district, all hours, ${span}`;
+  await expect(graph).toHaveAccessibleName(dispatch);
+  await page.locator('#scrubber-presets [data-preset="3mo"]').click();
+  const end = AGG.months.indexOf(AGG.latest_complete_month);
+  await expect(graph).toHaveAccessibleDescription(new RegExp(
+    `Highlighted for the map from ${month(AGG.months[end-2])} to ${month(AGG.months[end])}.*partial month`));
+  await expect(graph).toHaveAccessibleName(dispatch);
+  const measure = page.locator('#chart-selector [data-f="dealer_arrests"]');
+  await measure.press('Enter');
+  await expect(measure).toBeFocused();
+  await expect(measure).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#tod-controls [data-tod="night"]').click();
+  await expect(graph).toHaveAccessibleName(`Dealer arrests (SFPD) by month, Northern district, day only, ${span}`);
+  await expect(graph).toHaveAccessibleDescription(/may still change/);
+});
+
 test('citywide line shows actual monthly counts and uses the full chart for scaling', async ({ page }) => {
   await page.goto(url('northern'));
   const chart = page.locator('#chart');
   const latest = AGG.months.indexOf(AGG.latest_complete_month);
-  await expectCitywideLine(page, 'Northern', AGG.signals.cfs_drug.series, latest);
+  await expectCitywideLine(page, 'Northern', AGG.signals.cfs_drug.series, latest, 'dispatch record');
   const path = await chart.locator('path.line-citywide').getAttribute('d');
   await page.locator('#scrubber-presets [data-preset="3mo"]').click();
   await expect(chart.locator('path.line-citywide')).toHaveAttribute('d', path);
@@ -86,7 +107,7 @@ test('the date handle still allows hover over the latest month on a narrow chart
   const tip = chart.locator('.chart-tip');
   const city = AGG.signals.cfs_drug.series.Citywide[i];
   await expect(tip).toBeVisible();
-  await expect(tip).toContainText(`Citywide · ${city.toLocaleString('en-US')} reports`);
+  await expect(tip).toContainText(`Citywide · ${city.toLocaleString('en-US')} dispatch records`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
@@ -245,7 +266,7 @@ test('annual comparisons show the counts for zero baselines and use 5% for both 
   const dealer = page.locator('.scard[data-focus="dealer_arrests"]');
   const badge = dealer.locator('.verdict');
   const yearly = dealer.locator('.chip').last();
-  await expect(page.locator('.scard .verdict')).toHaveText(['Improving · 12-mo ▼ 5%', 'Rising — good · 12-mo ▲ 5%']);
+  await expect(page.locator('.scard .verdict')).toHaveText(['12-mo · 19 vs 20', 'Rising · 12-mo ▲ 5%']);
   await expect(yearly).toHaveAttribute('title', / · 21 compared with .* · 20$/);
   await page.locator('#tod-controls [data-tod="day"]').click();
   await expect(badge).toHaveText('12-mo · 1 vs 0');
@@ -581,6 +602,37 @@ test('311 record links handle half-step coordinates and split long lists without
   expect(new URL(match).searchParams.get('$query')).toContain(`lat ${offset ? '>=' : '<='} ${edge}`);
 });
 
+test('311 columns label the selected measure near the center intersection and wrap on phones', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const west = [-1364, 0, 0, 9], east = [-1137, 0, 0, 7];
+  const near = {
+    [reportCell(west)[2]]: 'Bush St & Leavenworth St',
+    [reportCell(east)[2]]: 'Mission Bay Blvd North & Mission Bay Blvd South',
+  };
+  await page.route('**/public-drug-activity.json', route => route.fulfill({ json: {
+    first: '2026-11-01', end: '2026-12-01', excluded: [], near,
+    reports: [...Array(15).fill(west), east],
+  } }));
+  await page.goto(url('citywide'));
+  await reveal311(page);
+  await page.locator('#sf311-fit').click();
+  const label = page.locator('#sf311-callout');
+  await expect(label).toBeVisible();
+  await expect(label).toHaveText('15 reports near Bush & Leavenworth');
+  await expect(page.locator('#sf311-where')).toHaveText('Near Bush St & Leavenworth St');
+  await page.locator('[data-mapmode="days"]').click();
+  await expect(label).toHaveText('1 day with reports near Bush & Leavenworth');
+  await page.locator('#sf311-next').click();
+  await page.locator('[data-mapmode="n"]').click();
+  await expect(label).toHaveText('1 report near Mission Bay Blvd North & Mission Bay Blvd South');
+  const box = await label.boundingBox(), map = await page.locator('#sf311-geo').boundingBox();
+  expect(box.height).toBeGreaterThan(30);
+  expect(box.x).toBeGreaterThan(map.x);
+  expect(box.x + box.width).toBeLessThan(map.x + map.width);
+  await page.locator('[data-mapmode="dots"]').click();
+  await expect(label).toBeHidden();
+});
+
 test('311 map rotates on drag, pans separately, and keeps the selected hexagon', async ({ page }) => {
   const errors = trackErrors(page);
   // Repeated reports on the same date are distinct cases, but one day.
@@ -600,9 +652,22 @@ test('311 map rotates on drag, pans separately, and keeps the selected hexagon',
   // The two adjacent test hexagons straddle the center. Select the
   // shorter one by its wall, then move away to distinguish a pin from hover.
   const { width, height } = await view.boundingBox();
-  await view.click({ position: { x: width / 2 + 49, y: height / 2 + 54 } });
+  const position = { x: width / 2 + 49, y: height / 2 + 54 };
+  await view.click({ position, button: 'right' });
+  await page.mouse.move(0, 0);
+  await expect(page.locator('#sf311-callout')).toHaveText('3 reports');
+  await view.click({ position: { x: 80, y: height / 2 } });
+  await expect(page.locator('#sf311-callout')).toBeHidden();
+  await expect(page.locator('#sf311-when')).toBeEmpty();
+  await expect(page.locator('#sf311-check')).toBeHidden();
+  // Crossing a column on the way out of the map doesn't revive the label.
+  await view.hover({ position });
+  await expect(page.locator('#sf311-callout')).toBeHidden();
+  await view.click({ position });
   await page.mouse.move(0, 0);
   await expect(page.locator('#sf311-when')).toHaveText('1 report on 1 day');
+  await expect(page.locator('#sf311-callout')).toBeVisible();
+  await expect(page.locator('#sf311-callout')).toHaveText('1 report');
   await page.locator('#sf311-in').click();
   const angle = () => page.locator('#sf311-compass').evaluate(el => el.style.transform);
   const drag = async () => {
@@ -614,6 +679,19 @@ test('311 map rotates on drag, pans separately, and keeps the selected hexagon',
     await page.mouse.move(0, 0);
   };
   const initial = await angle();
+  const pan = page.locator('#sf311-pan'), label = page.locator('#sf311-callout');
+  const before = await label.boundingBox(), box = await view.boundingBox();
+  await page.mouse.move(box.x + 80, box.y + 160);
+  await page.mouse.down({ button: 'right' });
+  await expect(pan).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(box.x + 140, box.y + 180, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  await page.mouse.move(0, 0);
+  await expect(pan).toHaveAttribute('aria-pressed', 'false');
+  expect(await angle()).toBe(initial);
+  const after = await label.boundingBox();
+  expect(after.x - before.x).toBeCloseTo(60, 0);
+  expect(after.y - before.y).toBeCloseTo(20, 0);
   await drag();
   const turned = await angle();
   expect(turned).not.toBe(initial);
@@ -644,17 +722,73 @@ test('311 map rotates on drag, pans separately, and keeps the selected hexagon',
   expect(errors).toEqual([]);
 });
 
-test('311 park search and small zoom steps keep the intended location in focus', async ({ page }) => {
+test.describe('311 map touch selection', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('tapping empty space clears the label until a new selection', async ({ page }) => {
+    await page.goto('/drug/?month311=2026-11#northern');
+    await reveal311(page);
+    const view = page.locator('#sf311-geo'), callout = page.locator('#sf311-callout');
+    await expect(callout).toBeVisible();
+    await view.tap({ position: { x: 20, y: 160 } });
+    await expect(callout).toBeHidden();
+    await page.locator('#sf311-left').tap();
+    await expect(callout).toBeHidden();
+    await page.locator('#sf311-next').tap();
+    await expect(callout).toBeVisible();
+    await view.press('Escape');
+    await expect(callout).toBeHidden();
+  });
+});
+
+const mapResolution = page => page.locator('#sf311-scale').evaluate(el =>
+  parseFloat(el.style.width) / (parseFloat(el.textContent) * (el.textContent.includes('km') ? 1000 : 1)));
+
+test('311 trackpad zoom stays local before focus in either drag mode', async ({ page }) => {
+  await page.goto('/drug/?month311=2026-11#northern');
+  await reveal311(page);
+  const view = page.locator('#sf311-geo'), pan = page.locator('#sf311-pan');
+  const original = await mapResolution(page);
+  // Exercise WebKit's cumulative gesture scales and browsers that send
+  // Ctrl-wheel for a trackpad pinch, including a duplicate during a gesture.
+  const send = (target, type, data = {}) => target.evaluate((el, { type, data }) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clientX: left + width * .4, clientY: top + height * .6, deltaMode: 0, ...data,
+    });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, { type, data });
+  for (const enabled of [false, true]) {
+    if (enabled) await pan.click();
+    await page.locator('#sf311-search input').focus();
+    expect(await send(view, 'wheel', { deltaY: 40 })).toBe(false);
+    expect(await send(view, 'gesturestart', { scale: 1 })).toBe(true);
+    expect(await send(view, 'gesturechange', { scale: 1.1 })).toBe(true);
+    expect(await send(view, 'wheel', { ctrlKey: true, deltaY: -20 })).toBe(true);
+    expect(await send(view, 'gesturechange', { scale: 1.25 })).toBe(true);
+    expect(await send(view, 'gestureend', { scale: 1.25 })).toBe(true);
+    expect((await mapResolution(page)) / original).toBeCloseTo(1.25, 3);
+    await expect(pan).toHaveAttribute('aria-pressed', String(enabled));
+    expect(await send(view, 'wheel', { ctrlKey: true, deltaY: Math.log(1.25) / .009 })).toBe(true);
+    await expect.poll(() => mapResolution(page)).toBeCloseTo(original, 4);
+  }
+  const outside = page.locator('#sf311-title');
+  expect(await send(outside, 'gesturestart', { scale: 1 })).toBe(false);
+  expect(await send(outside, 'wheel', { ctrlKey: true, deltaY: -20 })).toBe(false);
+});
+
+test('311 park search and small zoom steps keep the intended location in focus', async ({ page, browserName }) => {
   await page.goto('/drug/?month311=2026-11#northern');
   await reveal311(page);
   const search = page.locator('#sf311-search input'), view = page.locator('#sf311-geo');
   const pin = page.locator('#sf311-pin');
   const pinPosition = () => pin.evaluate(p => [parseFloat(p.style.left), parseFloat(p.style.top)]);
-  const resolution = () => page.locator('#sf311-scale').evaluate(el =>
-    parseFloat(el.style.width) / (parseFloat(el.textContent) * (el.textContent.includes('km') ? 1000 : 1)));
+  const resolution = () => mapResolution(page);
 
   await search.fill('Golden Gate Park');
   await search.press('Enter');
+  // WebKit can use the first Enter to accept the native park suggestion.
+  if (browserName === 'webkit' && !await pin.isVisible()) await search.press('Enter');
   await expect(pin).toBeVisible();
   await expect(pin).toHaveText('Golden Gate Park');
   await expect(page.locator('#sf311-district :checked')).toHaveText('Citywide');

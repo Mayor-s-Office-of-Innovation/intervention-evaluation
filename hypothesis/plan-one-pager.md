@@ -55,7 +55,7 @@ Implications:
   with the exact runnable query**.
 - **14 vetted levers** (drug activity, dumping, encampments, graffiti, noise,
   lighting, shoplifting, mental-health calls, medical emergencies, etc.), each
-  wired to a real dataset with documented caveats (SFPD report lag, 5000-row cap).
+  wired to a real dataset with documented caveats such as SFPD reporting delays.
 - Baked-in honesty: _"Prototype — observational, not a causal claim."_
 - **Positioning vs. the rest of the dashboard:** the district dashboards take the
   *wide* view (displacement, emerging clusters across a district); this tool is

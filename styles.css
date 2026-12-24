@@ -172,13 +172,6 @@ a { color: var(--c-blue); }
 .kr-ticker__label small { display: block; font-size: .7rem; text-wrap: balance; }
 .kr-ticker--counts { color: var(--text); background: var(--bg); line-height: 1.3; }
 .kr-ticker--counts span { display: block; font-weight: 500; color: var(--muted); }
-/* Keep the goal color while marking percentages based on a small earlier count. */
-.kr-ticker--lowbase {
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
-  cursor: help;
-  opacity: .85;
-}
 html.wa-dark .kr-ticker--good {
   background: #14532d;
   color: #86efac;
@@ -770,6 +763,7 @@ html.wa-dark .impact-badge--bad {
   border-radius: 4px;
   border-left: 3px solid transparent;
 }
+.kr-badge--default { background: var(--surface-2); color: var(--text); border-left-color: var(--muted); }
 .kr-badge--drug {
   background: #ede9fe;
   color: #6b21a8;

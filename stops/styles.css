@@ -144,11 +144,15 @@ a.sig__n:hover, a.sig__n:focus-visible { text-decoration: underline solid curren
 .concern-block--public .concern-foot--public { display: block; }
 
 /* tables */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .table-wrap { overflow-x: auto; }
 .tbl { border-collapse: collapse; width: 100%; font-size: .85rem; }
 .tbl th, .tbl td { padding: .4rem .55rem; border-bottom: 1px solid var(--c-line); text-align: left; white-space: nowrap; }
-.tbl th { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); cursor: pointer; user-select: none; }
-.tbl th[data-sorted]::after { content: ' ▾'; }
+.tbl th { padding: 0; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.tbl th button { display: block; width: 100%; padding: .4rem .55rem; border: 0; background: transparent; color: inherit;
+  font: inherit; letter-spacing: inherit; text-align: inherit; text-transform: inherit; cursor: pointer; }
+.tbl th button:hover, .tbl th button:focus-visible { background: var(--surface-2); color: var(--text); }
+.tbl th button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tbl tr:hover td { background: var(--surface-2); }
 .tbl a { text-decoration: none; }

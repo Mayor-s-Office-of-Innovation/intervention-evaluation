@@ -10,7 +10,7 @@ and filing dates alone cannot establish when police cited or arrested someone.
 The [report counting rules](theft-report-counts.md) still apply.
 
 The blue line covers reports marked “Cite or Arrest Adult” for shoplifting
-and commercial burglary or robbery. It stays visible through the partial month.
+and commercial burglary or robbery. It ends at the last complete calendar month.
 Months with less than a year of follow-up appear dashed. The card keeps the
 recent count and drops the year-over-year percentage because the earlier month
 has had another year to receive follow-ups.

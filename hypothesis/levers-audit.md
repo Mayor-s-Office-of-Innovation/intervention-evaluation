@@ -5,6 +5,9 @@ field in the intervention form and what the tool pulls/displays when that
 selection drives an analysis. Sibling dashboards (`districts/`, `theft/`,
 `unhoused/`, `drug/`) are out of scope here._
 
+> **December 24, 2026 update.** The 5,000-row limit below describes the July implementation.
+> The tool now [retrieves every page](../docs/dashboard-bug-fixes-2026-12-24.md#interventions) before comparing periods.
+
 ## TL;DR
 
 The Levers dropdown originally offered **17 options**, but only **5** were

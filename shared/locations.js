@@ -1,3 +1,5 @@
+import { downloadCSV } from './map-counts.js';
+
 // Day and date limits are local calendar dates, with exclusive upper bounds.
 // Rows are [date+time bucket, ten included counts, inferred subset, exclusions,
 // optional HSOC subset]. Both subsets use sparse district indexes.
@@ -15,11 +17,58 @@ function selected(bucket, filter) {
   return (filter === 'day') === ['morning','afternoon','early'].includes(bucket);
 }
 
+// Disclosures are rebuilt on every district or time change. Compute the CSV
+// on request from the same snapshot, without putting large data URLs in the DOM.
+const snapshots = new Map();
 export async function loadLocations(dash) {
   const r = await fetch(new URL('../' + dash + '/data/locations.json', import.meta.url));
   if (!r.ok) throw Error('Location coverage unavailable for ' + dash);
-  return r.json();
+  const data = await r.json();
+  snapshots.set(dash, data);
+  return data;
 }
+
+export function dailyCounts(data, key, filter) {
+  const inputs = metricInputs(data, key);
+  const channels = inputs.every(m => m.history[0]?.[13]);
+  const districts = data.districts;
+  const days = new Map();
+  for (const metric of inputs) {
+    for (const [stamp, ...values] of metric.history) {
+      const day = stamp.slice(0, 10);
+      if (!days.has(day)) days.set(day, Array(13 + (channels ? 10 : 0)).fill(0));
+      if (!selected(stamp.slice(11), filter)) continue;
+      const row = days.get(day);
+      for (let i = 0; i < 10; i++) {
+        row[i] += values[i];
+        row[10] += values[i];
+        if (channels) row[13+i] += values[12]?.[i] || 0;
+      }
+      for (const [reason, n] of Object.entries(values[11])) row[reason === 'outside' ? 12 : 11] += n;
+    }
+  }
+  const end = inputs.map(m => m.end).sort()[0];
+  const rows = [['SF date', ...districts, 'Citywide', 'No reliable location', 'Outside map',
+    ...(channels ? districts.map(d => d + ' via HSOC (included)') : [])]];
+  for (let day = Array.from(days.keys()).sort()[0]; day && day < end; day = shiftDay(day, 1)) {
+    rows.push([day, ...(days.get(day) || Array(rows[0].length - 1).fill(0))]);
+  }
+  return rows;
+}
+
+export function districtDownload(data, key, filter) {
+  const dash = [...snapshots].find(([, snapshot]) => snapshot === data)?.[0];
+  const hours = filter instanceof Set ? 'map-' + [...filter].join(',') : filter || 'both';
+  return `<button type="button" class="district-download" data-dash="${dash}" data-key="${key}" data-hours="${hours}">Daily counts by 2026 police district (CSV)</button>`;
+}
+if (typeof document !== 'undefined') document.addEventListener('click', event => {
+  const button = event.target.closest('.district-download');
+  if (!button) return;
+  const { dash, key, hours } = button.dataset;
+  const data = snapshots.get(dash);
+  const filter = hours.startsWith('map-') ? new Set(hours.slice(4).split(',')) : hours;
+  downloadCSV(`${key}-${hours}-${data.generated}`, dailyCounts(data, key, filter));
+});
 
 export function shiftMonth(ym, n) {
   const [y,m] = ym.split('-').map(Number);
@@ -77,14 +126,15 @@ export function reconcile(data, key, district, [start,end], filter) {
 
 export const citywideCountLabel = 'Citywide count before location checks';
 const link = (url,label) => `<a target="_blank" rel="noopener" href="${url}">${label}&nbsp;↗</a>`;
-export function inputUrl(metric, [start,end], filter, rows=false) {
+export function inputUrl(metric, [start,end], filter, rows=false, group='') {
   const { date, dataset, count, where } = metric;
   const hh = `date_extract_hh(${date})`;
   const time = Object.entries(hours).filter(([k]) => selected(k,filter)).map(([, [lo,hi]]) =>
     `(${hh} >= ${lo} ${lo < hi ? 'AND' : 'OR'} ${hh} < ${hi})`);
   const pred = time.length === 5 ? '' : ' AND (' + time.join(' OR ') + ')';
-  const sql = `SELECT ${rows ? '*' : count + ' AS eligible'} WHERE (${where}) AND ${date} >= '${start}' AND ${date} < '${end}'${pred}`
-    + (rows ? ' ORDER BY :id LIMIT 50000' : '');
+  const select = group ? `${group}, ${count} AS records` : rows ? '*' : count + ' AS eligible';
+  const sql = `SELECT ${select} WHERE (${where}) AND ${date} >= '${start}' AND ${date} < '${end}'${pred}`
+    + (group ? ` GROUP BY ${group} ORDER BY ${group} LIMIT 50000` : rows ? ' ORDER BY :id LIMIT 50000' : '');
   return `https://data.sf.gov/resource/${dataset}.json?${new URLSearchParams({ '$query': sql })}`;
 }
 
@@ -113,7 +163,7 @@ export function method(data, { geographyOnly = false } = {}) {
 }
 
 const fmt = n => n.toLocaleString('en-US');
-const callTypes = { cfs_homeless: 'Homeless Complaint', cfs_sitlie: 'Sit/Lie Enforcement' };
+const callTypes = { cfs_drug: 'Drug-related dispatch', hsoc: 'Dispatch via HSOC', cfs_homeless: 'Homeless Complaint', cfs_sitlie: 'Sit/Lie Enforcement' };
 export function coverage(data,key,district,ranges,filter,label='',note='',{ inMethodology = false, breakdown = '', id = '' } = {}) {
   const cutoff = metricInputs(data, key)[0].end;
   ranges = ranges.map(([a,b]) => [a,b < cutoff ? b : cutoff]);
@@ -129,10 +179,10 @@ export function coverage(data,key,district,ranges,filter,label='',note='',{ inMe
       const records = link(inputUrl(m,ranges[i],filter,true),inMethodology ? 'View up to 50,000 records' : 'source rows (first 50,000)');
       return `${name}${inMethodology ? '' : ' · ' + m.dataset} · snapshot ${m.retrieved.slice(0,10)} · ${count} · ${records}`;
     }).join('<br>');
-    const city = r.eligible ? ` (${(100*r.included/r.eligible).toFixed(1)}%)` : '';
-    return `<li><strong>${start} – ${last}</strong> · ${district} ${fmt(r.count-r.inferred)} from source coordinates
-      + ${fmt(r.inferred)} estimated = ${fmt(r.count)}.
-      The citywide total includes ${fmt(r.included)} of ${fmt(r.eligible)}${city}, including ${fmt(r.recovered)} estimated.
+    const city = r.eligible ? ` (${r.included < r.eligible && r.included / r.eligible >= .9995 ? '&gt;99.9' : (100*r.included/r.eligible).toFixed(1)}%)` : '';
+    const estimated = r.inferred ? ` + ${fmt(r.inferred)} estimated = ${fmt(r.count)}` : '';
+    return `<li><strong>${start} – ${last}</strong> · ${district} ${fmt(r.count-r.inferred)} from source coordinates${estimated}.
+      The citywide total includes ${fmt(r.included)} of ${fmt(r.eligible)}${city}${r.recovered ? `, including ${fmt(r.recovered)} estimated` : ''}.
       Excluded citywide · ${fmt(r.missing)} without a reliable location and ${fmt(r.outside)} outside the map.<br>${verify}</li>`;
   }).join('');
   const first = results[0];
@@ -145,6 +195,7 @@ export function coverage(data,key,district,ranges,filter,label='',note='',{ inMe
     <summary>${summary}</summary>
     ${breakdown}
     <p>${inMethodology ? 'Report counts' : 'Derived'} · ${district} · refreshed ${data.generated}. ${note}</p>
+    ${districtDownload(data, key, filter)}
     <ul>${lines}</ul>${inMethodology ? '' : method(data)}</details>`;
 }
 

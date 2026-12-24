@@ -243,6 +243,7 @@ html.wa-dark .map-legend__dot { border-color: rgba(255, 255, 255, .25); }
 .chart-axis text { fill: var(--c-gray); font-size: 11px; }
 .chart-bar { fill: var(--c-blue); }
 .chart-bar--post { fill: #93c5fd; }
+.chart-bar--partial { opacity: .55; }
 .chart-marker { stroke: var(--c-red); stroke-width: 2; stroke-dasharray: 4 3; }
 .chart-marker-label { fill: var(--c-red); font-size: 11px; font-weight: 600; }
 .chart-break { stroke: var(--c-gray, #6b7280); stroke-width: 1.5; stroke-dasharray: 1 4; }

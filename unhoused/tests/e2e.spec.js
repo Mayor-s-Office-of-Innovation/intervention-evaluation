@@ -64,6 +64,23 @@ test('HSOC compares dispatch records with combined 311 reports even when the enc
   await expect(block).not.toContainText(/outreach response|encampments are rising|keeping pace|real improvement/i);
 });
 
+test('accessible chart name distinguishes combined, 311 and dispatch views citywide', async ({ page }) => {
+  await page.goto(url('citywide'));
+  const graph = page.locator('#chart > svg');
+  await expect(graph).toHaveAccessibleName(/311 requests and dispatch records by month, Citywide, all hours/);
+  const measure = page.locator('#chart-selector [data-f="encampment"]');
+  await measure.press('Enter');
+  await expect(measure).toBeFocused();
+  await expect(measure).toHaveAttribute('aria-pressed', 'true');
+  await expect(graph).toHaveAccessibleName(/^311 encampment and unhoused reports by month, Citywide/);
+  await page.locator('#enc-only-toggle').click();
+  await expect(graph).toHaveAccessibleName(/^Encampment only .* by month, Citywide/);
+  await page.locator('#chart-selector [data-f="cfs_presence"]').click();
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  await expect(graph).toHaveAccessibleName(/^Unhoused dispatch records by month, Citywide, night only/);
+  await expect(page.locator('#chart .chart-legend')).toContainText('Monthly dispatch records');
+});
+
 test('citywide line follows the combined, encampment-only and dispatch counts and selected hours', async ({ page }) => {
   await page.goto(url('mission'));
   const agg = await (await page.request.get('/unhoused/data/aggregates.json')).json();
@@ -76,7 +93,7 @@ test('citywide line follows the combined, encampment-only and dispatch counts an
   await expectCitywideLine(page, 'Mission', agg.signals.encampment_only.series, latest);
   await page.locator('#chart-selector [data-f="cfs_presence"]').click();
   await page.locator('#tod-controls [data-tod="day"]').click();
-  await expectCitywideLine(page, 'Mission', calls.series_tod.night, latest);
+  await expectCitywideLine(page, 'Mission', calls.series_tod.night, latest, 'dispatch record');
 });
 
 test('#citywide opens a first-class citywide focus (cards, whole-city map, no recent-activity)', async ({ page }) => {
@@ -220,7 +237,7 @@ test('Day, map hours and a pinned block survive together until split view clears
   await expect(table).toHaveText(rates, { useInnerText: true });
   expect(params().get('cl')).toBe(pinned);
   await expect(page.locator('#tod-controls .is-active')).toHaveAttribute('data-tod', 'day');
-  await expect(page.locator('#map-tod-filter [aria-pressed="true"]')).toHaveText(['Morning', 'Night']);
+  await expect(page.locator('#map-tod-filter [aria-pressed="true"]')).toHaveText(['Morning 6am–noon', 'Late night 10pm–6am']);
   await expect(page.locator('.legend-count')).toHaveText(counts);
   await page.evaluate(() => window.__map.closePopup());
   await expect(page).not.toHaveURL(/[?&]cl=/);
@@ -282,7 +299,7 @@ test('map time-of-day filter: chips reclassify the map (granular buckets), multi
   // A single bucket re-classifies off the baked monthly_tod arrays → different legend counts.
   await page.locator('.map-tod-chip[data-tod="morning"]').click();
   await page.waitForTimeout(400);
-  await expect(page.locator('#map-tod-filter .map-tod-chip.is-active')).toHaveText('Morning');
+  await expect(page.locator('#map-tod-filter .map-tod-chip.is-active')).toHaveText('Morning 6am–noon');
   expect(await counts()).not.toBe(all);
 
   // Multi-select: adding a second bucket keeps both active (no error, still classifies).
@@ -557,4 +574,22 @@ test('location breakdown tracks the selected metric, districts and map hour filt
 test('hotspot dates and comparisons update the map, chart and shared link together', async ({ page }) => {
   await page.goto(url('mission'), { waitUntil: 'networkidle' });
   await checkHotspotPeriods(page, { dashboard: 'unhoused', signal: 'encampment', district: 'Mission' });
+});
+
+test('a shared late-night map overrides the Day filter in the popup breakdown', async ({ page }) => {
+  await page.goto('/unhoused/?tod=day&mapTod=night&z=14&ll=37.78227,-122.42575&sig=encampment&cl=NORTHERN%2F37.782%2F-122.426#northern');
+  await page.locator('#map .cell-details-btn').click();
+  await expect(page.locator('#map .cell-details__filter')).toContainText('Late night');
+  await expect(page.locator('#map .cell-details__filter')).toContainText('10pm–6am');
+  const reports = await page.locator('#map .leaflet-popup table tbody tr').first().locator('td').first().innerText();
+  await expect(page.locator('#map .cell-details__header')).toContainText('· ' + reports.trim() + ' source-located reports');
+});
+
+test('search finds a reported intersection in the active Mission grid', async ({ page }) => {
+  await page.goto('/unhoused/#mission');
+  const input = page.locator('#map-search .map-search-input');
+  await input.fill('16th & Mission');
+  await input.press('Enter');
+  await expect(page.locator('#map .leaflet-popup .cell-details-btn')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('cl')).toBe('MISSION/37.765/-122.42');
 });

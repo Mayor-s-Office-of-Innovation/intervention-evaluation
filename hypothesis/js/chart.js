@@ -2,7 +2,7 @@
 // Hand-rolled SVG bar chart — zero dependencies, styled to mirror the
 // resultsfor.sf.gov (Recharts) look: light dashed horizontal grid, gray
 // axis ticks, flat category bars, a dashed intervention marker, and a
-// white hover tooltip. Pure consumer of [{start, label, tip, n}] buckets.
+// white hover tooltip. Pure consumer of [{start, end, label, tip, n, partial}] buckets.
 // ──────────────────────────────────────────────────────────────────────
 
 function niceStep(rough) {
@@ -14,7 +14,7 @@ function niceStep(rough) {
 
 /**
  * @param {HTMLElement} host
- * @param {{start:string,label:string,tip:string,n:number}[]} series
+ * @param {{start:string,end:string,label:string,tip:string,n:number,partial:boolean}[]} series
  * @param {{interventionISO?:string, breaks?:{date:string,label:string}[]}} [opts]
  */
 export function renderChart(host, series, opts = {}) {
@@ -50,14 +50,7 @@ function paint(host, series, opts) {
   const y = v => M.top + innerH - (v / yMax) * innerH;
 
   // bucket index whose span contains a given ISO date, or -1 if outside the series
-  const bucketIndexFor = iso => {
-    if (!iso) return -1;
-    for (let i = 0; i < series.length; i++) {
-      const next = i + 1 < series.length ? series[i + 1].start : null;
-      if (series[i].start <= iso && (next === null || next > iso)) return i;
-    }
-    return -1;
-  };
+  const bucketIndexFor = iso => series.findIndex(s => s.start <= iso && iso <= s.end);
 
   // bucket index that contains the intervention date (for marker + post coloring)
   const markerIndex = bucketIndexFor(interventionISO);
@@ -86,7 +79,8 @@ function paint(host, series, opts) {
     const bx = x(i) + (band - barW) / 2;
     const by = y(s.n);
     const bh = M.top + innerH - by;
-    const cls = i >= postFrom ? 'chart-bar chart-bar--post' : 'chart-bar';
+    const cls = 'chart-bar' + (i >= postFrom ? ' chart-bar--post' : '') +
+      (s.partial ? ' chart-bar--partial' : '');
     parts.push(`<rect class="${cls}" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, bh).toFixed(1)}" rx="1.5"/>`);
   });
 

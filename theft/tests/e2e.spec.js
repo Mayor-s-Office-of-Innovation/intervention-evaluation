@@ -67,7 +67,8 @@ test('scorecards line up side by side and fit a narrow phone', async ({ page }) 
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   const labels = page.locator('.chart-unsettled-label');
-  await expect(labels).toHaveCount(3);
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  await expect(labels).toHaveCount(data.latest_complete_month === data.latest_settled_month ? 0 : 3);
   expect(await labels.evaluateAll(els => els.every(el =>
     el.getBoundingClientRect().right <= el.ownerSVGElement.getBoundingClientRect().right
   ))).toBe(true);
@@ -156,7 +157,7 @@ test('arrests appear as context below the chart, not as a headline', async ({ pa
   expect(ctxY.y).toBeGreaterThan(chartY.y);
 });
 
-test('only the blue line is dashed for the last 12 full months and the partial month', async ({ page }) => {
+test('only the blue line is dashed for the last 12 full months, excluding the partial month', async ({ page }) => {
   await page.goto('/theft/#northern');
   const data = await (await page.request.get('/theft/data/aggregates.json')).json();
   const complete = data.months.indexOf(data.latest_complete_month);
@@ -178,7 +179,7 @@ test('only the blue line is dashed for the last 12 full months and the partial m
     await expect(card.locator('.legend__enforcement')).toContainText('Provisional from ' + month(lastSolid + 1, 'short'));
     await expect(card.locator('.location-coverage').last().locator('summary')).toContainText(data.arrest_context_month + '-01');
 
-    // The dashed path connects to the last solid point and continues through the partial month.
+    // The dashed path connects to the last solid point and stops at the final full month.
     const paths = await card.locator('.chart-host svg').evaluate(svg => {
       const blue = getComputedStyle(svg).getPropertyValue('--chart-arrests').trim();
       return [...svg.querySelectorAll('path')].filter(p => p.getAttribute('stroke') === blue)
@@ -188,7 +189,7 @@ test('only the blue line is dashed for the last 12 full months and the partial m
     expect(paths[0].dash).toBe('none');
     expect(paths[1].dash).not.toBe('none');
     expect(paths[0].points).toHaveLength(lastSolid + 1);
-    expect(paths[1].points).toHaveLength(data.months.length - lastSolid);
+    expect(paths[1].points).toHaveLength(complete + 1 - lastSolid);
     expect(paths[1].points[0].trim()).toBe(paths[0].points.at(-1).trim());
   }
 });
@@ -426,7 +427,7 @@ test('business cards show counts for the repeated month and keep the standalone 
   await expect(page.locator('#vehicle-cards .chip__delta')).toHaveCount(3);
   await expect(page.locator('.chip__delta')).toHaveCount(7);
   for (const d of await page.locator('.chip__delta').allTextContents()) {
-    expect(d).toMatch(/^(?:[▲▼] [<>]?\d+(?:\.\d+)?%|→ 0%|—)$/);
+    expect(d).toMatch(/^(?:[▲▼] [<>]?\d+(?:\.\d+)?%|→ 0%|[\d,]+ vs (?:<1|[\d,.]+)|—)$/);
   }
 });
 
@@ -441,9 +442,9 @@ test('ratings retain the difference between 4.90%, 5.02% and no change', async (
   }
   await page.route('**/theft/data/aggregates.json', route => route.fulfill({ json: data }));
   await page.goto('/theft/#northern');
-  await expect(page.locator('#cards .badge')).toHaveText(['Little change', 'Improving']);
+  await expect(page.locator('#cards .badge')).toHaveText(['Little change', 'Falling']);
   await expect(page.locator('.primary__trend')).toHaveText([
-    '12-mo trend ▲ 4.90%', '12-mo trend ▼ 5.02%', '12-mo trend → 0%',
+    '12-mo trend ▲ 4.90%', '12-mo trend ▼ 5.02%', '12-mo trend 16 vs 16',
   ]);
 });
 
@@ -474,4 +475,51 @@ test('empty months have no shoplifting bar and remain selectable by pointer and 
   await strip.press('ArrowLeft');
   await expect(empty).toHaveClass(/is-in/);
   await expect(strip.locator('.is-in')).toHaveCount(1);
+});
+
+test('low counts have integer gridlines and zero references show both counts', async ({ page }) => {
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  const series = data.signals.vehicle.series.Northern.reported;
+  data.signals.commercial.series.Northern.reported.fill(0);
+  series.fill(0);
+  series[data.months.indexOf(data.latest_settled_month)] = 1;
+  series[data.months.indexOf(data.latest_complete_month) + 1] = 100;
+  await page.route('**/theft/data/aggregates.json', route => route.fulfill({ json: data }));
+  await page.goto('/theft/#northern');
+  const card = page.locator('#vehicle-cards');
+  await expect(card.locator('.chip__delta').first()).toHaveText('1 vs 0');
+  await expect(card.locator('.chip__delta').nth(1)).toHaveText('1 vs 0');
+  await expect(card.locator('.primary__trend')).toContainText('1 vs 0');
+  await expect(card.locator('.chip__detail').last()).toContainText('avg <1/mo');
+  await expect(page.locator('#cards .scorecard').filter({ has: page.locator('#chart-commercial') })
+    .locator('.chip__delta')).toHaveText(['0 vs 0', '0 vs 0']);
+  await expect(card.locator('.chart-axis[text-anchor="end"]:not(.chart-unsettled-label)')).toHaveText(['0', '1', '2']);
+});
+
+test('shoplifting context uses the district map, complete periods and citywide exclusions', async ({page}) => {
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  const map = await (await page.request.get('/theft/data/shoplifting-map.json')).json();
+  await page.goto('/theft/#northern');
+  const ctx = page.locator('#cards .shoplifting-context');
+  await ctx.locator('summary').click();
+  const end = data.months.indexOf(data.latest_settled_month)+1;
+  for (const n of [12,3]) {
+    const dates = data.months.slice(end-n,end);
+    const top = Math.max(...map.districts.Northern.map(c => dates.reduce((a,m) => a+(c.m[m] || 0),0)));
+    const total = data.signals.shoplifting.series.Northern.reported.slice(end-n,end).reduce((a,b) => a+b,0);
+    await expect(ctx).toContainText(`${top} of ${total} reports`);
+  }
+  await expect(ctx).toContainText('Citywide exclusions');
+  await expect(page.locator('#fn-axes a')).toHaveCount(2);
+  for (const href of await page.locator('#fn-axes a').evaluateAll(links => links.map(l=>l.href))) {
+    const sql = new URL(href).searchParams.get('$query');
+    expect(sql).toContain('GROUP BY date_trunc_ym(incident_date)');
+    expect(sql).toContain('Cite or Arrest Adult');
+  }
+  for (const name of ['vehicle-counts', 'filing-delays']) {
+    const link = page.locator(`a[download][href$="${name}.csv"]`);
+    const res = await page.request.get('/theft/' + await link.getAttribute('href'));
+    expect(res.ok()).toBe(true);
+    expect((await res.text()).split('\n').length).toBeGreaterThan(20);
+  }
 });

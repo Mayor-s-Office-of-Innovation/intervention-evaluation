@@ -114,13 +114,14 @@ export const DATAPOINTS = [
     dataset: '2zdj-bwza',
     dateCol: 'received_datetime',
     geoCol: 'intersection_point',
-    select: 'received_datetime, intersection_name, intersection_point, call_type_original_notes, call_type_final_notes',
+    select: 'cad_number, received_datetime, intersection_name, intersection_point, call_type_original_notes, call_type_final_notes',
     signalWhere: `call_type_final_desc = 'SUSPICIOUS PERSON' AND onview_flag IN ('N','HSOC') AND (${drugNotes})`,
     filterDesc: "SFPD 911 Calls for Service. Community-reported 'Suspicious Person' calls (onview_flag N or HSOC) whose dispatcher notes mention DRUG, DEALER, SALES or METH.",
     mapRow: r => {
       const c = r.intersection_point?.coordinates ?? [null, null];
       const dt = r.received_datetime ?? null;
       return {
+        id: r.cad_number ?? null,
         datetime: dt,
         day: dt ? dt.slice(0, 10) : null,
         ym: dt ? dt.slice(0, 7) : null,

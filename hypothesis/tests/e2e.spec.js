@@ -101,7 +101,12 @@ test('radius slider enlarges the searched area (more reports at a bigger radius)
     s.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await expect(page.locator('#coords-readout')).toContainText('1000 m');
-  await expect.poll(() => inView(), { timeout: 30_000 }).toBeGreaterThan(small);
+  // Wait for the new evaluation. A large radius can need more than one
+  // live request, and the previous result is hidden while it loads.
+  await page.waitForSelector('#results:not([hidden]), #status.status--error:not([hidden])');
+  await expect(page.locator('#status.status--error')).toBeHidden();
+  await expect(page.locator('#results')).toBeVisible();
+  expect(await inView()).toBeGreaterThan(small);
 });
 
 test('smart default window starts later than full history (not Jan 2023)', async ({ page }) => {
@@ -239,6 +244,8 @@ test('create → "Add / manage photos" reveals, opens the widget, and live-refre
 });
 
 test('overflow: known reporting break surfaces only when the window straddles it', async ({ page }) => {
+  // Two independent live evaluations, each with the usual one-minute budget.
+  test.setTimeout(120_000);
   // Shared-link params drive a deterministic window; default Koshland pin.
   const base = `dp=overflow&date=2025-11-15&lat=37.77346&lng=-122.42736&r=400`;
 
@@ -265,4 +272,70 @@ test('respects OS dark mode (wa-dark class + CARTO dark tiles)', async ({ page }
   await page.waitForFunction(() => !!document.querySelector('#picker-map img.leaflet-tile'));
   const srcs = await page.$$eval('#picker-map img.leaflet-tile', els => els.map(i => i.src));
   expect(srcs.some(s => s.includes('dark_all'))).toBeTruthy();
+});
+
+test('Southern and Citywide starts respect the district of a placed pin', async ({ page }) => {
+  await page.route('https://data.sf.gov/resource/**', route => route.fulfill({ json: [] }));
+  await page.goto('./?district=Southern');
+  const field = page.locator('#in-district');
+  await expect(field.locator('wa-option')).toHaveCount(10);
+  await expect(field).toHaveJSProperty('value', 'Southern');
+  await expect(page.locator('#results')).toBeHidden();
+  await page.goto('./?district=Citywide');
+  await expect(field.locator('wa-option')).toHaveCount(10);
+  expect(await field.evaluate(el => !!el.value)).toBe(false);
+  await page.goto('./?district=Southern&lat=37.74089&lng=-122.46583&r=500');
+  await expect(field).toHaveJSProperty('value', 'Taraval');
+  await expect(field).toHaveJSProperty('disabled', true);
+  await expect(page.locator('#results')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('r')).toBe('500');
+});
+
+test('a shared evaluation ends yesterday in SF and a failed page hides earlier results', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T04:00:00Z'));
+  const calls = [];
+  let fail = false;
+  await page.route('https://data.sf.gov/resource/**', route => {
+    const q = new URL(route.request().url()).searchParams;
+    calls.push(q);
+    if (!fail) return route.fulfill({ json: [] });
+    if (q.get('$offset') === '0') {
+      const rows = Array.from({ length: Number(q.get('$limit')) }, (_, i) => ({
+        received_datetime: '2026-05-13T12:00:00', cad_number: String(i),
+      }));
+      return route.fulfill({ json: rows });
+    }
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await gotoReport(page, REPORT + '&from=2026-03-01&to=2026-12-25');
+  expect(calls[0].get('$where')).toContain("received_datetime < '2026-12-24T00:00:00'");
+  await expect(page.locator('#range-readout')).toContainText('Dec 23, 2026');
+  await expect(page.locator('#panels .chart-bar--partial')).toHaveCount(4);
+  expect(new URL(page.url()).searchParams.get('to')).toBe('2026-12-23');
+  fail = true;
+  await page.locator('#radius-slider').evaluate(slider => {
+    slider.value = 500;
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.locator('#status')).toContainText('Comparison unavailable');
+  await expect(page.locator('#results')).toBeHidden();
+  await expect(page.locator('#methodology-body .method-src__link a')).toHaveCount(0);
+  expect(calls.at(-1).get('$offset')).toBe('5000');
+});
+
+test('before and after source counts use the selected dates and preserve both filters', async ({ page }) => {
+  await page.route('https://data.sf.gov/resource/**', route => route.fulfill({ json: [] }));
+  await gotoReport(page, `dp=homeless_presence&date=2026-05-13&${PIN}&from=2026-05-01&to=2026-05-31`);
+  const stats = page.locator('[data-stats="0"] .stat');
+  for (const [i,start,end] of [[0,'2026-05-01','2026-05-13'],[1,'2026-05-13','2026-06-01']]) {
+    const links = stats.nth(i).locator('a');
+    await expect(links).toHaveCount(2);
+    for (const [j, id] of ['cad_number','service_request_id'].entries()) {
+      const params = new URL(await links.nth(j).getAttribute('href')).searchParams;
+      expect(params.get('$select')).toBe(`count(distinct ${id}) AS records`);
+      const where = params.get('$where');
+      for (const part of [start, end, '37.77346, -122.42736, 250', j ? 'Encampment' : 'BLOCKED SIDEWALK']) expect(where).toContain(part);
+      expect(params.has('$offset')).toBe(false);
+    }
+  }
 });

@@ -6,16 +6,13 @@ Writes build/cache/joined.json — {months, generated, stops: {stopid: {meta…,
 
 Geometry (plan §5 / D6):
   311  → nearest stop within STOP_RADIUS_M of the case point; ring = every stop 25–250 m away.
-  911  → each stop snaps to its parent intersection (nearest CFS intersection centroid within
-         INTERSECTION_SNAP_M); calls attach to every stop at that intersection. Ring = other
-         intersections whose centroid is 25–250 m from the stop. Centroids only exist for
-         intersections that had a call, so "no intersection within reach" means no calls of that
-         type near the stop since HISTORY_START: a genuine zero series, flagged (intersection=None).
-  neighbours = the 3 nearest UNSHELTERED stops within NEIGHBOUR_M (attribution baseline).
+  Dispatch → both street names within 160 m, otherwise the nearest intersection within 60 m.
+  Unmatched stops have no dispatch series. Dispatch comparisons use distinct other intersections.
 """
 import datetime
 import json
 import math
+import re
 import os
 from collections import defaultdict
 
@@ -70,6 +67,23 @@ class Grid:
 def load(name):
     with open(os.path.join(CACHE, name)) as f:
         return json.load(f)
+
+
+def street(name):
+    # Match whole street components. 03RD = 3RD, but 13TH is never 3RD.
+    return re.sub(r"\b0+(?=\d)", "", (name or "").upper().replace("'", "").replace(".", "").strip())
+
+
+def match_corner(stop, candidates):
+    streets = {street(stop["on"]), street(stop["at"])}
+    if "" not in streets and len(streets) == 2:
+        for distance, name in candidates:
+            if streets <= {street(part) for part in name.split("\\")}:
+                return distance, name, "streets"
+    if candidates and candidates[0][0] <= INTERSECTION_SNAP_M:
+        distance, name = candidates[0]
+        return distance, name, "nearby"
+    return None, None, None
 
 
 def main():
@@ -174,32 +188,17 @@ def main():
     for name, (la, lo) in inter.items():
         igrid.add(la, lo, name)
     snapped = 0
-    norm = lambda x: (x or "").upper().replace("'", "").strip()
     for s in stops.values():
-        # Prefer (within INTERSECTION_NAME_M) the centroid whose name carries BOTH the stop's on/at streets,
-        # then either street; else the nearest centroid within INTERSECTION_SNAP_M. Big Market St
-        # intersections put far-side stops 80–130 m from the centroid, which pure nearest gets wrong.
-        on, at = norm(s["on"]), norm(s["at"])
-        cand = sorted(igrid.within(s["lat"], s["lng"], INTERSECTION_NAME_M))
-        best = None
-        if on and at:
-            both = [(d, nm) for d, nm in cand if on in nm and at in nm]
-            one = [(d, nm) for d, nm in cand if on in nm or at in nm]
-            best = (both or one or [None])[0]
-        if best is None:
-            near = [(d, nm) for d, nm in cand if d <= INTERSECTION_SNAP_M]
-            best = near[0] if near else None
-        s["intersection"] = best[1] if best else None
-        s["intersection_m"] = round(best[0]) if best else None
-        snapped += bool(best)
+        candidates = sorted(igrid.within(s["lat"], s["lng"], INTERSECTION_NAME_M))
+        distance, name, rule = match_corner(s, candidates)
+        s["intersection"], s["intersection_match"] = name, rule
+        s["intersection_m"] = round(distance) if name else None
+        snapped += bool(name)
         ring = [name for d, name in igrid.within(s["lat"], s["lng"], RING_M)
                 if d > STOP_RADIUS_M and name != s["intersection"]]
         for key, counts in inter_counts.items():
             ser = series[s["id"]][key]
-            # No CFS intersection within reach ⇒ no calls of this type at any intersection near the
-            # stop since HISTORY_START ⇒ a genuine zero series (intersection stays None so the card
-            # can say "no calls at any intersection within 60 m" rather than name one).
-            ser["stop"] = list(counts[s["intersection"]]) if s["intersection"] in counts else [0] * n
+            ser["stop"] = list(counts[s["intersection"]]) if s["intersection"] else None
             ring_tot = [0] * n
             for name in ring:
                 if name in counts:
@@ -209,7 +208,21 @@ def main():
             ser["ring"] = ring_tot
     print(f"911: {snapped}/{len(stops)} stops snapped to an intersection (name match ≤{INTERSECTION_NAME_M} m or nearest ≤{INTERSECTION_SNAP_M} m)")
 
+    # One representative per different, unsheltered intersection. A stop without
+    # a shelter on the other side of a sheltered corner is not a control.
+    sheltered = {s["intersection"] for s in stops.values() if s["shelter"]}
     for sid, s in stops.items():
+        seen = sheltered | {None, s["intersection"]}
+        neighbors = []
+        if s["intersection"]:
+            for _, other in sorted(grid.within(s["lat"], s["lng"], NEIGHBOUR_M)):
+                corner = stops[other]["intersection"]
+                if corner not in seen:
+                    seen.add(corner)
+                    neighbors.append(other)
+                    if len(neighbors) == 3:
+                        break
+        s["dispatch_neighbours"] = neighbors
         s["series"] = series[sid]
     out = {"generated": TODAY.isoformat(), "history_start": HISTORY_START, "months": months,
            "current_partial_month": TODAY.strftime("%Y-%m"), "gtfs_as_of": gtfs_as_of, "stops": stops}

@@ -1,10 +1,10 @@
-.map-download {
+.district-download, .map-download {
   display: block; margin-top: .4rem; padding: .25rem 0; border: 0; background: none;
   white-space: normal; max-width: 100%; text-align: left; overflow-wrap: anywhere;
   font: inherit; font-size: .8rem; color: #1d4ed8; cursor: pointer;
   text-decoration: underline; text-underline-offset: .15em;
 }
-.wa-dark .map-download { color: #93c5fd; }
+.wa-dark .district-download, .wa-dark .map-download { color: #93c5fd; }
 .summary-footnotes {
   display: grid; grid-template-columns: repeat(2, 1fr); gap: .4rem .9rem;
   font-size: .8rem; margin-top: -.85rem;

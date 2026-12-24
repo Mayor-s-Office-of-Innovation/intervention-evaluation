@@ -13,14 +13,7 @@ from collections import defaultdict, Counter
 
 from tod import BUCKETS, tod_bucket, TOD_BUCKET_NAMES, tod_granular_bucket
 from signals import SIGNALS, GROUPS, TARGET_DISTRICTS, DISTRICT_LABEL
-
-
-def clean_loc(s):
-    """Normalize a report's location label for the cell popup: CFS intersections use a backslash
-    ('BATTERY ST \\ PINE ST' → 'BATTERY ST / PINE ST'); 311 addresses carry a city/state tail we drop
-    ('150 MAIN ST, SAN FRANCISCO, CA …' → '150 MAIN ST')."""
-    s = str(s).strip().replace(" \\ ", " / ").replace("\\", " / ")
-    return s.split(",")[0].strip()
+from location_label import clean_loc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")

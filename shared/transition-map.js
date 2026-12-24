@@ -36,10 +36,10 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const titleCase = s => s.charAt(0) + s.slice(1).toLowerCase();
 
 export const TIME_BUCKETS = {
-  morning: { label: 'Morning', hours: [6, 7, 8, 9, 10, 11] },
-  afternoon: { label: 'Afternoon', hours: [12, 13, 14, 15, 16, 17] },
-  evening: { label: 'Evening', hours: [18, 19, 20, 21] },
-  night: { label: 'Night', hours: [22, 23, 0, 1, 2, 3, 4, 5] },
+  morning: { label: 'Morning', range: '6am–noon', hours: [6, 7, 8, 9, 10, 11] },
+  afternoon: { label: 'Afternoon', range: 'noon–6pm', hours: [12, 13, 14, 15, 16, 17] },
+  evening: { label: 'Evening', range: '6pm–10pm', hours: [18, 19, 20, 21] },
+  night: { label: 'Late night', range: '10pm–6am', hours: [22, 23, 0, 1, 2, 3, 4, 5] },
 };
 
 export function getTimeBucket(hour) {
@@ -64,7 +64,9 @@ let todFilter = 'both';   // 'both' | 'day' | 'night'
 export function setTodFilter(f) {
   todFilter = f === 'day' || f === 'night' ? f : 'both';
 }
-const passesTod = hour => todFilter === 'both' || todBucket(hour) === todFilter;
+const passesTod = hour => mapTodFilter
+  ? mapTodFilter.has(getTimeBucket(hour))
+  : todFilter === 'both' || todBucket(hour) === todFilter;
 
 // ── Day/Night split view (marker coloring) ──────────────────────────────
 // Combined (default) = classification circles. Split = each cell drawn as a day/night pie:
@@ -329,14 +331,23 @@ async function showCellDetails(grid, span, popupEl, draw) {
 
   const cellMarkers = getMarkersForCell(grid, span, markerData);
 
+  const choices = Object.entries(TIME_BUCKETS).flatMap(([key, { label, range, hours }]) => {
+    if (!hours.some(passesTod)) return [];
+    // The page Day/Night boundary divides Evening at 8pm.
+    const time = hours.every(passesTod) ? range : (todFilter === 'day' ? '6pm–8pm' : '8pm–10pm');
+    return [{ key, label, time }];
+  });
+  const controls = choices.length === 1
+    ? `<span>${choices[0].label} · ${choices[0].time}</span>`
+    : [{ key: 'all', label: 'All' }, ...choices].map(({ key, label, time }) =>
+      `<button type="button" class="tod-chip${key === 'all' ? ' is-active' : ''}" data-tod="${key}"
+        aria-pressed="${key === 'all'}">${label}${time ? ' <small>' + time + '</small>' : ''}</button>`
+    ).join('');
+
   detailsEl.innerHTML = `
     <div class="cell-details__header">${formatSpan(span)} · ${cellMarkers.length} source-located report${cellMarkers.length !== 1 ? 's' : ''}</div>
     <div class="cell-details__filter" role="group" aria-label="Time of day">
-      <button class="tod-chip is-active" data-tod="all">All</button>
-      <button class="tod-chip" data-tod="morning">Morning</button>
-      <button class="tod-chip" data-tod="afternoon">Afternoon</button>
-      <button class="tod-chip" data-tod="evening">Evening</button>
-      <button class="tod-chip" data-tod="night">Night</button>
+      ${controls}
     </div>
     <div class="cell-details__breakdown"></div>`;
   detailsEl.hidden = false;
@@ -356,8 +367,10 @@ async function showCellDetails(grid, span, popupEl, draw) {
 
   filterBtns.forEach(btn => {
     btn.onclick = () => {
-      filterBtns.forEach(b => b.classList.remove('is-active'));
-      btn.classList.add('is-active');
+      filterBtns.forEach(b => {
+        b.classList.toggle('is-active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
       const tod = btn.dataset.tod;
       renderBd(tod === 'all' ? null : [tod]);
       revealRows();
@@ -402,9 +415,12 @@ async function buildIntersectionIndex() {
   const key = markerKey || '';
   if (intersectionIndex && intersectionIndexKey === key) return intersectionIndex;
   const seen = new Map();   // normKey → entry
+  const hotspots = new Set();
   for (const c of lastCells) {
     if (!isCitywide(lastDistrict) && c.district !== lastDistrict) continue;
-    if (!c.name || !c.category) continue;   // only truly classified (rendered) hotspots are tier-1
+    if (!c.category) continue;
+    hotspots.add(c.grid);
+    if (!c.name) continue;
     const tokens = streetTokens(c.name);
     const nk = [...tokens].sort().join(' ');
     seen.set(nk, { key: nk, tokens, name: c.name, lat: c.lat, lng: c.lng,
@@ -419,8 +435,10 @@ async function buildIntersectionIndex() {
       if (!name) continue;
       const tokens = streetTokens(name);
       const nk = [...tokens].sort().join(' ');
-      if (seen.has(nk)) continue;   // a hotspot cell already covers this intersection
-      seen.set(nk, { key: nk, tokens, name, lat: pt[0] / coordScale, lng: pt[1] / coordScale, isHotspot: false });
+      // An address can be the primary label of a block with several intersections.
+      const cellId = pt.at(-1), isHotspot = hotspots.has(cellId);
+      if (seen.has(nk) && (seen.get(nk).isHotspot || !isHotspot)) continue;
+      seen.set(nk, { key: nk, tokens, name, lat: pt[0] / coordScale, lng: pt[1] / coordScale, isHotspot, cellId });
     }
   }
   intersectionIndex = [...seen.values()];
@@ -459,6 +477,11 @@ export async function searchIntersections(query) {
   if (!mapped || (!isCitywide(lastDistrict) && mapped !== lastDistrict.toUpperCase()))
     return {status:'out-of-district'};
 
+  // Match the exact grid square before falling back to a nearby-corner hint.
+  const grid = [mapped, +hit.lat.toFixed(3), +hit.lng.toFixed(3)].join('/');
+  if (lastCells.some(c => c.grid === grid && c.category))
+    return { status:'local', isHotspot:true, cellId:grid, lat:hit.lat, lng:hit.lng, name:hit.name };
+
   // Is tracked activity logged just off this corner (block-level attribution)? Find the nearest.
   let near = null;
   for (const e of idx) {
@@ -490,7 +513,7 @@ export function showSearchResult(lat, lng, label) {
       iconSize: [22, 22], iconAnchor: [11, 11] }),
     keyboard: false,
   }).addTo(map);
-  if (label) searchMarker.bindTooltip(label, { direction: 'top', offset: [0, -12] });
+  if (label) searchMarker.bindTooltip(esc(label), { direction: 'top', offset: [0, -12] });
 }
 
 /** Remove the temporary search result pin (on Escape, new search, or district/window change). */

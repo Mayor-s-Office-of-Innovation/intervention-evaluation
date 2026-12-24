@@ -125,8 +125,8 @@ test('KR tickers show three YoY change chips (2wk / 1mo / 3mo) on baked cards', 
   await expect(badges.nth(2)).toHaveAttribute('title', /^3 months (vs last year|· No records)/);
   const arrests = page.locator('[data-signal="dealer_arrests"] .kr-ticker__badge').first();
   await expect(arrests).toHaveAttribute('title', /^(Two weeks compared with a year earlier, allowing time for late reports|2 weeks vs last year’s|2 weeks · No records)/);
-  for (const badge of await page.locator('.kr-ticker--lowbase').all()) {
-    await expect(badge).toHaveAttribute('title', /vs last year’s \d+ records?$/);
+  for (const badge of await page.locator('.kr-ticker--counts').all()) {
+    await expect(badge).toHaveText(/^\d+ vs \d+$/);
   }
 
   const fraud = page.locator('.kr-ticker[data-signal="fraud"]');
@@ -193,6 +193,7 @@ test('Dates and counts opens the selected district and reconciles both years on 
   await expect(page.locator('#comparison-counts')).toBeInViewport();
   await expect(page.locator('#comparison-counts')).toHaveText('Dates and counts · Mission');
   await expect(page.locator('#comparison-note')).toContainText('earlier count was zero');
+  await expect(page.locator('#comparison-note')).toContainText('fewer than 20 records');
   await expect(page).toHaveURL(/#mission$/);
   const section = page.locator('#coverage-metrics details').filter({ hasText: 'Dealer arrests' });
   await section.locator('summary').click();
@@ -238,15 +239,15 @@ test('zero, small and unavailable counts stay distinct at every duration', () =>
   data.months = ['2025-10','2025-11','2025-12','2026-10','2026-11','2026-12'];
   data.weeks = [ranges[1][0], '2025-12-29', ranges[0][0], '2026-12-28'];
   expect(comparisonDates(data,'sample').map(d => d.full)).toEqual(['Dec 21–Jan 3, 2026–27','Dec 2026','Oct–Dec 2026']);
-  for (const [prior, now, text] of [[0,22,'22 vs 0'], [0,0,'0 vs 0'], [1,6,'~↑500%'],
-    [19,0,'~↓100%'], [20,0,'↓100%'], [20,25,'↑25%'], [40,81,'↑103%'], [120,111,'↓8%'],
-    [16,16,'~→0%'], [20,20,'→0%'], [400,399,'↓<1%'], [400,401,'↑<1%']]) {
+  for (const [prior, now, text] of [[0,22,'22 vs 0'], [0,0,'0 vs 0'], [1,6,'6 vs 1'],
+    [19,0,'0 vs 19'], [20,0,'0 vs 20'], [20,25,'↑25%'], [40,81,'↑103%'], [120,111,'↓8%'],
+    [16,16,'16 vs 16'], [20,20,'→0%'], [400,399,'↓<1%'], [400,401,'↑<1%']]) {
     data.signals.sample.series.Mission = [0,0,prior,0,0,now];
     data.signals.sample.series_weekly.Mission = [prior,0,now,0];
     const tags = yearChanges(data,null,'sample','Mission');
     expect(tags.map(c => c.text)).toEqual([text,text,text]);
-    expect(tags.every(c => c.low === text.startsWith('~'))).toBe(true);
-    if (!prior) expect(tags.every(c => c.showCounts && c.tone === 'nodata')).toBe(true);
+    expect(tags.every(c => c.low === text.includes(' vs '))).toBe(true);
+    if (Math.min(prior, now) < 20) expect(tags.every(c => c.showCounts && c.tone === 'nodata')).toBe(true);
   }
   data.signals.sample.series.Mission[2] = null;
   data.signals.sample.series_weekly.Mission[1] = null;
@@ -627,4 +628,36 @@ test('the tool cards do not shift when saved interventions load in', async ({ pa
   // The reserved min-height on .section-interventions absorbs the row insertion — no shift.
   // Allow a couple px for sub-pixel rounding / web-component upgrade jitter.
   expect(Math.abs(after - before)).toBeLessThan(4);
+});
+
+test('saved measure keys use readable labels while the saved identifiers stay intact', async ({ page }) => {
+  const levers = ['homeless_presence', 'commercial_burglary', 'lighting'];
+  await page.route('**/interventions', route => route.fulfill({
+    headers: { 'Access-Control-Allow-Origin': '*' }, json: { items: [{ ...SAVED[0], levers }] },
+  }));
+  await page.goto('/#northern');
+  const row = page.locator('.intervention-row').filter({hasText: 'Alpha report'});
+  await expect(row.locator('.kr-badge')).toHaveText(['Homelessness presence','Commercial burglary incidents','Streetlight reports']);
+  await expect(row.locator('.kr-badge--default')).toHaveCount(1);
+});
+
+test('district download contains the comparison count and dispatch sources have scoped links', async ({ page }) => {
+  await page.goto('/#northern');
+  await page.getByRole('link', { name: 'Dates and counts', exact: true }).click();
+  const section = page.locator('#coverage-metrics details').filter({has: page.locator('[data-dispatch="cfs_presence"]')});
+  await section.locator('summary').click();
+  const [file] = await Promise.all([page.waitForEvent('download'),
+    section.locator('.district-download[data-key="cfs_presence"]').click()]);
+  const { readFile } = await import('node:fs/promises');
+  const [header, ...rows] = (await readFile(await file.path(), 'utf8')).trim().replaceAll('"','').split('\r\n');
+  const index = header.split(',').indexOf('Northern');
+  expect(index).toBeGreaterThan(0);
+  const data = await (await page.request.get('/unhoused/data/aggregates.json')).json();
+  const [from, to] = yearRanges(data, 'cfs_presence')[2];
+  const sum = rows.map(r => r.split(',')).filter(([day]) => day >= from && day < to).reduce((a, r) => a + Number(r[index]), 0);
+  await expect(section.locator('.comparison-counts strong').nth(2)).toHaveText(sum.toLocaleString('en-US'));
+  const sources = section.locator('[data-period="1"] a');
+  await expect(sources).toHaveCount(3);
+  const sql = new URL(await sources.nth(1).getAttribute('href')).searchParams.get('$query');
+  for (const value of [from, to, 'GROUP BY onview_flag', 'SIT/LIE ENFORCEMENT', 'HOMELESS COMPLAINT']) expect(sql).toContain(value);
 });

@@ -5,6 +5,12 @@ name = "interventions-api"
 main = "src/index.js"
 compatibility_date = "2026-06-01"
 
+# Bundle the same pinned boundaries as the dashboards, without a runtime fetch.
+[[rules]]
+type = "Text"
+globs = ["**/*.geojson"]
+fallthrough = true
+
 # KV namespace. Create it once, then paste the printed id here:
 #   npx wrangler kv namespace create INTERVENTIONS
 # (The placeholder id is fine for `wrangler dev`, which uses a simulated local KV; a REAL id is only

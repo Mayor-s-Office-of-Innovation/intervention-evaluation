@@ -12,8 +12,8 @@ decisions and findings: [`plan.md`](plan.md).
 |---|---|---|
 | 311 encampment & unhoused reports | `vw6y-z8j6` | verbatim `unhoused/build/signals.py` · `encampment` |
 | 311 shelter maintenance (cleaning · graffiti · damage · litter) | `vw6y-z8j6` | subtype/details tagged `transit_shelter` |
-| 911 unhoused-presence calls (Sit/Lie + Homeless Complaint) | `2zdj-bwza` | verbatim `unhoused/build/signals.py` · `cfs_sitlie` + `cfs_homeless` |
-| 911 drug-activity reports (Suspicious Person, drug-noted) | `2zdj-bwza` | verbatim `drug/build/signals.py` · `cfs_drug` |
+| Unhoused dispatch records (Sit/Lie + Homeless Complaint) | `2zdj-bwza` | verbatim `unhoused/build/signals.py` · `cfs_sitlie` + `cfs_homeless` |
+| Drug-related dispatch records (Suspicious Person, drug-noted) | `2zdj-bwza` | verbatim `drug/build/signals.py` · `cfs_drug` |
 | Stops, shelter flag, accessibility | `i28k-bkz6` (Muni Stops) | snapshot; `shelter` = 1/null |
 | Routes served, nearest alternative stop | SFMTA GTFS | `stop_id` = DataSF `stopid` |
 
@@ -55,11 +55,20 @@ cd ../.. && python3 validation/validate_stops.py && npm run test:stops
 ## Geometry (plan D6)
 
 - **311 → stop:** nearest stop within 25 m of the case point; ring = every stop 25–250 m away.
-- **911 → stop:** calls are geocoded to intersection centroids. Each stop is assigned to the centroid whose
-  name carries its on/at streets (≤160 m), else the nearest centroid ≤100 m; the calls are shared by every
-  stop at that intersection and labelled "at this intersection". No centroid in reach ⇒ no calls of that
-  type near the stop since 2023 (a genuine zero, flagged).
-- **Neighbours:** the 3 nearest unsheltered stops within 400 m (the "is it the shelter or the corner?" baseline).
+- **Dispatch → intersection**. Match both normalized street names within 160 m. If that fails,
+  use the nearest recorded intersection within 60 m and label it as nearby. A missing match
+  leaves the dispatch series and total null. Zero means an intersection matched and had no
+  qualifying records for that measure and period. The surrounding ring excludes the match.
+- **Neighbors**. For 311, use up to three nearest unsheltered stops within 400 m. For dispatch,
+  use up to three distinct other intersections with an unsheltered stop in that range.
+  Skip intersections with any matched sheltered stop. An empty comparison has no average.
+- **Rankings**. Show 311 by sheltered stop and dispatch by unique matched intersection. Each
+  ranking uses the last 12 complete months. Months active counts complete months since January
+  2023 with any selected activity. The final partial month appears only in the chart.
+- **Verification**. DataSF’s radius query includes any point within 25 m. A nearby stop can
+  receive the actual case. The card links to its saved monthly counts by stop ID. The
+  [correction log](../docs/dashboard-bug-fixes-2026-12-24.md) separates the effects of matching
+  changes and counting shared intersections once.
 
 ## What's where
 

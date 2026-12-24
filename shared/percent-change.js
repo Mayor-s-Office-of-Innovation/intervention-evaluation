@@ -1,4 +1,7 @@
 // Compare the original proportions. Rounding belongs only in the displayed text.
+export const MIN_COMPARISON_COUNT = 20;
+export const smallComparison = (a, b) => [a, b].some(n => Number.isFinite(n) && n < MIN_COMPARISON_COUNT);
+
 export const TREND_THRESHOLD = 0.05;
 export function trendDirection(change) {
   if (change == null || Math.abs(change) < TREND_THRESHOLD) return 0;

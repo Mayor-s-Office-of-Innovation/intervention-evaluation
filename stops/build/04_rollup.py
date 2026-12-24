@@ -20,7 +20,7 @@ import sys
 from collections import defaultdict
 
 from signals import (SIGNALS, DATASET_NAME, HISTORY_START, STOP_RADIUS_M, RING_M, NEIGHBOUR_M,
-                     INTERSECTION_SNAP_M, query_url, stop_query_template,
+                     INTERSECTION_SNAP_M, INTERSECTION_NAME_M, query_url, stop_query_template,
                      stop_total_template)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -92,7 +92,7 @@ def main(concern_path, detail):
             tot[key] = None if ser is None else sum(ser[i] for i in t12_idx)
         meta.append({k: s[k] for k in ("id", "code", "name", "lat", "lng", "shelter", "shelter_as_of",
                                         "accessible", "on", "at", "position", "supe", "routes", "alts",
-                                        "in_gtfs", "neighbours", "intersection", "intersection_m")}
+                                        "in_gtfs", "neighbours", "dispatch_neighbours", "intersection", "intersection_m", "intersection_match")}
                     | {"t12": tot})
     meta.sort(key=lambda s: int(s["id"]))
     os.makedirs(DATA, exist_ok=True)
@@ -102,7 +102,7 @@ def main(concern_path, detail):
                    "t12_window": [t12[0], t12[-1]], "signals": list(SIGNALS.keys()),
                    "gtfs_as_of": J.get("gtfs_as_of"),
                    "geometry": {"stop_radius_m": STOP_RADIUS_M, "ring_m": RING_M, "neighbour_m": NEIGHBOUR_M,
-                                "intersection_snap_m": INTERSECTION_SNAP_M},
+                                "intersection_snap_m": INTERSECTION_SNAP_M, "intersection_name_m": INTERSECTION_NAME_M},
                    "stops": meta}, f, separators=(",", ":"))
     print(f"stops.json: {len(meta)} stops, months {months[0]}…{months[-1]} (latest complete {latest_complete})")
 
@@ -144,15 +144,13 @@ def main(concern_path, detail):
     print(f"concern.json ({'FULL' if detail else 'public'}): {len(rows)} rows, {matched} matched"
           + (f", {sum(1 for r in rows if r.get('removal_requested'))} removal requests" if detail else ""))
 
-    # ── citywide context (D9) ── multi-signal: the client recomputes the concentration curve and
-    # top-stops table for any checked subset of signals, so we bake per-signal totals for EVERY
-    # sheltered stop with any activity (not just the encampment top 50 — a stop ranked low on
-    # encampment can be top-5 on 911-drug). See plan-citywide-toggle.md.
+    # The page groups dispatch by intersection. Keep complete-month totals
+    # per matched stop so each row can be traced to the corresponding card.
     sig_keys = list(SIGNALS.keys())
     sheltered = [s for s in stops.values() if s["shelter"]]
 
     def _ser(s, key):
-        # A None series (signal never applies to this stop) reads as all-zero here.
+        # For arithmetic only. The public values stay null for an unmatched stop.
         return s["series"][key]["stop"] or [0] * len(months)
 
     def _t12(s, key):
@@ -172,9 +170,10 @@ def main(concern_path, detail):
 
     per_stop = {}
     for s in sheltered:
-        t12v = [_t12(s, k) for k in sig_keys]
-        allv = [sum(_ser(s, k)[:-1]) for k in sig_keys]
-        maskv = [_mask(s, k) for k in sig_keys]
+        matched = [s["series"][k]["stop"] is not None for k in sig_keys]
+        t12v = [_t12(s, k) if ok else None for k, ok in zip(sig_keys, matched)]
+        allv = [sum(_ser(s, k)[:-1]) if ok else None for k, ok in zip(sig_keys, matched)]
+        maskv = [str(_mask(s, k)) if ok else None for k, ok in zip(sig_keys, matched)]
         if not any(allv):
             continue  # no activity in any signal since HISTORY_START — omit to keep the file small
         per_stop[s["id"]] = {"name": s["name"], "supe": s["supe"], "on_list": s["id"] in listed,
@@ -212,14 +211,14 @@ def main(concern_path, detail):
                      "note": "stop_id = DataSF stopid; routes served + nearest same-route alternative stop "
                              "(straight-line metres, slight understatement of the walk)."},
             "geometry": {"stop_radius_m": STOP_RADIUS_M, "ring_m": RING_M, "neighbour_m": NEIGHBOUR_M,
-                         "intersection_snap_m": INTERSECTION_SNAP_M},
+                         "intersection_snap_m": INTERSECTION_SNAP_M, "intersection_name_m": INTERSECTION_NAME_M},
             "signals": {}}
     for key, sig in SIGNALS.items():
         prov["signals"][key] = {
             "label": sig["label"], "short": sig["short"], "dataset_id": sig["dataset"],
             "dataset_name": DATASET_NAME[sig["dataset"]], "filter": sig["where"],
             "verbatim_from": sig["source"], "caveat": sig["caveat"],
-            "geo": "311 point → nearest stop ≤25 m" if sig["geo_kind"] == "latlong" else "911 intersection → all stops at it",
+            "geo": "311 point → nearest stop ≤25 m" if sig["geo_kind"] == "latlong" else "Dispatch intersection shared by matched stops",
             "query_url": query_url(sig), "stop_query_template": stop_query_template(sig),
             "stop_total_template": stop_total_template(sig),
         }

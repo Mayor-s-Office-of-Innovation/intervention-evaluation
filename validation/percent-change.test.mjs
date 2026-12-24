@@ -17,12 +17,12 @@ function annual(prior, current) {
 test('ratings use integer totals and include both boundaries', () => {
   for (const [prior, current, direction, label, display] of [
     [102, 107, 0, 'Little change', '▲ 4.90%'],
-    [279, 265, -1, 'Improving', '▼ 5.02%'],
-    [20, 21, 1, 'Worsening', '▲ 5%'],
-    [20, 19, -1, 'Improving', '▼ 5%'],
-    [16, 16, 0, 'Little change', '→ 0%'],
+    [279, 265, -1, 'Falling', '▼ 5.02%'],
+    [20, 21, 1, 'Rising', '▲ 5%'],
+    [40, 38, -1, 'Falling', '▼ 5%'],
+    [20, 20, 0, 'Little change', '→ 0%'],
     [100000, 104999, 0, 'Little change', '▲ <5%'],
-    [100000, 105001, 1, 'Worsening', '▲ >5%'],
+    [100000, 105001, 1, 'Rising', '▲ >5%'],
   ]) {
     const series = annual(prior, current);
     const { pct } = periodComparison(series, 23, 12);
@@ -44,6 +44,8 @@ test('half percentages round away from zero and small changes keep their directi
 });
 
 test('a zero earlier count and missing history are distinct', () => {
+  assert.match(trendBadge(annual(20, 19), months, 23), /verdict-flat.*12-mo · 19 vs 20/);
+  assert.match(previousPeriodChips(annual(19, 55), months, 23), /delta-flat[^>]*>\s*<span class="chip__h">1 yr<\/span> 55 vs 19/);
   assert.match(trendBadge(annual(0, 0), months, 23), />0 in both years</);
   assert.match(trendBadge(annual(0, 1), months, 23), />12-mo · 1 vs 0</);
   assert.match(trendBadge(annual(0, 1), months, 22), /Not enough history/);

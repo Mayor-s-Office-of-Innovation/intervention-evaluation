@@ -84,7 +84,7 @@ def trace_signal(dash, key, agg, prov, metric, fresh):
     months = sorted(set(live) | expected.keys())
     series = [expected[m] for m in months]
     dsid = metric['dataset']
-    rows, worst = [], 0.0
+    rows, additions, worst = [], [], 0.0
     for i, m in enumerate(months):
         if m > ceiling:
             continue                       # skip partial / unsettled tail
@@ -95,13 +95,21 @@ def trace_signal(dash, key, agg, prov, metric, fresh):
         eff_tol = 0 if fresh else max(tol, RECENT_TAIL_TOLERANCE if i >= len(months) - 4 else 0.0)
         ok = pct <= eff_tol
         worst = max(worst, pct)
-        if not ok:
+        # An isolated addition to an older police snapshot is a diagnostic.
+        # Keep the normal gate for removals and larger shifts. Never relax --fresh.
+        if not fresh and dash == 'theft' and dsid == 'wg3w-h783' and diff == 1 and baked > 0:
+            additions.append(f"{m} ({baked} → {src})")
+        elif not ok:
             rows.append(f"    {m}: baked {baked} vs source {src}  (Δ {diff:+d}, {pct*100:.1f}%)")
 
     n = sum(1 for m in months if m <= ceiling)
+    if additions:
+        print(f"::warning::{key}: source now has one more report in " + ", ".join(additions))
     if rows:
         return ("fail", f"{key}: {len(rows)}/{n} months diverge (worst {worst*100:.1f}%) "
                         f"[dataset {dsid}, ≤{ceiling}]\n" + "\n".join(rows))
+    if additions:
+        return ("revised", f"{key}: {len(additions)} of {n} months gained one report since the snapshot")
     return ("ok", f"{key}: {n} months reconcile (worst Δ {worst*100:.2f}%) "
                   f"[dataset {dsid}, ≤{ceiling}]")
 
@@ -119,7 +127,7 @@ def main():
     statuses = []
     for k in keys:
         status, msg = trace_signal(dash, k, agg, prov, metrics[k], '--fresh' in sys.argv)
-        mark = {"ok": "✓", "fail": "✗", "error": "⚠", "skip": "·"}[status]
+        mark = {"ok": "✓", "revised": "△", "fail": "✗", "error": "⚠", "skip": "·"}[status]
         print(f"  {mark} {msg}")
         statuses.append(status)
     if "fail" in statuses:

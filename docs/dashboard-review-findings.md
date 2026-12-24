@@ -8,12 +8,14 @@
 
 ---
 
+See [December 24 dashboard corrections](dashboard-bug-fixes-2026-12-24.md) for the follow-up on hotspot filters and search, intervention history and dates, pin assignment and monthly charts.
+
 ## Global severity-ranked table
 
 | # | Finding | Surface | Dim | Severity | Status |
 |---|---------|---------|-----|----------|--------|
 | U1 | District figures are point-in-polygon, not reproducible from the citywide query shown — **investigated, resolved to a verifiability fix** | unhoused | 4 | HIGH | **Done — Option A applied + round-trip verified** |
-| U2 | "Reduce encampments" verdict spans the mid-2025 split (~+15–18% capture step) — union headline is valid; self-heals ~Aug 2026 | unhoused | 2/3 | HIGH | **Deferred — no action now (user)** |
+| U2 | The combined 311 measure spans the 2025 category change. The first two full years after the split end in June 2027. | unhoused | 2/3 | HIGH | **Deferred — no action now (user)** |
 | H1 | 2wk chip is not reproducible on any dashboard, yet the footnote says every number is | homepage | 4 | HIGH | **Done (H1-A wording); H1-B link deferred** |
 | H2 | 2wk badge tooltip claims "latest settled fortnight" for creation-stamped signals where it's genuinely the last 2 weeks | homepage | 6 | MED | **Done** |
 | H3 | 2wk %-change shown with full confidence despite tiny per-district 2-week counts (no min-base guard) | homepage | 5/8 | MED | **Done — disclose, not hide (user)** |
@@ -143,11 +145,11 @@ LOW/deferred (not in this batch unless asked): H1-B, H5, H6, H7, U2 verdict-guar
 
 **Narrow remaining issue — the transitional cross-split VERDICT.** The KR "Reduce encampments" headline `verdict()` runs `trend12()` on the union ([unhoused/js/app.js:118](../unhoused/js/app.js#L118)); the per-card `encT` ([:286](../unhoused/js/app.js#L286)) and the "Since Lurie" pre-2024 baseline ([:235](../unhoused/js/app.js#L235), [:252](../unhoused/js/app.js#L252)) compare across the split. The union is only a clean continuity measure if the split were *conserving*; it is **mostly but not fully**. Seasonally-fairer estimate (pre-split avg Jan–Jun 2025 ≈ 4,563/mo vs settled post-split avg Aug 2025–Jun 2026 ≈ 5,310/mo, using encampment_only's own −1,418/mo drop as the conserving control): ~1,418/mo moved over (union-neutral, as designed) **but ~809/mo (≈ +15–18%) is net-new capture** the old taxonomy wasn't recording. That one-time step is enough to flip a flat trend to "Worsening."
 
-**This is transitional and self-heals.** Once both of `trend12`'s 12-mo blocks sit entirely after the split (from **~Aug–Sep 2026**), the union verdict compares like-with-like and is fully valid — the union working as designed. Only the ~1-year window *now* (prev-block still pre-split) is exposed.
+**Calendar correction, December 24, 2026.** July 2025 is the first full month after the category change. The first two annual periods entirely under that definition are July 2025 through June 2026 and July 2026 through June 2027. The first comparison using those periods ends in **June 2027**. This timing alone cannot quantify the effect of the category change.
 
 **One mitigation already present:** the transition **map** judges each cell vs the district tide recomputed over the same window ([shared/classify.js:10-11](../shared/classify.js#L10-L11)) — a difference-in-differences that absorbs a uniform split lift, so the *map* is partially protected; the headline verdict + momentum chips are not (absolute trends).
 
-**Proposed change (decision needed) — keep the union, guard only the transitional verdict:** until ~Aug 2026, soften/suppress the Worsening/Improving *verdict label* when its window spans the split, or footnote it ("a mid-2025 intake change added ~15–18% capture; year-over-year spanning it overstates growth"). No metric change; no fix needed after the window clears. *(Corrects earlier drafts: not "+28%", and my "encampments down ~49%" framing was the reclassification artifact — dropped.)*
+**Decision, December 24, 2026.** Keep the combined count, annual comparison and existing explanation of the 311 category change. No additional warning or change to the rating. The earlier proposal to suppress the rating remains deferred.
 
 ### U3 — No adjacent source link on district figures *(MED, dim 4)*
 - **Problem:** district KR figures have no reader-clickable source link. (Fixed jointly with U1's computed-region link.)

@@ -15,8 +15,7 @@
       <span class="app-header__eyebrow">San Francisco · OKR mapping exercise</span>
       <h1>From the draft spreadsheet to the dashboard OKRs</h1>
       <p class="app-header__sub">
-        Every draft OKR from the planning spreadsheet (left) maps onto one of three dashboard OKRs
-        (right). Nothing was dropped — the <strong>wording</strong> changed, on purpose.
+        Each draft goal on the left connects to one or more dashboard goals on the right.
       </p>
     </div>
   </header>
@@ -38,6 +37,8 @@
         <div class="col__nodes" id="draft-col"></div>
       </div>
 
+      <span id="to-goals" hidden>Maps to the following dashboard goals.</span>
+      <span id="from-goals" hidden>Includes the following draft goals.</span>
       <svg class="wires" id="wires" aria-hidden="true"></svg>
 
       <div class="col col--okr">
@@ -52,7 +53,7 @@
       <small>
         Mapping exercise · the three dashboards: <a href="../drug/index.html">drug disorder</a> ·
         <a href="../unhoused/index.html">unsheltered homelessness</a> ·
-        <a href="../theft/index.html">merchant confidence</a>. Hover any item to trace its links.
+        <a href="../theft/index.html">merchant confidence</a>. Hover over a goal or press Tab to trace its connections.
       </small>
     </footer>
   </main>

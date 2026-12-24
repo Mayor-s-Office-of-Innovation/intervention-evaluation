@@ -59,14 +59,21 @@ test('landing: map, concern table, citywide table render (no console errors)', a
   await expect(page.locator('#citywide-signals input[type=checkbox]')).toHaveCount(4);
   await expect(page.locator('#citywide-signals input[type=checkbox]:checked')).toHaveCount(1);
   await expect(page.locator('#citywide-signals input[value=encampment]')).toBeChecked();
-  await expect(page.locator('#citywide-meta')).toContainText('Encampment signal only');
+  await expect(page.locator('#citywide-meta')).toContainText('Each 311 case goes to one stop');
   await expect(page.locator('#citywide-curve')).toContainText('of selected reports');
   const encBody = await page.locator('#citywide-table tbody').textContent();
-  // Adding a 911 signal recomputes the ranking and surfaces the intersection-attribution caveat.
+  // Adding dispatch leaves the 311 ranking intact.
   await page.locator('#citywide-signals input[value=cfs_drug]').check();
   await expect(page.locator('#citywide-signals input[type=checkbox]:checked')).toHaveCount(2);
   await expect(page.locator('#citywide-meta')).toContainText('intersection');
-  await expect(page.locator('#citywide-table tbody')).not.toHaveText(encBody);
+  await expect(page.locator('#citywide-table tbody')).toHaveText(encBody);
+  const { stops } = await (await page.request.get('/stops/data/stops.json')).json();
+  const corners = new Map(stops.filter(s => s.shelter && s.intersection).map(s => [s.intersection, s.t12.cfs_drug]));
+  const total = [...corners.values()].reduce((a,b) => a+b, 0);
+  await expect(page.locator('#citywide-results')).toContainText(total.toLocaleString('en-US') + ' dispatch records');
+  const names = await page.locator('#dispatch-table tbody td:nth-child(2)').allTextContents();
+  expect(new Set(names).size).toBe(25);
+  await expect(page.locator('#methodology a[href*="data.sf.gov/resource"]')).toHaveCount(4);
   // Unchecking everything shows the prompt and empties the curve.
   await page.locator('#citywide-signals input[value=encampment]').uncheck();
   await page.locator('#citywide-signals input[value=cfs_drug]').uncheck();
@@ -92,10 +99,10 @@ test('?stop=<id> deep link opens the card with four signals, alternatives, and t
   if (!detail) await expect(card.locator('.pill--pin')).not.toContainText('removal requested');
   await expect(card.locator('.alts li').first()).toContainText('38');
   await expect(page.locator('#concern-block')).toBeVisible({ visible: detail });
-  // Each signal exposes two runnable links: the 12-month total (on the number itself, a query that
-  // returns exactly that number) and the monthly series behind the sparkline (stops-review.md F10).
+  // The 311 radius check is separate from the assigned count.
   await expect(card.locator('a[href*="data.sf.gov/resource"]')).toHaveCount(8);
-  await expect(card.locator('.sig a.sig__n')).toHaveCount(4);
+  await expect(card.locator('.sig a.sig__n')).toHaveCount(2);
+  await expect(card.getByText(/All cases within 25 m/)).toHaveCount(2);
   const totalHref = await card.locator('.sig a.sig__n').first().getAttribute('href');
   expect(decodeURIComponent(totalHref)).toContain('SELECT count(*) AS reports');
   expect(decodeURIComponent(totalHref)).not.toContain('GROUP BY');
@@ -116,4 +123,60 @@ test('search by 5-digit public id and by street words opens a card; unlisted sto
   await page.locator('#search-results li').first().click();
   await expect(page.locator('#stop-card h2')).toContainText('Turk');
   expect(page.url()).toMatch(/\?stop=\d+/);
+});
+
+test('an unmatched dispatch intersection has no fake zero or empty source link', async ({ page }) => {
+  await stubMapillary(page);
+  const { stops } = await (await page.request.get('/stops/data/stops.json')).json();
+  const stop = stops.find(s => s.intersection === null);
+  await page.goto('/stops/?stop=' + stop.id);
+  const signals = page.locator('#stop-card .sig');
+  await expect(signals.locator('.sig__na')).toHaveCount(2);
+  await expect(signals.locator('a[href*="2zdj-bwza"]')).toHaveCount(0);
+  await expect(signals.locator('svg')).toHaveCount(2);
+});
+
+test('Muni rankings sort by keyboard with persistent focus, correct arrows and an announced direction', async ({ page }) => {
+  await stubMapillary(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/stops/');
+  await page.locator('#citywide-signals [value=cfs_presence]').check();
+  for (const id of ['citywide', 'dispatch']) {
+    const table = page.locator(`#${id}-table`);
+    await expect(table).toHaveAccessibleName(/\S/);
+    const active = table.locator('th[aria-sort]');
+    const months = table.getByRole('button', { name: 'Sort by count in the last 12 months' });
+    await expect(active).toHaveAttribute('aria-sort', 'descending');
+    await expect(active).toContainText('▾');
+    const counts = async () => (await table.locator('tbody td:nth-child(4)').allTextContents())
+      .map(n => Number(n.replaceAll(',', '')));
+    const initial = await counts();
+    expect(initial[0]).toBeGreaterThan(initial.at(-1));
+    await months.press('Enter');
+    await expect(months).toBeFocused();
+    await expect(active).toHaveAttribute('aria-sort', 'ascending');
+    await expect(active).toContainText('▴');
+    await expect(page.getByRole('status')).toHaveText('Sorted by count in the last 12 months, ascending.');
+    expect(await counts()).toEqual([...initial].reverse());
+    await page.keyboard.press('Space');
+    await expect(months).toBeFocused();
+    await expect(active).toHaveAttribute('aria-sort', 'descending');
+    expect(await counts()).toEqual(initial);
+    await page.keyboard.press('Tab');
+    const next = table.getByRole('button', { name: 'Sort by count since 2023' });
+    await expect(next).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(active).toHaveCount(1);
+    await expect(active).toContainText('Since 2023');
+    await expect(months).not.toContainText('▾');
+    await next.click();
+    await expect(active).toHaveAttribute('aria-sort', 'ascending');
+    await page.keyboard.press('Tab');
+    const last = table.getByRole('button', { name: 'Sort by Months active' });
+    await expect(last).toBeFocused();
+    // Scroll offsets round to whole pixels. Button widths can be fractional.
+    await expect(last).toBeInViewport({ ratio: .995 });
+    await page.keyboard.press('Enter');
+    await expect(last).toBeInViewport({ ratio: .995 });
+  }
 });

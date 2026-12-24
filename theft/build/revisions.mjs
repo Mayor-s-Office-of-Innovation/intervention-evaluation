@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { period, reconcile, shiftDay } from '../../shared/locations.js';
 import { DISTRICT_KR3, yearRanges } from '../../shared/report-changes.js';
-import { compareToAverage, trailingYoY, trendVerdict } from '../js/rollup.js';
+import { compareToAverage, trailingYoY, annualRating } from '../js/rollup.js';
 
 // Bump for changes to counting, assignment or comparison logic not encoded in the inputs.
 export const VERSION = 'incident-id-v1';
@@ -94,13 +94,15 @@ export function compareSnapshots(previous, current) {
         if (Math.sign(typicalA) !== Math.sign(typicalB)) {
           flag(month, 'Compared with monthly average', percent(typicalA), percent(typicalB));
         }
-        const before = trailingYoY(a, i).pct, after = trailingYoY(b, i).pct;
-        const label = n => n == null ? 'No comparison' : trendVerdict(n).label;
-        if (key !== 'vehicle' && label(before) !== label(after)) {
-          flag(month, '12-month rating', label(before), label(after));
-        } else if (label(before) !== label(after) || Math.sign(before) !== Math.sign(after)
-            || Math.abs(before - after) >= 0.05) {
-          flag(month, '12-month change', percent(before), percent(after));
+        const oldYear = trailingYoY(a, i), newYear = trailingYoY(b, i);
+        const before = annualRating(oldYear).label, after = annualRating(newYear).label;
+        const display = trend => annualRating(trend).label === 'Low counts'
+          ? pair([trend.cur, trend.prior]) : percent(trend.pct);
+        if (key !== 'vehicle' && before !== after) {
+          flag(month, '12-month rating', before, after);
+        } else if (before !== after || Math.sign(oldYear.pct) !== Math.sign(newYear.pct)
+            || Math.abs(oldYear.pct - newYear.pct) >= 0.05) {
+          flag(month, '12-month change', display(oldYear), display(newYear));
         }
       }
       // Use the previous release's exact tag dates, including the 52-week offset.

@@ -1,5 +1,5 @@
 import { period, shiftDay, shiftMonth, reconcile } from './locations.js';
-import { changeMagnitude } from './percent-change.js';
+import { changeMagnitude, MIN_COMPARISON_COUNT, smallComparison, trendDirection, TREND_THRESHOLD } from './percent-change.js';
 
 // These four districts track an additional local measure on the property crime card.
 export const DISTRICT_KR3 = {
@@ -10,9 +10,8 @@ export const DISTRICT_KR3 = {
 };
 
 const EMERGING_SIGNALS = new Set(Object.values(DISTRICT_KR3).map(kr => kr.signal));
-export const MIN_COMPARISON_COUNT = 20;
-export const comparisonNote = `A ~ marks a percentage based on fewer than ${MIN_COMPARISON_COUNT} records a year earlier. A small change can look large. When the earlier count was zero, the two counts appear instead of a percentage. A dash means a count is unavailable.`;
-export const fraudNote = 'Fraud reports can appear months after the incident. Both counts can change, so the comparison shows the counts without a percentage.';
+export const comparisonNote = `If either period has fewer than ${MIN_COMPARISON_COUNT} records, both counts appear with the latest first. When the earlier count was zero, percentage change is undefined. Changes under ${TREND_THRESHOLD * 100}% use neutral colors. Monthly totals cover calendar months, which can have different numbers of days. A dash means a count is unavailable.`;
+export const provisionalNote = 'Fraud, dog bite and street robbery counts are provisional. Late reports can change either period, so both counts appear without a percentage.';
 const lengths = ['2 wk', '1 mo', '3 mo'];
 export const yearNote = `The 2-week figure compares the same weekdays 52 weeks apart. The 1-month and 3-month figures compare the same months a year apart. ${comparisonNote}`;
 const dates = new Intl.DateTimeFormat('en-US', {
@@ -56,10 +55,6 @@ export function periodLabel([start, end], weekly) {
 export function comparisonDates(data, key) {
   const [weeks, , month, , quarter] = yearRanges(data, key);
   return [periodLabel(weeks, true), periodLabel(month), periodLabel(quarter)];
-}
-
-export function isSmallCount(prior) {
-  return prior > 0 && prior < MIN_COMPARISON_COUNT;
 }
 
 // The homepage and local measures show just the comparison periods. The full
@@ -121,18 +116,17 @@ export function yearChanges(data, locations, key, district, filter = 'both') {
     if (now == null || prior == null) {
       return { ...base, text: '—', title: pair + '. A count is unavailable.' };
     }
-    if (key === 'fraud' || prior === 0) {
+    const low = smallComparison(now, prior);
+    if (EMERGING_SIGNALS.has(key) || low) {
       const title = pair + (prior === 0 ? '. The earlier count was zero, so there is no percentage change to calculate.' : '');
-      return { ...base, text: `${now} vs ${prior}`, title, showCounts: true, provisional: key === 'fraud' };
+      return { ...base, text: `${now} vs ${prior}`, title, showCounts: true, low, provisional: EMERGING_SIGNALS.has(key) };
     }
     const pct = (now - prior) / prior;
-    const low = isSmallCount(prior);
     const arrow = pct > 0 ? '↑' : pct < 0 ? '↓' : '→';
-    const text = `${low ? '~' : ''}${arrow}${changeMagnitude(pct)}`;
-    const title = pair
-      + (low ? `. Fewer than ${MIN_COMPARISON_COUNT} records a year ago, so a small change can look large.` : '');
+    const text = `${arrow}${changeMagnitude(pct, true)}`;
+    const title = pair;
     const goalUp = signal?.goal === 'up';
-    const tone = !pct ? 'nodata' : (pct > 0) === goalUp ? 'good' : 'bad';
+    const tone = !trendDirection(pct) ? 'nodata' : (pct > 0) === goalUp ? 'good' : 'bad';
     return { length, text, title, tone, low, now, prior };
   });
 }
@@ -140,11 +134,11 @@ export function yearChanges(data, locations, key, district, filter = 'both') {
 export function yearTags(data, locations, key, district, filter) {
   const changes = yearChanges(data, locations, key, district, filter);
   const periods = comparisonDates(data, key);
-  const heading = key === 'fraud'
+  const heading = EMERGING_SIGNALS.has(key)
     ? `Provisional counts through ${periods[1].full} compared with last year`
     : 'Compared with last year';
-  const tags = changes.map(({ length, text, title, tone, low }) =>
-    `<span class="year-tag year-tag--${tone}${low ? ' year-tag--low' : ''}" title="${title}">
+  const tags = changes.map(({ length, text, title, tone }) =>
+    `<span class="year-tag year-tag--${tone}" title="${title}">
       ${length} <strong>${text}</strong></span>`).join('');
   return `<span class="year-changes" data-signal="${key}">
     <span class="change-label">${heading}</span>
