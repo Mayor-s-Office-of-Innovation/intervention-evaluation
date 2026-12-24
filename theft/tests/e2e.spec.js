@@ -394,6 +394,14 @@ test('source footnotes render with rationale and runnable query links', async ({
   await page.goto('/theft/index.html', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#footnotes li');
 
+  await expect(page.getByText(/A report’s coordinates determine its district/)).toHaveCount(1);
+  const before = page.url();
+  const note = page.locator('#cards .location-coverage:has(.district-method-link)').first();
+  await note.locator('summary').click();
+  await note.locator('.district-method-link').press('Enter');
+  await expect(page.locator('#fn-geography')).toBeFocused();
+  await expect(page).toHaveURL(before);
+
   // a footnote per tracked signal + the exclusion + the axes note
   await expect(page.locator('#fn-shoplifting')).toContainText('Shoplifting');
   await expect(page.locator('#fn-commercial')).toContainText('Commercial');

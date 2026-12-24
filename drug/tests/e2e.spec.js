@@ -312,6 +312,9 @@ test('offense histories stay below all three maps and use separate counts on a c
       await expect(row.locator('.chart-tip')).toHaveText(new RegExp(`${n} incident${n === 1 ? '' : 's'}$`));
     }
   }
+  // Let the map above the charts finish laying out before aiming at the last bar.
+  await page.locator('#sf311-panel').scrollIntoViewIfNeeded();
+  await expect(page.locator('#sf311-status')).toBeHidden();
   await check('Northern');
   await panel.locator('[data-c="citywide"]').click();
   await check('Citywide');

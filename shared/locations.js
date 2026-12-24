@@ -164,9 +164,17 @@ export function method(data, { geographyOnly = false } = {}) {
 
 const fmt = n => n.toLocaleString('en-US');
 const callTypes = { cfs_drug: 'Drug-related dispatch', hsoc: 'Dispatch via HSOC', cfs_homeless: 'Homeless Complaint', cfs_sitlie: 'Sit/Lie Enforcement' };
+function exclusionText({ missing, outside }) {
+  const reasons = [];
+  if (missing) reasons.push(`${fmt(missing)} without a reliable location`);
+  if (outside) reasons.push(`${fmt(outside)} outside the map`);
+  return reasons.length ? `Excluded citywide · ${reasons.join(' and ')}` : 'None excluded citywide';
+}
+
 export function coverage(data,key,district,ranges,filter,label='',note='',{ inMethodology = false, breakdown = '', id = '' } = {}) {
   const cutoff = metricInputs(data, key)[0].end;
   ranges = ranges.map(([a,b]) => [a,b < cutoff ? b : cutoff]);
+  ranges = ranges.filter(([start,end], i) => ranges.findIndex(([a,b]) => a === start && b === end) === i);
   const results = ranges.map(span => reconcile(data,key,district,span,filter));
   const time = filter instanceof Set ? [...filter].join(', ') + ' (map)' : filter && filter !== 'both' ? filter : '';
   const lines = results.map((r,i) => {
@@ -181,39 +189,50 @@ export function coverage(data,key,district,ranges,filter,label='',note='',{ inMe
     }).join('<br>');
     const city = r.eligible ? ` (${r.included < r.eligible && r.included / r.eligible >= .9995 ? '&gt;99.9' : (100*r.included/r.eligible).toFixed(1)}%)` : '';
     const estimated = r.inferred ? ` + ${fmt(r.inferred)} estimated = ${fmt(r.count)}` : '';
+    // The summary already gives the first period's exclusions. Equal totals show zero exclusions.
+    const excluded = i > 0 && (r.missing || r.outside) ? ` ${exclusionText(r)}.` : '';
     return `<li><strong>${start} – ${last}</strong> · ${district} ${fmt(r.count-r.inferred)} from source coordinates${estimated}.
       The citywide total includes ${fmt(r.included)} of ${fmt(r.eligible)}${city}${r.recovered ? `, including ${fmt(r.recovered)} estimated` : ''}.
-      Excluded citywide · ${fmt(r.missing)} without a reliable location and ${fmt(r.outside)} outside the map.<br>${verify}</li>`;
+      ${excluded}<br>${verify}</li>`;
   }).join('');
   const first = results[0];
   const title = [label,time].filter(Boolean).join(' · ');
-  const excluded = `${fmt(first.missing)} without a reliable location, ${fmt(first.outside)} outside the map`;
+  const excluded = exclusionText(first);
   const summary = inMethodology
-    ? `<span><strong>${title}</strong><br>Excluded citywide · ${excluded}</span>`
-    : `${title} · Excluded citywide (${ranges[0][0]} – ${shiftDay(ranges[0][1],-1)}) · ${excluded} · How this figure is calculated`;
+    ? `<span><strong>${title}</strong><br>${excluded}</span>`
+    : `${title} · ${ranges[0][0]} – ${shiftDay(ranges[0][1],-1)} · ${excluded} · How this figure is calculated`;
   return `<details class="location-coverage"${id ? ` id="${id}"` : ''}>
     <summary>${summary}</summary>
     ${breakdown}
     <p>${inMethodology ? 'Report counts' : 'Derived'} · ${district} · refreshed ${data.generated}. ${note}</p>
     ${districtDownload(data, key, filter)}
-    <ul>${lines}</ul>${inMethodology ? '' : method(data)}</details>`;
+    <ul>${lines}</ul>
+    ${inMethodology ? '' : '<a class="district-method-link" href="#fn-geography">How reports are assigned to districts</a>'}</details>`;
 }
 
 // The hash holds the selected district. Resolve the current target on each
 // activation because changing the time filter rebuilds the disclosures.
+function followFootnote(event, link) {
+  event.preventDefault();
+  const note = document.getElementById(link.hash.slice(1));
+  if (!note) return;
+  if (note.matches('details')) note.open = true;
+  const target = note.querySelector('summary') || note;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
 export function wireFootnotes(selector = '.summary-footnotes a') {
   for (const link of document.querySelectorAll(selector)) {
-    link.addEventListener('click', event => {
-      event.preventDefault();
-      const note = document.getElementById(link.hash.slice(1));
-      if (!note) return;
-      if (note.matches('details')) note.open = true;
-      const target = note.querySelector('summary') || note;
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: 'start', behavior: 'instant' });
-    });
+    link.addEventListener('click', event => followFootnote(event, link));
   }
 }
+
+// Chart and map disclosures can be replaced after the page's initial wiring.
+if (typeof document !== 'undefined') document.addEventListener('click', event => {
+  const link = event.target.closest('.district-method-link');
+  if (link) followFootnote(event, link);
+});
 
 export function placeCoverage(after,html) {
   let host = after.nextElementSibling;

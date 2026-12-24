@@ -448,6 +448,7 @@ function renderMethodology() {
   const scopeLead = method(locations);
   document.getElementById('methodology-body').innerHTML = `
     <p class="meth-lead">The links below show monthly citywide counts from SF OpenData before location checks.</p>
+    <h3 id="fn-geography" tabindex="-1">How reports are assigned to the 2026 police districts</h3>
     ${scopeLead}
 
     <h3>Which reports count toward each goal?</h3>

@@ -55,6 +55,12 @@ export async function checkDistrictLinks(page, dashboard) {
   await page.locator('.summary-footnotes a').first().press('Enter');
   await expect(page.locator('.location-coverage[open] summary').first()).toBeFocused();
   await expect(page).toHaveURL(mission);
+  await expect(page.getByText(/A report’s coordinates determine its district/)).toHaveCount(1);
+  const chart = page.locator('#chart-calculation');
+  await chart.locator('summary').click();
+  await chart.locator('.district-method-link').press('Enter');
+  await expect(page.locator('#fn-geography')).toBeFocused();
+  await expect(page).toHaveURL(mission);
   await page.goto(districtLink('citywide'));
   await expectDistrict('Citywide');
   await expect(page.locator('#recent-activity')).toBeHidden();

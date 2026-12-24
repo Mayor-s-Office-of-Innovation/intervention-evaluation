@@ -57,10 +57,14 @@ let lastMapState = null;
 function parseUrlParams() {
   const p = new URLSearchParams(location.search);
   const tod = p.get('tod');
+  const chart = p.get('chart');
   // The map's four buckets override the page hours for hotspots only.
   // Map Night starts at 10pm, while page Night starts at 8pm.
   const buckets = p.get('mapTod')?.split(',');
   const out = {
+    focus: chart === 'encampment_only' ? 'encampment'
+      : ['encampment', 'cfs_presence'].includes(chart) ? chart : 'aggregate',
+    encOnly: chart === 'encampment_only',
     tod: tod === 'day' || tod === 'night' ? tod : 'both',
     mapTod: buckets?.every(key => Object.hasOwn(TIME_BUCKETS, key)) ? new Set(buckets) : null,
     map: null, signal: p.get('sig'),
@@ -77,6 +81,7 @@ function parseUrlParams() {
 function syncUrl() {
   const p = new URLSearchParams();
   periods.write(p);
+  if (focus !== 'aggregate') p.set('chart', chartKey());
   if (todFilter !== 'both') p.set('tod', todFilter);
   if (mapTodFilter) p.set('mapTod', Object.keys(TIME_BUCKETS).filter(k => mapTodFilter.has(k)).join(','));
   if (lastMapState || mapSignal !== 'encampment') p.set('sig', mapSignal);
@@ -118,6 +123,10 @@ const groupSeries = (gKey, dist) => seriesBlock(AGG.groups[gKey])[dist];
 // This sum counts records. A 311 request and a dispatch can concern the same situation.
 const aggSeries = dist => seriesFor('encampment', dist).map((v, i) => v + groupSeries('cfs_presence', dist)[i]);
 
+function chartKey() {
+  return focus === 'encampment' && encOnly ? 'encampment_only' : focus;
+}
+
 // What the focused chart shows.
 function focusInfo() {
   if (focus === 'aggregate') return {
@@ -128,7 +137,7 @@ function focusInfo() {
     series: d => groupSeries('cfs_presence', d), label: AGG.groups.cfs_presence.label, breaks: [],
     note: AGG.groups.cfs_presence.note,
   };
-  const k = encOnly ? 'encampment_only' : 'encampment';
+  const k = chartKey();
   return { series: d => seriesFor(k, d), label: AGG.signals[k].label, breaks: AGG.signals[k].breaks, note: AGG.signals[k].caveat };
 }
 
@@ -210,8 +219,7 @@ function renderFocusChart() {
   const months = AGG.months, partialIdx = months.indexOf(AGG.current_partial_month);
   const citywide = isCitywide(active) ? null : citywideOverlay(active, series, city);
   const shares = citywide && districtShares(months, series, city, lastIdx());
-  const key = focus === 'encampment' && encOnly ? 'encampment_only' : focus;
-  chartCoverage($('#chart-note'), locations, key, active, periods, todFilter, fi.label, citywide, shares);
+  chartCoverage($('#chart-note'), locations, chartKey(), active, periods, todFilter, fi.label, citywide, shares);
   renderChart($('#chart'), {
     months, values: series, partialIdx,
     overlays: {
@@ -238,6 +246,7 @@ function setFocus(f) {
   renderSummary();
   buildChartSelector();
   renderFocusChart();
+  syncUrl();
 }
 
 // The chart's Encampment only toggle does not change the combined 311 measure here.
@@ -470,7 +479,7 @@ function renderMethodology() {
   const query = (source, label) => `<a href="${source.query_url}" target="_blank" rel="noopener">${label}&nbsp;↗</a>`;
 
   $('#methodology-body').innerHTML = `
-    <h3>How reports are assigned to the 2026 police districts</h3>
+    <h3 id="fn-geography" tabindex="-1">How reports are assigned to the 2026 police districts</h3>
     ${method(locations, { geographyOnly: true })}
 
     <h3 id="queries-311" tabindex="-1">Which 311 reports count?</h3>
@@ -482,7 +491,8 @@ function renderMethodology() {
         This includes “homelessness” in the subtype. The search skips the request description.</li>
     </ul>
     <p>The monthly links below show citywide counts from DataSF before location checks.
-      DataSF may have updated these counts since the dashboard was last refreshed.</p>
+      DataSF may have updated these counts since the dashboard was last refreshed.
+      For links to individual records, increase the query offset by 50,000 to see the next page.</p>
     <div class="query-links">
       ${query(encampment, 'Monthly totals for both 311 categories')}
       ${query(encampment_only, 'Monthly encampment reports')}
@@ -539,6 +549,10 @@ async function main() {
     const parsed = parseUrlParams();
 
     // Use the shared hours for the first render, including the pinned block.
+    focus = parsed.focus;
+    encOnly = parsed.encOnly;
+    $('#enc-only-wrap').hidden = focus !== 'encampment';
+    $('#enc-only-toggle').checked = encOnly;
     todFilter = parsed.tod;
     mapTodFilter = parsed.mapTod;
     pendingRestore = parsed.map;
@@ -552,7 +566,7 @@ async function main() {
     buildMapTodFilter();
     renderMethodology();
     wireFootnotes('.summary-footnotes a, #enc-footnote a[href^="#"]');
-    $('#enc-only-toggle').addEventListener('change', (e) => { encOnly = e.target.checked; renderFocusChart(); });
+    $('#enc-only-toggle').addEventListener('change', (e) => { encOnly = e.target.checked; renderFocusChart(); syncUrl(); });
     $('#enc-why').addEventListener('click', () => {
       const fn = $('#enc-footnote'), btn = $('#enc-why'), open = fn.hidden;
       fn.hidden = !open;

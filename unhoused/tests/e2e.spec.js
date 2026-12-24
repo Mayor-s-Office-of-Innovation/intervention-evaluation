@@ -170,6 +170,36 @@ test('encampment-only toggle re-renders the focused chart', async ({ page }) => 
   await expect(page.locator('#chart-note')).not.toHaveText(before);
 });
 
+test('shared chart links restore the selected series independently of the map', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/unhoused/?tod=day&sig=cfs_presence#mission');
+  const graph = page.locator('#chart > svg');
+  const toggle = page.locator('#enc-only-toggle');
+  const select = key => page.locator(`#chart-selector [data-f="${key}"]`).click();
+  await page.locator('.scard[data-focus="encampment"]').click();
+  for (const [chart, label] of [
+    ['encampment', /^311 encampment and unhoused reports/],
+    ['encampment_only', /^Encampment only/],
+    ['cfs_presence', /^Unhoused dispatch records/],
+    [null, /^All reports/],
+  ]) {
+    if (chart === 'encampment_only') await toggle.click();
+    else if (chart !== 'encampment') await select(chart || 'aggregate');
+    const shared = new URL(page.url());
+    expect(shared.searchParams.get('chart')).toBe(chart);
+    await page.goto('about:blank');
+    await page.goto(shared.href);
+    await expect(graph).toHaveAccessibleName(label);
+    await expect(graph).toHaveAccessibleName(/Mission district, day only/);
+    await expect(page.locator('#map-controls .is-active')).toHaveAttribute('data-s', 'cfs_presence');
+    await expect(toggle).toHaveJSProperty('checked', chart === 'encampment_only');
+    if (chart === 'encampment_only') {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await expect(page.locator('#enc-only-wrap')).toBeVisible({ visible: !!chart?.startsWith('encampment') });
+  }
+});
+
 test('same-tab district links refresh the unhoused dashboard and preserve history', async ({ page }) => {
   await checkDistrictLinks(page, 'unhoused');
 });
@@ -256,7 +286,8 @@ test('Day, map hours and a pinned block survive together until split view clears
 });
 
 test('unknown time filters fall back to both periods and no map override', async ({ page }) => {
-  await page.goto('/unhoused/?tod=late&mapTod=night,constructor&sig=cfs_presence#citywide');
+  await page.goto('/unhoused/?tod=late&mapTod=night,constructor&sig=cfs_presence&chart=constructor#citywide');
+  await expect(page.locator('#chart-selector .is-active')).toHaveAttribute('data-f', 'aggregate');
   await expect(page.locator('#tod-controls [aria-pressed="true"]')).toHaveCount(2);
   await expect(page.locator('#map-tod-filter .is-active')).toHaveText('All');
   await expect(page.locator('#map-controls .is-active')).toHaveAttribute('data-s','cfs_presence');

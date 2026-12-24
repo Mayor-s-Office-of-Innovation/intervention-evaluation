@@ -52,7 +52,12 @@ async function series(id) {
   META.stops.forEach(s => byId.set(s.id, s));
   // Optional image index; an empty placeholder ships so the request never 404s — treat empty as 'not built yet'.
   loadJSON('./data/mapillary.json').then(m => { MLY = Object.keys(m?.stops || {}).length ? m : null; }).catch(() => { MLY = null; });
-  CONCERN.rows.filter(r => r.matched).forEach(r => pinned.set(r.id, r));
+  for (const row of CONCERN.rows) {
+    // Some list entries are status text. Keep numeric counts (including zero) and any annotation.
+    const value = String(row.boardings ?? '').trim();
+    row.boardings = /^\d+(?:,\d{3})*(?:\.\d+)?(?:\s|$)/.test(value) ? value : null;
+    if (row.matched) pinned.set(row.id, row);
+  }
   $('#data-asof').textContent = `Data through ${pretty(META.latest_complete_month)} (complete) · built ${META.generated} · ` +
     `shelter flag as of ${PROV.stops_dataset.shelter_as_of || 'n/a'} · routes (GTFS) as of ${META.gtfs_as_of || 'n/a'} · ${META.stops.length.toLocaleString()} stops`;
 
@@ -340,7 +345,7 @@ async function showStop(id, { pan = true, push = true } = {}) {
     </div>
     <div class="facts">
       <div class="fact"><div class="fact__k">Routes</div><div class="fact__v">${s.routes.length ? esc(s.routes.join(' · ')) : '—'}</div>${s.in_gtfs ? '' : '<div class="fact__s">not in current GTFS</div>'}</div>
-      <div class="fact ${boardings ? '' : 'fact--na'}"><div class="fact__k">Boardings / day</div><div class="fact__v">${boardings ? esc(boardings) : 'not available'}</div><div class="fact__s">${boardings ? 'Average daily, from the leadership list — no published source to link yet' : 'only available for concern-list stops'}</div></div>
+      <div class="fact ${boardings ? '' : 'fact--na'}"><div class="fact__k">Boardings / day</div><div class="fact__v">${boardings ? esc(boardings) : 'not available'}</div><div class="fact__s">${boardings ? 'Average daily, from the leadership list — no published source to link yet' : c ? 'The concern list gives no boarding count for this stop.' : 'only available for concern-list stops'}</div></div>
       <div class="fact"><div class="fact__k">Accessible</div><div class="fact__v">${s.accessible ? 'Yes' : 'No'}</div><div class="fact__s">DataSF accessibility flag</div></div>
       <div class="fact"><div class="fact__k">Nearest alternative stop, by route</div>${alts ? `<ul class="alts">${alts}</ul>` : '<div class="fact__v fact--na">—</div>'}<div class="fact__s">straight-line; the walk is a little longer</div></div>
       ${CONCERN.detail ? `<div class="fact fact--na"><div class="fact__k">Contractor missed-servicing</div><div class="fact__v">${c?.missed_servicing_rank ? `rank ${esc(c.missed_servicing_rank)} (Jan–Jun)` : 'not available'}</div><div class="fact__s">per-stop monthly log requested from SFMTA</div></div>` : ''}
@@ -411,7 +416,7 @@ function renderConcern() {
     ...(detail ? [
       ['Removal ask', r => r.removal_requested ? '<b>Yes</b>' : '—', r => +r.removal_requested],
       ['Basis', r => `<span class="tag">${esc(r.basis_types.join(' · '))}</span>`, r => r.basis_types.join()],
-      ['Boardings/day', r => esc(r.boardings || '—'), r => parseFloat(r.boardings) || 0, 'num'],
+      ['Boardings/day', r => esc(r.boardings ?? '—'), r => r.boardings == null ? null : parseFloat(r.boardings.replaceAll(',', '')), 'num'],
     ] : []),
     ['Routes', r => esc(byId.get(r.id).routes.join(' ')), r => byId.get(r.id).routes.length],
     ['Next stop (m)', r => { const a = byId.get(r.id).alts[0]; return a ? a.m : '—'; }, r => byId.get(r.id).alts[0]?.m ?? 9e9, 'num'],
@@ -531,6 +536,7 @@ function sortableTable(tbl, cols, rows, defaultCol) {
   const draw = () => {
     const sorted = rows.map((r, i) => [r, i]).sort((a, b) => {
       const va = cols[sortCol][2](a[0], a[1]), vb = cols[sortCol][2](b[0], b[1]);
+      if (va == null || vb == null) return Number(va == null) - Number(vb == null);
       return (va < vb ? -1 : va > vb ? 1 : 0) * (desc ? -1 : 1);
     });
     headers.forEach((th, i) => {

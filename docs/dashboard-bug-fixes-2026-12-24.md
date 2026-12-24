@@ -76,6 +76,15 @@ The [comparison rules](homepage-comparisons.md) show count pairs if either side 
 
 **Verification.** All 92 browser tests across the homepage, Drug, Unhoused and Muni suites passed. The [Drug](../drug/tests/e2e.spec.js) and [Unhoused](../unhoused/tests/e2e.spec.js) browser tests check accessible names, filter changes and focus. The [Muni](../stops/tests/e2e.spec.js) and [OKR](../homepage/tests/okr-map.spec.js) checks cover keyboard navigation at 320 pixels. A layout check at 320, 390, 768 and 1,280 pixels found no horizontal page overflow after the fixes. Chromium exposed the expected accessible properties. VoiceOver speech was not tested.
 
+## Final dashboard pass after `800bd8b` · L8, R24, R25
+
+- **Unhoused sharing.** The [chart selection](../unhoused/js/app.js) travels in `chart` independently of the map signal (`sig`). The 311 chart uses `encampment` for both categories and `encampment_only` for the dedicated category. Dispatch uses `cfs_presence`. Older links and unknown chart values open Aggregate. The switch affects only the chart and its supporting counts.
+- **Location footnotes.** Drug, Unhoused and Theft each explain the 2026 district assignment once. A link from each [calculation](../shared/locations.js) keeps the selected district and filters. Each distinct date range keeps its totals and source links. The summary lists exclusions for the first period. Later periods list any nonzero exclusions beside their totals.
+- **Muni boardings.** The [source list](../stops/build/concern_list.public.tsv) says “No data avail.” for Mission St at 5th St (public stop 15535, dashboard ID 5535). The [stop card](../stops/js/app.js) shows “not available” and the full table sorts missing values last. Reported zeros and counts with annotations remain visible. The source file is unchanged.
+- **OKR navigation.** The [mapping page](../okr-map/index.html) now has an “All dashboards” link at the start of the header. Goal titles are unchanged.
+
+**Verification.** Of the 114 browser checks in the deployment workflow, 113 passed on the first run. The Drug tooltip check missed a hover. After the test waited for the map above the charts to load, it passed three consecutive checks and the release rerun. All 25 unit tests, build checks and hotspot comparisons passed. A separate check compared 338 combinations of periods, measures and hour filters against the location counts and confirmed that each retained its source links.
+
 ## Decisions left in place
 
 The reporting channels, combined 311 definition, intervention definitions and intervention baseline selection are unchanged. The 311 category note uses simpler wording with the same dates and categories. For R14, the [U2 calendar note](dashboard-review-findings.md#global-severity-ranked-table) now identifies June 2027 as the first end month for two full years after the 311 split.

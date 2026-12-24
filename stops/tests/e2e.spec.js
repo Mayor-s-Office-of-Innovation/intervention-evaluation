@@ -14,6 +14,25 @@ function trackErrors(page) {
   return errors;
 }
 
+test('missing boardings stay distinct from a reported zero and annotated counts', async ({ page }) => {
+  await stubMapillary(page);
+  const fact = page.locator('#stop-card .fact').filter({ hasText: 'Boardings / day' });
+  await page.goto('/stops/?stop=5535');
+  await expect(fact.locator('.fact__v')).toHaveText('not available');
+  await expect(fact).toHaveClass(/fact--na/);
+  await expect(fact.locator('.fact__s')).toContainText('no boarding count');
+  await page.goto('/stops/?stop=5694');
+  await expect(fact.locator('.fact__v')).toHaveText('5 (non-acc. stop)');
+  await page.route('**/data/concern.json', async route => {
+    const data = await (await route.fetch()).json();
+    data.rows.find(row => row.id === '5535').boardings = 0;
+    await route.fulfill({ json: data });
+  });
+  await page.goto('/stops/?stop=5535');
+  await expect(fact.locator('.fact__v')).toHaveText('0');
+  await expect(fact).not.toHaveClass(/fact--na/);
+});
+
 test('landing: map, concern table, citywide table render (no console errors)', async ({ page }) => {
   const errors = trackErrors(page);
   await stubMapillary(page);

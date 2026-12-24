@@ -5,6 +5,10 @@ test('OKR diagram traces keyboard focus in both directions and describes the con
   await page.goto('/okr-map/');
   expect(await page.locator('.node').evaluateAll(nodes =>
     nodes.every(n => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= innerWidth))).toBe(true);
+  const home = page.getByRole('link', { name: 'All dashboards' });
+  await expect(home).toHaveAttribute('href', '../');
+  await page.keyboard.press('Tab');
+  await expect(home).toBeFocused();
   const drafts = page.locator('#draft-col .node');
   await expect(drafts).toHaveCount(5);
   for (let i = 0; i < 5; i++) {
