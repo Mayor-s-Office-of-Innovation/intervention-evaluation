@@ -1,6 +1,8 @@
 import { DISTRICT_KR3, fraudNote, reportRevisions, withYearRanges, yearNote, yearRanges, yearTags } from '../../shared/report-changes.js';
-import { loadLocations, coverage, comparisons, period, method, wireFootnotes } from '../../shared/locations.js';
+import { citywideCountLabel, loadLocations, coverage, comparisons, period, method, wireFootnotes } from '../../shared/locations.js';
+import { districtShares, sharePercent, shareTable } from '../../shared/district-share.js';
 import { theftReportNote } from '../../shared/measure-notes.js';
+import { fmtPct, TREND_THRESHOLD } from '../../shared/percent-change.js';
 let locations;
 // Orchestration: render a per-signal card for reports open at filing
 // (latest full month + three reference comparisons + a 12-mo-trend badge),
@@ -9,8 +11,7 @@ let locations;
 import { loadAggregates, loadProvenance } from './data.js';
 import {
   prettyMonth, shortMonth, monthIndex, trailingYoY, trailing12Line,
-  compareMonth, compareToAverage, reportTone, trendVerdict, fmtPct, THRESH,
-  shareAt, shareAllTime, fmtSharePct,
+  compareMonth, compareToAverage, reportTone, trendVerdict,
 } from './rollup.js';
 import { drawChart } from './chart.js';
 import { initShopliftingMap, setShopliftingDistrict } from './shoplifting-map.js';
@@ -89,7 +90,7 @@ function renderDistrict() {
   renderReportingNote(AGG);
   renderFootnotes(PROV);
   document.getElementById('fn-enforcement').hidden = isCitywide(active);
-  wireFootnotes('#cards .fnref, #reporting-note .fnref');
+  wireFootnotes('#cards .fnref, #vehicle-cards .fnref, #reporting-note .fnref');
 
   const draw = () => charts.forEach(fn => fn());
   draw();
@@ -147,18 +148,13 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   }
 
   // "In SF context" compares this district against all of SF — self-referential citywide, so suppressed.
-  let cityTrend, shareNow, shareAvg, shareArrow = '';
+  let cityTrend, shares, shareArrow = '';
   if (!cw) {
     cityTrend = trailingYoY(sig.citywide.reported, idx);
-    shareNow = shareAt(reported, sig.citywide.reported, idx);
-    shareAvg = shareAllTime(reported, sig.citywide.reported);
-    // Arrow must agree with the numbers actually printed (both render at integer-percent via
-    // fmtSharePct), or an 11.4% vs 10.9% gap shows as "11% ▲ vs 11%" — a contradiction (review Fix 3).
-    // Gate on the rounded displayed values, not the raw 0.5pp delta.
-    const shareNowR = shareNow == null ? null : Math.round(shareNow * 100);
-    const shareAvgR = shareAvg == null ? null : Math.round(shareAvg * 100);
-    shareArrow = (shareNowR == null || shareAvgR == null) ? ''
-      : shareNowR > shareAvgR ? '▲' : shareNowR < shareAvgR ? '▼' : '▬';
+    shares = districtShares(agg.months, reported, sig.citywide.reported, idx, 12);
+    // Equal displayed shares always get a neutral arrow.
+    const now = shares.recent?.percent, baseline = shares.history.percent;
+    shareArrow = now == null || baseline == null ? '' : now > baseline ? '▲' : now < baseline ? '▼' : '▬';
   }
 
   const card = document.createElement('wa-card');
@@ -200,10 +196,19 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
       <p class="verdict verdict--${v.tone}">${v.text}</p>
       ${revisionNote(key)}
     </div>`;
+  // The two business goals already show the percentage in the 1 mo tag.
+  // The vehicle card has no row of year-over-year tags.
+  const yearComparison = wide
+    ? chip('vs a year ago', `${shortMonth(agg.months[idx - 12])}: ${fmtNum(vsYear.ref)}`, vsYear.pct)
+    : `<div class="chip chip--flat">
+        <span class="chip__counts">${fmtNum(vsYear.cur)} vs ${fmtNum(vsYear.ref)}</span>
+        <span class="chip__label">${new Date(month + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long' })} reports</span>
+        <span class="chip__detail">${month.slice(0, 4)} and ${agg.months[idx - 12].slice(0, 4)}</span>
+      </div>`;
   const chipsBlock = `
     <div class="chips">
       ${chip('vs last month', `${shortMonth(agg.months[idx - 1])}: ${fmtNum(vsLast.ref)}`, vsLast.pct)}
-      ${chip('vs a year ago', `${shortMonth(agg.months[idx - 12])}: ${fmtNum(vsYear.ref)}`, vsYear.pct)}
+      ${yearComparison}
       ${chip('vs typical month', `avg ${Math.round(vsAvg.avg)}/mo since ${startYear}`, vsAvg.pct)}
     </div>`;
   const chartBlock = `
@@ -224,10 +229,12 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
         <span class="sf-context__val delta--${reportTone(cityTrend.pct)}">${fmtPct(cityTrend.pct)}</span>
       </div>
       <div class="sf-context__row">
-        <span class="sf-context__label">${active} share of SF</span>
-        <span class="sf-context__val">${fmtSharePct(shareNow)}
-          <span class="sf-context__sub">${shareArrow} vs ${fmtSharePct(shareAvg)} since ${startYear}</span>
-        </span>
+        <a class="sf-context__label fnref" href="#share-${key}">${active} share of SF</a>
+        <span class="sf-context__val">${sharePercent(shares.recent)}</span>
+      </div>
+      <div class="sf-context__row sf-context__sub">
+        <span>Last 12 months</span>
+        <span>${shareArrow} vs ${sharePercent(shares.history)} since ${startYear}</span>
       </div>
     </div>`;
   const contextBlock = noArrests ? '' : `
@@ -249,7 +256,8 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   spans.push(period(agg.months[0],month), period(agg.months[0],agg.months.at(-1)));
   if (showPeek) spans.push(period(agg.latest_complete_month));
   const notes = coverage(locations,key,active,wide ? spans : withYearRanges(spans, agg, key),null,'Reports',
-    'The monthly average runs through the month shown on the card. ' + (wide ? '' : yearNote)) +
+    'The monthly average runs through the month shown on the card. ' + (wide ? '' : yearNote),
+    shares ? { id: 'share-' + key, breakdown: shareTable(active, shares) } : {}) +
     (noArrests ? '' : coverage(locations,key+'_arrests',active,
       [period(agg.arrest_context_month), period(agg.months[0], agg.months.at(-1))],null,'Citations or arrests'));
   // Keep everything from the chart down in the last shared row of the two KR cards.
@@ -390,18 +398,18 @@ function renderReportingNote(agg) {
       Delays can differ by district and type of theft.${preview}
       <a class="fnref" href="#fn-settled">How reporting delays are estimated</a></p>
     <p>The <strong>12-month trend</strong> determines the rating for each goal.
-      A drop of ${THRESH * 100}% or more means “Improving.” A rise of ${THRESH * 100}% or more means “Worsening.”
+      A drop of ${TREND_THRESHOLD * 100}% or more means “Improving.” A rise of ${TREND_THRESHOLD * 100}% or more means “Worsening.”
       Smaller changes count as “Little change.”</p>`;
 }
 
 function renderFootnotes(prov) {
   const host = document.getElementById('footnotes');
   if (!host || !prov) return;
-  const link = (url, text = 'run the exact query ↗') => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
+  const link = url => `<a href="${url}" target="_blank" rel="noopener">${citywideCountLabel} ↗</a>`;
   const code = s => `<code class="fn-filter">${s}</code>`;
   const cw = isCitywide(active);
   const items = [];
-  const scopedMeta = s => code(s.filter) + ' · ' + link(s.citywide_query_url,'eligible reports citywide ↗');
+  const scopedMeta = s => code(s.filter) + ' · ' + link(s.citywide_query_url) + ' (by month)';
 
   for (const key of ['shoplifting', 'commercial']) {
     const s = prov.signals[key];
@@ -410,11 +418,12 @@ function renderFootnotes(prov) {
       body: `${s.why} <span class="fn-meta">${scopedMeta(s)}</span>` });
   }
   if (!cw) items.push({ id: 'fn-sf-context', title: 'District share of citywide reports',
-    body: `“${active} share of SF” shows the percentage of the city’s open reports in this district over the last 12 months. `
-        + `The comparison uses the district’s share across all available months since 2021.` });
+    body: `The district share compares open reports in ${active} with open reports citywide.
+      The first share covers 12 months. The second starts in ${prettyMonth(AGG.months[0])}.
+      Both periods end in ${prettyMonth(AGG.latest_settled_month)}.` });
   for (const e of prov.excluded || []) {
     items.push({ id: 'fn-excluded', title: `Excluded — ${e.code}`,
-      body: `${e.why} <span class="fn-meta">Filter: ${code(e.where)} · ${link(e.query_url)}</span>` });
+      body: `${e.why} <span class="fn-meta">Filter: ${code(e.where)} · ${link(e.query_url)} (by year)</span>` });
   }
   if (prov.axes) {
     items.push({ id: 'fn-axes', title: 'Reports by outcome',

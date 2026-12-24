@@ -27,6 +27,13 @@ Changing a control at the top of the page keeps the live selection intact.
 | Historical chart | `chart=dealer_arrests` | Drug-related dispatch records |
 | Live window | `recentWeeks=1`, `2`, `4` or `8` | Last four weeks |
 | Live hours | `recentHours=9,13` selects 9–10 a.m. and 1–2 p.m. in San Francisco | All hours |
+| SF311 area | `area311=Citywide` or a district name such as `Northern` | Page district or Citywide |
+| SF311 dates | `month311=2026-11` or `all` | Latest complete month if available |
+| SF311 measure | `measure311=reports`, `days` or `dots` | Reports |
+
+The [SF311 map](public-drug-activity.md) saves these three settings together when any
+one changes. The address keeps the page district in the hash. The camera angle,
+zoom and selected hexagon on this map stay local to the current view.
 
 For example, [this Tenderloin comparison](../drug/index.html?w=2026-09_2026-11&compare=previous&tod=night&chart=dealer_arrests&recentWeeks=1&recentHours=9%2C13#tenderloin)
 uses Night for the historical views and two daytime hours for the live map.
@@ -36,7 +43,8 @@ The default settings need no extra parameters. Older links keep their defaults.
 The [live window](recent-activity-counts.md#how-to-check-the-numbers) ends at the
 latest matching record in the district’s bounding rectangle. As DataSF updates,
 the dates and counts can change. The live map is available for individual districts
-only. The Unhoused dashboard retains its existing link behavior.
+only. The [Unhoused dashboard](dashboard-comparisons-and-map.md#follow-up-on-unhoused-links)
+also restores historical hours and has separate time filters for the hotspot map.
 
 ## Reproduction and verification
 

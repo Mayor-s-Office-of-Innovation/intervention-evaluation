@@ -1,4 +1,4 @@
-import { loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
+import { citywideCountLabel, loadLocations, inputUrl, metricInputs, reconcile, shiftDay } from '../shared/locations.js';
 import { dispatchBreakdown } from '../shared/dispatch.js';
 import { dealerArrestsNote, localReportNote, theftReportNote } from '../shared/measure-notes.js';
 import { DISTRICT_KR3, allowsForLateReports, comparisonDates, comparisonNote, fraudNote,
@@ -96,8 +96,8 @@ let currentDistrict = 'Northern';
 let editingId = null;             // id of the row being edited inline (only one at a time)
 let interventionsByDistrict = {};
 let aggregatesData = {};
-let savedInterventions = [];   // saved hypotheses fetched live from the Worker (see loadSaved)
-let savedInterventionsLoaded = false;
+let savedInterventions = [];
+const interventionStatus = { saved: 'loading', curated: 'loading' };
 
 function initDistrict() {
   const match = fromHash(location.hash);   // resolves #citywide too; null for unknown
@@ -411,7 +411,7 @@ function savedToRow(s) {
   };
 }
 
-function renderInterventions() {
+function activeInterventions() {
   // Citywide is a scope, not a district: show every district's interventions.
   const cw = isCitywide(currentDistrict);
   const curated = cw
@@ -426,22 +426,52 @@ function renderInterventions() {
   // Match defensively: anything whose status begins with "closed" (incl. legacy `closed`,
   // current `closed_completed`) is treated as archived and dropped.
   const isArchived = r => /^closed/.test(r.status || '');
-  const rows = allRows.filter(r => !isArchived(r));
-  // Make it obvious the list is scoped to the district picked in the tabs at the top.
-  const head = `<div class="interventions-scope">
+  return allRows.filter(r => !isArchived(r));
+}
+
+function interventionScope() {
+  return `<div class="interventions-scope">
     <span class="interventions-scope__dot" aria-hidden="true"></span>
-    <span class="interventions-scope__text">Showing ${cw ? '<strong>all districts</strong>' : `<strong>${esc(currentDistrict)}</strong> district`}
+    <span class="interventions-scope__text">Showing ${isCitywide(currentDistrict) ? '<strong>all districts</strong>' : `<strong>${esc(currentDistrict)}</strong> district`}
       <span class="interventions-scope__hint">· switch with the district tabs above</span></span>
   </div>`;
+}
 
-  if (rows.length === 0) {
-    return head + `<p class="intervention-empty">No interventions recorded ${cw ? 'yet' : 'for this district yet'}.</p>`;
+function renderInterventions(container) {
+  const section = container.querySelector('.section-interventions');
+  const notice = section.querySelector('.intervention-notice');
+  const list = section.querySelector('.intervention-list');
+  const rows = activeInterventions();
+  const { saved, curated } = interventionStatus;
+  const loading = saved === 'loading' || curated === 'loading';
+  const failed = saved === 'failed' || curated === 'failed';
+  const empty = !loading && !failed && !rows.length;
+  let message = '';
+  if (loading) {
+    message = saved === 'loading' ? 'Loading saved interventions…' : 'Loading additional interventions…';
+  } else if (failed) {
+    message = saved === 'failed' && curated === 'ready'
+      ? 'Unable to load saved interventions.' : 'Unable to load the full intervention list.';
+    if (rows.length) message += ' This list may be incomplete.';
+  } else if (empty) {
+    message = isCitywide(currentDistrict) ? 'No active interventions citywide.' : 'No active interventions in this district.';
+  }
+  section.classList.toggle('is-loaded', !loading);
+  list.setAttribute('aria-busy', String(loading));
+  notice.classList.toggle('intervention-empty', empty);
+  notice.textContent = message;
+  if (!rows.length) {
+    list.replaceChildren();
+    return;
   }
 
   // Only show columns that have data in at least one row (plus the always-on ones).
   const cols = INTERVENTION_COLUMNS.filter(c => c.always || rows.some(r => c.has(r)));
 
-  return head + `
+  // A second source may arrive while a saved row is being edited. Keep the draft and its listeners.
+  const draft = list.querySelector('.intervention-editor');
+  const focused = draft?.contains(document.activeElement) ? document.activeElement : null;
+  list.innerHTML = `
     <div class="intervention-table-wrap">
       <table class="intervention-table">
         <thead><tr>${cols.map(c => `<th>${c.header}</th>`).join('')}</tr></thead>
@@ -449,6 +479,9 @@ function renderInterventions() {
       </table>
     </div>
   `;
+  if (draft) list.querySelector('.intervention-editor')?.replaceWith(draft);
+  focused?.focus({ preventScroll: true });
+  wireInterventions(container, list, draft);
 }
 
 
@@ -460,36 +493,41 @@ function updateAddLink() {
   if (card) card.href = `./hypothesis/?district=${encodeURIComponent(currentDistrict)}`;
 }
 
-function render(container) {
-  container.innerHTML = `
-    ${renderDistrictTabs()}
-    <section class="section-okrs">
-      <h2 class="section-label">OKRs</h2>
-      ${renderOKRCards()}
-      <p class="okr-footnote">
-        <a href="#comparison-counts">Dates and counts</a>
-        <a href="#location-coverage">How reports are counted using the 2026 police district map</a>
-        ${locationData.theft ? `<span>Updated ${reportDate.format(new Date(locationData.theft.generated))}</span>` : ''}
-      </p>
-    </section>
-    <div class="section-divider"></div>
-    <section class="section-interventions${savedInterventionsLoaded ? ' is-loaded' : ''}">
-      <h2 class="section-label">Interventions</h2>
-      ${renderInterventions()}
-    </section>
+// Late report counts can update the cards without replacing an open intervention editor.
+function renderOKRs(container) {
+  container.querySelector('.section-okrs').innerHTML = `
+    <h2 class="section-label">OKRs</h2>
+    ${renderOKRCards()}
+    <p class="okr-footnote">
+      <a href="#comparison-counts">Dates and counts</a>
+      <a href="#location-coverage">How reports are counted using the 2026 police district map</a>
+      ${locationData.theft ? `<span>Updated ${reportDate.format(new Date(locationData.theft.generated))}</span>` : ''}
+    </p>
   `;
-  container.removeAttribute('aria-busy');   // real content is in; drop the skeleton's busy flag
-  wireEvents(container);
-  renderTickerCoverage();
-  updateAddLink();
-}
-
-function wireEvents(container) {
   container.querySelectorAll('.okr-footnote a').forEach(link => link.addEventListener('click', event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); // Keep the selected district in the URL.
     openCoverage(link.hash);
   }));
+  renderTickerCoverage();
+}
+
+function render(container) {
+  container.innerHTML = `
+    ${renderDistrictTabs()}
+    <section class="section-okrs"></section>
+    <div class="section-divider"></div>
+    <section class="section-interventions">
+      <h2 class="section-label">Interventions</h2>
+      ${interventionScope()}
+      <p class="intervention-notice" role="status"></p>
+      <div class="intervention-list"></div>
+    </section>
+  `;
+  renderOKRs(container);
+  renderInterventions(container);
+  container.removeAttribute('aria-busy');   // real content is in; drop the skeleton's busy flag
+  updateAddLink();
 
   container.querySelectorAll('.district-tab').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -498,10 +536,12 @@ function wireEvents(container) {
       render(container);
     });
   });
+}
 
+function wireInterventions(container, list, draft) {
   // Whole-row click opens the intervention's results — except when the click is on
   // an action link/button (Edit / Close / the name link), which handle themselves.
-  container.querySelectorAll('.intervention-row.is-clickable').forEach(row => {
+  list.querySelectorAll('.intervention-row.is-clickable').forEach(row => {
     row.addEventListener('click', e => {
       if (e.target.closest('a, button')) return;
       const href = row.dataset.href;
@@ -511,13 +551,13 @@ function wireEvents(container) {
 
 
   // Enter inline edit mode for a row
-  container.querySelectorAll('.action-edit').forEach(btn => {
+  list.querySelectorAll('.action-edit').forEach(btn => {
     btn.addEventListener('click', () => { editingId = btn.dataset.id; render(container); });
   });
 
   // If a row is expanded into its editor, populate + wire it
-  const editor = container.querySelector('.intervention-editor');
-  if (editor) wireEditor(container, editor);
+  const editor = list.querySelector('.intervention-editor');
+  if (editor && editor !== draft) wireEditor(container, editor);
 }
 
 // Populate + wire the inline editor for the currently-edited row.
@@ -698,7 +738,7 @@ function renderMeasureCounts(id, { signal, label }) {
       : 'There were no reports citywide for these dates.';
     const links = inputs.map(metric => `
       ${inputs.length > 1 ? esc(aggregatesData[id].signals[metric.source].label) + ' · ' : ''}
-      <a href="${inputUrl(metric, span)}" target="_blank" rel="noopener">Total before location checks ↗</a> ·
+      <a href="${inputUrl(metric, span)}" target="_blank" rel="noopener">${citywideCountLabel} ↗</a> ·
       <a href="${inputUrl(metric, span, null, true)}" target="_blank" rel="noopener">Original records (up to 50,000) ↗</a>`).join('<br>');
     return {
       cell: `<td><strong>${fmt(r.count)}</strong><br>${shortDate}</td>`,
@@ -753,17 +793,28 @@ function renderTickerCoverage() {
   if (['#location-coverage', '#comparison-counts'].includes(location.hash)) openCoverage(location.hash);
 }
 
-// Saved hypotheses — always live from the Worker. Fetched independently of the main render so a Worker
-// outage never blocks the homepage; the table re-renders once they arrive.
-async function loadSaved(container) {
+// Either source can provide rows while the other is pending or unavailable.
+async function loadInterventions(container, source) {
   try {
-    savedInterventions = await listInterventions();
-    savedInterventionsLoaded = true;
+    const signal = AbortSignal.timeout?.(15000);
+    if (source === 'saved') {
+      savedInterventions = await listInterventions(signal);
+    } else {
+      const res = await fetch('./data/interventions.tsv', { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const columns = text.split('\n', 1)[0].trim().split('\t');
+      if (!columns.includes('district') || !columns.includes('intervention')) {
+        throw new Error('Invalid intervention table');
+      }
+      interventionsByDistrict = groupBy(parseTSV(text), 'district');
+    }
+    interventionStatus[source] = 'ready';
   } catch (e) {
-    console.warn('saved interventions unavailable —', e.message);
-    return;   // table degrades to curated (TSV) rows only
+    interventionStatus[source] = 'failed';
+    console.warn(`${source} interventions unavailable —`, e.message);
   }
-  render(container);
+  renderInterventions(container);
 }
 
 function renderMethodology() {
@@ -792,34 +843,26 @@ async function init() {
   if (!container) return;
 
   try {
-    const [interventionsRes] = await Promise.all([
-      fetch('./data/interventions.tsv'),
-      loadAggregates(),
-    ]);
-
-    const text = await interventionsRes.text();
-    const interventions = parseTSV(text);
-    interventionsByDistrict = groupBy(interventions, 'district');
+    await loadAggregates();
 
     initDistrict();
     render(container);
     renderMethodology();   // static; no data dependency
 
-    // Fill fixed-size slots after first paint — no layout shift:
-    // - emerging signals update the theft KR3 badge (already rendered as a sized "—")
-    // - saved interventions append into the height-reserved table
+    // Load report counts and the two intervention sources independently after first paint.
     Promise.all(['theft','drug','unhoused'].map(async id => {
       const data = await loadLocations(id);
       if (data.generated !== aggregatesData[id]?.generated) throw Error('Mismatched snapshot for '+id);
       return [id,data];
     })).then(pairs => {
       Object.assign(locationData,Object.fromEntries(pairs));
-      render(container);
+      renderOKRs(container);
     }).catch(e => {
       document.getElementById('coverage-metrics').textContent = 'Report counts are unavailable. Please reload the page to try again.';
       console.warn('Coverage unavailable',e.message);
     });
-    loadSaved(container);   // fire-and-forget; re-renders the table when the saved items arrive
+    loadInterventions(container, 'curated');
+    loadInterventions(container, 'saved');
 
     window.addEventListener('popstate', () => {
       initDistrict();

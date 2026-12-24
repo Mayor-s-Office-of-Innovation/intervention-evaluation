@@ -58,6 +58,20 @@ one year earlier. The date labels use the final included day of each period.
 For example, Mission dealer arrests compare October 12–25, 2026 with
 October 13–26, 2025. The monthly comparison is October in both years.
 
+## Homepage tagline (H4)
+
+December 23, 2026 · Reviewed and retained the original tagline.
+
+The introduction describes the purpose of the site, including intervention
+analysis. Opening a [saved intervention](../hypothesis/js/app.js) runs a
+[fresh SF OpenData query](../hypothesis/js/soda.js) for each selected measure
+using the saved pin and radius. “Live” refers to querying the records available
+at that time. Agencies can publish or revise records later.
+
+The [homepage cards](../js/app.js) use a dated snapshot. Keep the update date
+and the comparison periods visible. Changes in these counts alone cannot
+establish that an intervention caused them. No wording or calculations changed.
+
 ## Verification
 
 Checked the rendered homepage for all ten districts and citywide against

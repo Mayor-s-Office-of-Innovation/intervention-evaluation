@@ -49,8 +49,8 @@ Historical district migration tables still describe the earlier build.
 
 This also addresses the provisional months in this section (D6) and removes the
 fixed enforcement narrative from the chart and generated notes (D7). The last
-settled month was October 2026 for this snapshot. Headline labels, the scaled
-citywide line in the main chart and other review items are separate decisions.
+settled month was October 2026 for this snapshot. The [citywide line in the
+main chart](citywide-chart-scale.md) has a separate explanation and scale check.
 
 ## Verification
 

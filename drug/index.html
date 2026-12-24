@@ -129,7 +129,93 @@
       </div>
     </wa-card>
 
-    <!-- Enforcement context stays below both maps. See docs/design-principles.md. -->
+    <div class="section-break" id="public-drug-activity">
+      <h2 class="section-break__title" id="sf311-title">311 reports of public drug activity</h2>
+      <p class="section-break__sub">Where people reported drug activity to 311. This data became available starting October 2026.
+        Reports are shared with SFPD. Dispatch activity is tracked separately.</p>
+    </div>
+    <wa-card class="panel" id="sf311-panel" aria-labelledby="sf311-title">
+      <div id="sf311-status" role="status" class="field-hint is-loading">Loading the 311 map…</div>
+      <div id="sf311-map" hidden>
+        <div class="sf-filters">
+          <label>Area <select id="sf311-district"><option value="-1">Citywide</option></select></label>
+          <label>Dates <select id="sf311-period"></select></label>
+          <strong id="sf311-total" aria-live="polite"></strong>
+        </div>
+        <div id="sf311-empty" role="status" hidden>No mapped 311 reports for this area and period.</div>
+        <div id="sf311-display">
+          <div class="sf-toolbar">
+            <div class="map-controls sf-modes" role="group" aria-label="Map measure">
+              <button type="button" class="seg" data-mapmode="n" aria-pressed="true">Reports</button>
+              <button type="button" class="seg" data-mapmode="days" aria-pressed="false">Days with reports</button>
+              <button type="button" class="seg" data-mapmode="dots" aria-pressed="false">Points</button>
+            </div>
+            <div id="sf311-search"></div>
+            <label class="sf-angle" for="sf311-tilt">
+              <output id="sf311-angle" for="sf311-tilt">Tilt 46°</output>
+              <input type="range" aria-label="Map tilt in degrees, zero for flat" min="0" max="65" step="1" value="46" id="sf311-tilt">
+            </label>
+          </div>
+          <div id="sf311-geo" class="sf-figure" role="group" tabindex="0" aria-describedby="sf311-hint" aria-label="Map of public drug activity requests in San Francisco">
+            <div id="sf311-layers" class="sf-layers">
+              <canvas id="sf311-base" aria-hidden="true"></canvas>
+              <canvas id="sf311-data" aria-hidden="true"></canvas>
+              <canvas id="sf311-cover" aria-hidden="true"></canvas>
+            </div>
+            <span id="sf311-pin" hidden></span>
+            <div class="sf-zoom">
+              <button class="sf-button" type="button" aria-label="Zoom in" id="sf311-in">+</button>
+              <button class="sf-button" type="button" aria-label="Zoom out" id="sf311-out">−</button>
+            </div>
+            <div class="sf-spin">
+              <button type="button" class="sf-button" aria-label="Turn map left 30 degrees" id="sf311-left">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+              </button>
+              <span class="sf-north" aria-hidden="true">N<svg id="sf311-compass" viewBox="0 0 18 24"><path fill="currentColor" d="M9 0L16 20L9 15L2 20Z"/><path fill="var(--land)" opacity=".5" d="M9 0L9 15L2 20Z"/></svg></span>
+              <button type="button" class="sf-button" aria-label="Turn map right 30 degrees" id="sf311-right">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path transform="translate(24 0) scale(-1 1)" d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+              </button>
+            </div>
+            <div class="sf-fit">
+              <button class="sf-button" type="button" id="sf311-pan" aria-pressed="false">Pan</button>
+              <button class="sf-button" type="button" id="sf311-fit">Show all</button>
+            </div>
+            <span class="sf-scale" id="sf311-scale"></span>
+          </div>
+          <div id="sf311-hint" class="field-hint"></div>
+          <div class="sf-key" id="sf311-key"></div>
+          <div class="sf-readout">
+            <div class="sf-row" aria-live="polite"><span class="sf-em" id="sf311-where"></span><output id="sf311-when"></output></div>
+            <div class="sf-bars" id="sf311-bars" role="img"></div>
+            <div class="sf-date field-hint"><span id="sf311-from"></span><span>Reports by day in this area</span><span id="sf311-to"></span></div>
+            <div class="sf-row">
+              <button class="sf-button" id="sf311-prev" type="button" aria-label="Previous area by rank">←</button>
+              <span id="sf311-rank" class="field-hint"></span>
+              <button class="sf-button" id="sf311-next" type="button" aria-label="Next area by rank">→</button>
+            </div>
+          </div>
+        </div>
+        <details class="sf-sources">
+          <summary>How to read this map, sources and exclusions</summary>
+          <p>Searching moves the map. The count in view includes nearby streets. It counts reports in hexagons
+            whose centers are on the screen, or individual locations when Points is selected.</p>
+          <p>Each hexagon spans about 200 meters. Height shows the count, even when two columns have the same color.
+            Switch to Days with reports to count each day once per hexagon. Points can overlap.
+            The nearest intersection is a guide to the area.</p>
+          <p>Each SF311 case marked <code>public_drug_activity</code> counts once, on the date it was opened in San Francisco.
+            These reports are separate from dispatch records and dealer arrests. More than one report can describe the same activity.</p>
+          <p id="sf311-coverage"></p>
+          <p id="sf311-foot"></p>
+          <p>Sources · <a id="sf311-source" target="_blank" rel="noopener">SF311 citywide counts before exclusions</a> ·
+            <a href="https://data.sf.gov/d/d4vc-q76h">2026 police districts</a> ·
+            <a href="https://data.sf.gov/d/3psu-pn9h">Streets</a> ·
+            <a href="https://data.sf.gov/d/jfxm-zeee">Intersections</a> ·
+            <a href="https://data.sf.gov/d/gtr9-ntp6">Parks</a></p>
+        </details>
+      </div>
+    </wa-card>
+
+    <!-- Enforcement context stays below the maps. See docs/design-principles.md. -->
     <div class="section-break">
       <h2 class="section-break__title">Behind the arrest count</h2>
       <p class="section-break__sub">Only incidents involving dealing or distribution count toward the enforcement goal.

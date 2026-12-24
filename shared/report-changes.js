@@ -1,4 +1,5 @@
 import { period, shiftDay, shiftMonth, reconcile } from './locations.js';
+import { changeMagnitude } from './percent-change.js';
 
 // These four districts track an additional local measure on the property crime card.
 export const DISTRICT_KR3 = {
@@ -124,10 +125,10 @@ export function yearChanges(data, locations, key, district, filter = 'both') {
       const title = pair + (prior === 0 ? '. The earlier count was zero, so there is no percentage change to calculate.' : '');
       return { ...base, text: `${now} vs ${prior}`, title, showCounts: true, provisional: key === 'fraud' };
     }
-    const pct = Math.round(((now - prior) / prior) * 100);
+    const pct = (now - prior) / prior;
     const low = isSmallCount(prior);
     const arrow = pct > 0 ? '↑' : pct < 0 ? '↓' : '→';
-    const text = `${low ? '~' : ''}${arrow}${Math.abs(pct)}%`;
+    const text = `${low ? '~' : ''}${arrow}${changeMagnitude(pct)}`;
     const title = pair
       + (low ? `. Fewer than ${MIN_COMPARISON_COUNT} records a year ago, so a small change can look large.` : '');
     const goalUp = signal?.goal === 'up';

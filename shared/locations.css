@@ -24,6 +24,37 @@
 .location-coverage li { margin-bottom: .65rem; }
 .location-coverage a { text-decoration: underline; color: inherit; }
 
+.cw__share a { color: inherit; white-space: nowrap; text-underline-offset: .16em; }
+.cw__share a:hover { color: var(--text); }
+.figure-wrap { container-type: inline-size; }
+.figure-counts {
+  width: 100%; max-width: 43rem; border-collapse: collapse; margin: .8rem 0 .45rem;
+  font-variant-numeric: tabular-nums; color: inherit; overflow-wrap: normal;
+}
+.figure-counts caption { text-align: left; font-weight: 650; padding-bottom: .3rem; }
+.figure-counts :is(th,td) {
+  border-bottom: 1px solid var(--c-line, var(--wa-color-surface-border, #cbd5e1));
+  text-align: right; padding: .45rem .3rem;
+}
+.figure-counts th:first-child { text-align: left; padding-left: 0; }
+.figure-counts :is(th,td):last-child { padding-right: 0; }
+.figure-counts tbody th { font-weight: 500; }
+.figure-counts small { display: block; white-space: nowrap; font-size: .9em; }
+.figure-wrap + p { margin: .5rem 0 1rem; }
+@container (width > 21rem) {
+  .hotspot-comparison th:first-child { width: 32%; overflow-wrap: anywhere; }
+  .hotspot-comparison td:last-child { width: 21%; }
+}
+@container (max-width: 21rem) {
+  .figure-counts, .figure-counts :is(caption, tbody, tr) { display: block; }
+  .figure-counts thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .figure-counts tr { border-bottom: 1px solid var(--c-line, var(--wa-color-surface-border, #cbd5e1)); padding: .4rem 0; }
+  .figure-counts tbody :is(th,td) { width: 100%; border: 0; padding: .1rem 0; }
+  .figure-counts tbody th { display: block; font-weight: 650; overflow-wrap: anywhere; }
+  .figure-counts tbody td { display: flex; justify-content: space-between; gap: .35rem; }
+  .figure-counts tbody td::before { content: attr(data-label); text-align: left; }
+}
+
 .dispatch-sources {
   font-size: .9rem; margin-bottom: 1rem; padding-bottom: .85rem;
   border-bottom: 1px solid var(--c-line); font-variant-numeric: tabular-nums;

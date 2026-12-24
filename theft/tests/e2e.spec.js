@@ -1,4 +1,5 @@
 import { test, expect } from '../../tests/e2e-base.js';
+import { expectShares } from '../../tests/chart-citywide.js';
 
 // Structural smoke tests for the v1 theft dashboard: it loads the baked JSON,
 // renders the reported-vs-enforced scorecards (two KR signals + a context signal)
@@ -36,8 +37,8 @@ test('renders the scorecards: primary reports stat, three comparisons, chart, ve
   // three reference comparisons per card (last month / a year ago / typical month)
   await expect(page.locator('.chip')).toHaveCount(9);
   await expect(page.locator('.chip__label')).toContainText([
-    'vs last month', 'vs a year ago', 'vs typical month',
-    'vs last month', 'vs a year ago', 'vs typical month',
+    'vs last month', /^[A-Z][a-z]+ reports$/, 'vs typical month',
+    'vs last month', /^[A-Z][a-z]+ reports$/, 'vs typical month',
     'vs last month', 'vs a year ago', 'vs typical month',
   ]);
 
@@ -85,7 +86,27 @@ test('shows the SF-context strip: citywide trend + Northern share over time', as
   const first = page.locator('.sf-context').first();
   await expect(first).toContainText('Citywide 12-mo trend');
   await expect(first).toContainText('Northern share of SF');
+  await expect(first).toContainText('Last 12 months');
   await expect(first).toContainText(/vs \d+% since 2021/);
+});
+
+test('share counts stop at the evaluated month on all three Theft cards', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  // Leave a full month as well as the partial month beyond the cutoff.
+  const end = data.months.indexOf(data.latest_complete_month) - 1;
+  data.latest_settled_month = data.months[end];
+  await page.route('**/theft/data/aggregates.json', route => route.fulfill({ json: data }));
+  await page.goto('/theft/#northern');
+  for (const [key, signal] of Object.entries(data.signals)) {
+    const details = page.locator('#share-' + key);
+    await page.locator(`a[href="#share-${key}"]`).click();
+    await expect(page).toHaveURL(/#northern$/);
+    await expect(details.locator('summary')).toBeFocused();
+    await expectShares(details.locator('.district-share'), signal.series.Northern.reported,
+      signal.citywide.reported, end, 12);
+    expect(await details.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  }
 });
 
 test('#citywide opens a first-class citywide focus (cards, no share/arrests context, citywide query links)', async ({ page }) => {
@@ -105,13 +126,14 @@ test('#citywide opens a first-class citywide focus (cards, no share/arrests cont
 
   // Self-referential blocks are suppressed citywide: no "share of SF" strip, no arrests context.
   await expect(page.locator('.sf-context')).toHaveCount(0);
+  await expect(page.locator('.district-share')).toHaveCount(0);
   await expect(page.locator('.context')).toHaveCount(0);
   await expect(page.locator('.legend__enforcement')).toHaveCount(0);
   await expect(page.locator('#fn-enforcement')).toBeHidden();
   await expect(page.locator('.chart-host path:not([stroke-dasharray="none"])')).toHaveCount(0);
 
   // Footnote query links point at the unfiltered citywide query (not an invalid police_district='Citywide').
-  await expect(page.locator('#footnotes')).toContainText('eligible reports citywide');
+  await expect(page.locator('#footnotes')).toContainText('Citywide count before location checks');
   await expect(page.locator('#footnotes')).not.toContainText("police_district='Citywide'");
 
   // The shoplifting concentration map lazy-loads on scroll and spans the whole city.
@@ -307,6 +329,16 @@ test('renders the shoplifting concentration map + scrubber (C/E)', async ({ page
   // count-sized markers + a ranked side list + the cross-street search box
   expect(await page.locator('#sm-map path.leaflet-interactive').count()).toBeGreaterThan(0);
   expect(await page.locator('#sm-list .sm-rank').count()).toBeGreaterThan(0);
+  const mapData = await (await page.request.get('/theft/data/shoplifting-map.json')).json();
+  async function checkShares(start) {
+    const counts = mapData.districts.Northern.map(c => Object.entries(c.m)
+      .reduce((sum, [m,n]) => sum + (m >= start && m <= mapData.latest_complete_month ? n : 0), 0));
+    const total = counts.reduce((a, n) => a + n, 0);
+    await expect(page.locator('#sm-share-base')).toContainText(total.toLocaleString('en-US') + ' mapped reports');
+    const first = Math.max(...counts);
+    await expect(page.locator('.sm-rank__val').first()).toHaveText(`${first} · ${Math.round(first / total * 100)}%`);
+  }
+  await checkShares(mapData.lurie_month);
   await expect(page.locator('#sm-search .map-search-input')).toHaveCount(1);
 
   // switching the window preset re-labels and re-aggregates
@@ -316,6 +348,7 @@ test('renders the shoplifting concentration map + scrubber (C/E)', async ({ page
   await page.locator('#sm-presets .sm-seg', { hasText: 'All time' }).click();
   await expect(label).not.toHaveText(before);
   await expect(label).toContainText('Jan 2021');   // history starts 2021 (2020 excluded) — stable anchor
+  await checkShares(mapData.months[0]);
 
   expect(errors, `console errors: ${errors.join(' | ')}`).toEqual([]);
 });
@@ -370,10 +403,65 @@ test('source footnotes render with rationale and runnable query links', async ({
   expect(links).toBeGreaterThanOrEqual(3);
 });
 
-test('comparison deltas render as percentages with direction arrows', async ({ page }) => {
+test('business cards show counts for the repeated month and keep the standalone vehicle percentage', async ({ page }) => {
   await page.goto('/theft/index.html', { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('.chip__delta');
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  const i = data.months.indexOf(data.latest_settled_month);
+  const counts = ['shoplifting', 'commercial'].map(key => {
+    const s = data.signals[key].series.Northern.reported;
+    return `${s[i].toLocaleString('en-US')} vs ${s[i - 12].toLocaleString('en-US')}`;
+  });
+  await expect(page.locator('#cards .chip__counts')).toHaveText(counts);
+  await expect(page.locator('#cards .year-tags .year-tag:nth-child(2)')).toHaveCount(2);
+  await expect(page.locator('#vehicle-cards .chip__delta')).toHaveCount(3);
+  await expect(page.locator('.chip__delta')).toHaveCount(7);
   for (const d of await page.locator('.chip__delta').allTextContents()) {
-    expect(d).toMatch(/[▲▼]\s*\d+%|—/);
+    expect(d).toMatch(/^(?:[▲▼] [<>]?\d+(?:\.\d+)?%|→ 0%|—)$/);
   }
+});
+
+test('ratings retain the difference between 4.90%, 5.02% and no change', async ({ page }) => {
+  const data = await (await page.request.get('/theft/data/aggregates.json')).json();
+  const end = data.months.indexOf(data.latest_settled_month);
+  for (const [key, prior, cur] of [['shoplifting',102,107], ['commercial',279,265], ['vehicle',16,16]]) {
+    const series = data.signals[key].series.Northern.reported;
+    series.fill(0, end - 23, end + 1);
+    series[end - 12] = prior;
+    series[end] = cur;
+  }
+  await page.route('**/theft/data/aggregates.json', route => route.fulfill({ json: data }));
+  await page.goto('/theft/#northern');
+  await expect(page.locator('#cards .badge')).toHaveText(['Little change', 'Improving']);
+  await expect(page.locator('.primary__trend')).toHaveText([
+    '12-mo trend ▲ 4.90%', '12-mo trend ▼ 5.02%', '12-mo trend → 0%',
+  ]);
+});
+
+test('empty months have no shoplifting bar and remain selectable by pointer and keyboard', async ({ page }) => {
+  const data = await (await page.request.get('/theft/data/shoplifting-map.json')).json();
+  const end = data.months.indexOf(data.latest_complete_month);
+  const corner = data.districts.Tenderloin[0];
+  data.districts.Tenderloin = [{ ...corner, m: { [data.months[0]]: 500, [data.months[end]]: 1 } }];
+  await page.route('**/theft/data/shoplifting-map.json', route => route.fulfill({ json: data }));
+  await page.goto('/theft/#tenderloin');
+  await page.locator('#shoplifting-map-section').scrollIntoViewIfNeeded();
+  const strip = page.locator('#sm-strip');
+  const empty = strip.locator('.sm-month').nth(end - 1);
+  await expect(page.locator('.sm-lead')).toContainText('Circle sizes are approximate');
+  await expect(empty).toHaveAttribute('title', /0 reports/);
+  await expect(empty.locator('.sm-bar')).toHaveCSS('height', '0px');
+  await expect(strip.locator('.sm-bar').last()).toBeVisible();
+  expect((await empty.boundingBox()).height).toBeGreaterThan(35);
+  await empty.click({ position: { x: 2, y: 3 } });
+  await expect(strip.locator('.is-in')).toHaveCount(1);
+  await expect(empty).toHaveClass(/is-in/);
+  await expect(empty).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(page.locator('#sm-share-base')).toHaveText('No mapped reports for these dates');
+  await expect(page.locator('#sm-map path.leaflet-interactive')).toHaveCount(0);
+  await strip.press('Shift+ArrowRight');
+  await expect(strip.locator('.is-in')).toHaveCount(2);
+  await expect(page.locator('#sm-share-base')).toHaveText('Share of 1 mapped report');
+  await strip.press('ArrowLeft');
+  await expect(empty).toHaveClass(/is-in/);
+  await expect(strip.locator('.is-in')).toHaveCount(1);
 });

@@ -160,7 +160,7 @@ body {
 .chip--good { border-top-color: var(--c-good); }
 .chip--bad { border-top-color: var(--c-bad); }
 .chip--flat { border-top-color: var(--c-flat); }
-.chip__delta { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chip__delta, .chip__counts { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .chip--good .chip__delta { color: var(--c-good); }
 .chip--bad .chip__delta { color: var(--c-bad); }
 .chip--flat .chip__delta { color: var(--c-flat); }
@@ -173,7 +173,9 @@ body {
 .sf-context__row { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .85rem; padding: .1rem 0; }
 .sf-context__label { color: var(--wa-color-text-quiet, #4b4f58); }
 .sf-context__val { font-weight: 700; font-variant-numeric: tabular-nums; }
-.sf-context__sub { font-weight: 400; font-size: .76rem; color: var(--c-flat); margin-left: .25rem; }
+.sf-context__sub { font-size: .76rem; color: var(--c-flat); line-height: 1.3; padding-top: 0; }
+.sf-context__sub span { text-wrap: balance; }
+.sf-context__sub span:last-child { text-align: right; }
 
 /* Enforcement context (secondary, below the chart) */
 .context {
@@ -312,14 +314,16 @@ body {
 
 /* brushable month strip */
 .sm-strip {
-  display: flex; align-items: flex-end; gap: 1px; height: 46px; padding: 2px 0;
+  display: flex; height: 46px; padding: 2px 0;
   touch-action: none; cursor: ew-resize; user-select: none;
   border-bottom: 1px solid var(--wa-color-surface-border, #e2e4e9);
 }
-.sm-bar { flex: 1; min-width: 1px; background: var(--c-flat); opacity: .28; border-radius: 2px 2px 0 0; transition: opacity .1s, background .1s; }
-.sm-bar.is-in { background: var(--c-reported); opacity: .75; }
+.sm-month { flex: 1; min-width: 0; display: flex; align-items: flex-end; }
+.sm-month.is-in, .sm-lg__selected { background: color-mix(in srgb, var(--c-reported) 18%, transparent); }
+.sm-bar { width: calc(100% - 1px); margin-inline: auto; background: var(--c-flat); opacity: .45; border-radius: 2px 2px 0 0; }
+.is-in .sm-bar { background: var(--c-reported); opacity: .85; }
 .sm-bar.is-settling { background: repeating-linear-gradient(45deg, var(--c-warn), var(--c-warn) 2px, transparent 2px, transparent 4px); opacity: .8; }
-.sm-bar.is-lurie { box-shadow: -1px 0 0 0 var(--c-good); }
+.sm-month.is-lurie { box-shadow: -1px 0 0 0 var(--c-good); }
 .sm-strip-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .4rem; font-size: .7rem; color: var(--c-flat); }
 .sm-lg { display: inline-flex; align-items: center; gap: .35rem; }
 .sm-lg i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
@@ -337,7 +341,8 @@ body {
 }
 @media (max-width: 44rem) { .sm-map { height: 340px; } }
 .sm-side { border: 1px solid var(--wa-color-surface-border, #e2e4e9); border-radius: .6rem; padding: .8rem .9rem; overflow: hidden; }
-.sm-side__title { font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--c-flat); margin-bottom: .55rem; }
+.sm-side__title { font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--c-flat); margin: 0 0 .55rem; }
+#sm-share-base { display: block; margin-top: .25rem; font-size: .8rem; font-weight: 500; text-transform: none; letter-spacing: normal; }
 .sm-list { display: flex; flex-direction: column; gap: .3rem; }
 .sm-rank {
   display: grid; grid-template-columns: 1fr; gap: .15rem; width: 100%; text-align: left; cursor: pointer;

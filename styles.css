@@ -70,11 +70,11 @@ a { color: var(--c-blue); }
 .section-interventions {
   margin-bottom: 0;
 }
-/* Reserve room for saved rows until the selected district is known to be empty. */
+/* Reserve room during loading. A settled notice without a table needs no extra space. */
 .section-interventions {
   min-height: 22rem;
 }
-.section-interventions.is-loaded:has(.intervention-empty) {
+.section-interventions.is-loaded:not(:has(.intervention-row)) {
   min-height: 0;
 }
 
@@ -190,6 +190,8 @@ html.wa-dark .kr-ticker--bad {
 
 /* Arrow sits at the bottom-right so the KR text gets the card's full width */
 .okr-card__arrow {
+  /* Reserve the icon's final size before the web component loads. */
+  width: 1em; height: 1em;
   align-self: flex-end; margin-top: 1rem; font-size: 1.35rem; color: var(--c-gray);
   transition: transform .15s ease, color .15s ease;
 }
@@ -603,12 +605,13 @@ html.wa-dark .stale-flag {
   font-size: .78rem;
   color: var(--muted);
 }
-.intervention-empty {
+.intervention-notice {
   color: var(--muted);
   font-size: .88rem;
-  font-style: italic;
   margin: 0;
 }
+.intervention-notice.intervention-empty { font-style: italic; }
+.intervention-notice:not(:empty) + .intervention-list:not(:empty) { margin-top: .75rem; }
 
 /* Action link/button in table */
 .action-link {

@@ -176,7 +176,7 @@ function popupWidth(expanded = false) {
  * Render the transition cells for the active district (zoomed-out view).
  * @returns counts per category (for the active district)
  */
-export function renderCells(cells, districtName, visible, periods) {
+export function renderCells(cells, districtName, visible, periods, showComparison) {
   if (!map) return {};
   const span = periods.selected;
   const width = popupWidth();
@@ -231,6 +231,7 @@ export function renderCells(cells, districtName, visible, periods) {
     );
     cm.on('popupopen', () => {
       selectedCellId = cellId; emitState();   // click → pin + shareable URL
+      showComparison(c);
       const popupEl = cm.getPopup().getElement();
       // Only build the chart for the open block, even on a citywide map.
       const draw = () => fitPopup(cm.getPopup(), c, periods);
@@ -250,7 +251,12 @@ export function renderCells(cells, districtName, visible, periods) {
       const btn = popupEl?.querySelector('.cell-details-btn');
       btn?.addEventListener('click', () => showCellDetails(c.grid, span, popupEl, draw));
     });
-    cm.on('popupclose', () => { if (selectedCellId === cellId) { selectedCellId = null; emitState(); } });
+    cm.on('popupclose', () => {
+      if (selectedCellId !== cellId) return;
+      selectedCellId = null;
+      showComparison(null);
+      emitState();
+    });
     cm.addTo(cellLayer);
     cellMarkers.set(cellId, cm);   // registry for cross-street search to open this hotspot
     if (cellId === restore || `${c.lat.toFixed(4)}_${c.lng.toFixed(4)}` === restore) cm.openPopup();   // deep-link target

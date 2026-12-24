@@ -6,6 +6,7 @@ import { DISTRICTS } from '../shared/districts.js';
 import { manifest, checked, sha } from '../shared/build/recovery.mjs';
 import { shiftDay, reconcile, period } from '../shared/locations.js';
 import { DISTRICT_KR3, yearChanges, yearRanges } from '../shared/report-changes.js';
+import { districtShares } from '../shared/district-share.js';
 
 for (const file of Object.keys(manifest.files)) checked(file);
 const scopes = [...DISTRICTS, 'Citywide'];
@@ -139,6 +140,34 @@ function check(dash) {
     unhoused: ['encampment', 'cfs_presence'],
     theft: ['shoplifting', 'commercial'],
   };
+  // Check both share rows against the daily counts. The reference period
+  // starts at the beginning of the chart, never at the selected map dates.
+  const shareKeys = [...headlines[dash]];
+  if (theft) shareKeys.push('vehicle');
+  if (dash === 'unhoused') shareKeys.push('aggregate', 'encampment_only');
+  for (const key of shareKeys) {
+    const end = theft || key === 'dealer_arrests' ? agg.latest_settled_month : agg.latest_complete_month;
+    const idx = months.indexOf(end);
+    for (const part of theft ? ['both'] : ['both', 'day', 'night']) {
+      const series = (node, d) => (part === 'both' ? node.series : node.series_tod[part])[d];
+      const monthly = d => {
+        const node = agg.signals[key] || agg.groups?.[key];
+        if (theft) return (d === 'Citywide' ? node.citywide : node.series[d]).reported;
+        if (key !== 'aggregate') return series(node, d);
+        const calls = series(agg.groups.cfs_presence, d);
+        return series(agg.signals.encampment, d).map((n, i) => n + calls[i]);
+      };
+      for (const district of DISTRICTS) {
+        const shares = districtShares(months, monthly(district), monthly('Citywide'), idx, theft ? 12 : 1);
+        for (const [row, start] of [[shares.recent, theft ? months[idx - 11] : end], [shares.history, months[0]]]) {
+          const r = reconcile(data, key, district, period(start, end), part);
+          const percent = r.included ? Math.round(r.count / r.included * 100) : null;
+          assert.deepEqual(row, { from: start, to: end, count: r.count, total: r.included, percent },
+            `${key} share · ${district} · ${part} · ${start}–${end}`);
+        }
+      }
+    }
+  }
   for (const district of scopes) {
     const keys = [...headlines[dash]];
     if (theft && DISTRICT_KR3[district]) keys.push(DISTRICT_KR3[district].signal);

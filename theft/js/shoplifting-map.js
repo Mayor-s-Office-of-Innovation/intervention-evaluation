@@ -37,6 +37,7 @@ let map = null, tile = null, markerLayer = null, searchPin = null;
 let localIndex = [];            // shared-search local tier for the active district
 let started = false;            // map lib initialized
 let brushing = null;            // drag anchor index while brushing the strip
+let keyboardAnchor = null;
 
 const $ = sel => document.querySelector(sel);
 
@@ -126,29 +127,53 @@ function renderStrip() {
   const max = Math.max(1, ...totals.slice(0, completeIdx + 1));
   let html = '';
   for (let i = 0; i <= completeIdx; i++) {
-    const h = Math.max(4, Math.round((totals[i] / max) * 100));
+    const h = 100 * totals[i] / max;
     const inWin = i >= win.lo && i <= win.hi;
     const settling = i === completeIdx && completeIdx > settledIdx;
     const lurie = i === lurieIdx;
-    html += `<span class="sm-bar${inWin ? ' is-in' : ''}${settling ? ' is-settling' : ''}${lurie ? ' is-lurie' : ''}" `
-      + `data-idx="${i}" style="height:${h}%" title="${prettyMonth(months[i])}: ${totals[i]} reports${settling ? ' · still settling' : ''}"></span>`;
+    const count = `${totals[i]} ${totals[i] === 1 ? 'report' : 'reports'}`;
+    // Selection and hit area cover the full column, even if its bar is empty.
+    html += `<span class="sm-month${inWin ? ' is-in' : ''}${lurie ? ' is-lurie' : ''}" data-idx="${i}"
+        title="${prettyMonth(months[i])} · ${count}${settling ? ' · still settling' : ''}">
+        <span class="sm-bar${settling ? ' is-settling' : ''}" style="height:${h ? `max(1px, ${h}%)` : '0'}"></span>
+      </span>`;
   }
   host.innerHTML = html;
+  host.setAttribute('aria-valuemax', completeIdx);
+  host.setAttribute('aria-valuenow', keyboardAnchor === win.hi ? win.lo : win.hi);
+  host.setAttribute('aria-valuetext', $('#sm-window-label').textContent);
 }
 
-function setWindow(lo, hi) { win = clampWin(lo, hi); renderScrubber(); renderMarkers(); renderList(); }
+function setWindow(lo, hi) {
+  keyboardAnchor = null;
+  win = clampWin(lo, hi);
+  renderScrubber(); renderMarkers(); renderList();
+}
 
 // ── strip brushing (pointer drag over the bars) ──────────────────────────
 function idxFromEvent(host, e) {
   const rect = host.getBoundingClientRect();
   const frac = (e.clientX - rect.left) / rect.width;
-  return Math.max(0, Math.min(completeIdx, Math.round(frac * completeIdx)));
+  return Math.max(0, Math.min(completeIdx, Math.floor(frac * (completeIdx + 1))));
 }
 function wireStripBrush() {
   const host = $('#sm-strip');
   if (!host) return;
+  host.addEventListener('keydown', e => {
+    if (!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
+    e.preventDefault();
+    const current = keyboardAnchor === win.hi ? win.lo : win.hi;
+    const step = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 1;
+    const target = e.key === 'Home' ? 0 : e.key === 'End' ? completeIdx : current + step;
+    const next = Math.max(0, Math.min(completeIdx, target));
+    keyboardAnchor = e.shiftKey ? keyboardAnchor ?? win.lo : null;
+    const anchor = keyboardAnchor ?? next;
+    win = { lo: Math.min(anchor, next), hi: Math.max(anchor, next) };
+    renderScrubber(); renderMarkers(); renderList();
+  });
   host.addEventListener('pointerdown', e => {
     e.preventDefault();
+    keyboardAnchor = null;
     brushing = idxFromEvent(host, e);
     host.setPointerCapture(e.pointerId);
     win = clampWin(brushing, brushing); renderScrubber();
@@ -203,6 +228,9 @@ function focusCorner(lat, lng, name, count) {
 // ── ranked side list ──────────────────────────────────────────────────────
 function renderList() {
   const total = corners().reduce((n,c) => n+windowCount(c),0);
+  $('#sm-share-base').textContent = total
+    ? `Share of ${total.toLocaleString('en-US')} mapped ${total === 1 ? 'report' : 'reports'}`
+    : 'No mapped reports for these dates';
   placeCoverage($('#shoplifting-map-section'), coverage(locations,'shoplifting',district,
     [period(months[win.lo],months[win.hi])],null,'Shoplifting map',
     total.toLocaleString()+' reports list an intersection on this map.'));
@@ -276,7 +304,8 @@ function start() {
 function buildStripLegend() {
   const el = $('#sm-strip-legend');
   if (el) el.innerHTML =
-    `<span class="sm-lg"><i class="sm-lg__lurie"></i> Lurie term start (Jan 2025)</span>`
+    `<span class="sm-lg"><i class="sm-lg__selected"></i> Selected months</span>
+     <span class="sm-lg"><i class="sm-lg__lurie"></i> Lurie term start (Jan 2025)</span>`
     + (completeIdx > settledIdx ? `<span class="sm-lg"><i class="sm-lg__settling"></i> still settling (${prettyMonth(months[completeIdx])})</span>` : '');
 }
 

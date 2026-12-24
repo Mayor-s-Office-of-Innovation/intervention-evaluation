@@ -53,14 +53,15 @@
     <section id="shoplifting-map-section" class="sm-section" aria-labelledby="sm-heading">
       <h2 id="sm-heading" class="sm-heading">Shoplifting reports by intersection</h2>
       <p class="sm-lead">The map includes reports marked “Open or Active” when filed.
-        Choose a time period to see the count at each intersection. Larger circles mean more reports.</p>
+        Larger circles mean more reports. Circle sizes are approximate and adjust to the selected area and dates.</p>
 
       <div class="sm-scrubber">
         <div class="sm-scrubber__row">
           <div class="sm-presets" id="sm-presets" role="group" aria-label="Time window presets"></div>
           <div class="sm-window-label" id="sm-window-label"></div>
         </div>
-        <div class="sm-strip" id="sm-strip" role="slider" aria-label="Drag across the months to set a custom window"></div>
+        <div class="sm-strip" id="sm-strip" role="slider" tabindex="0" aria-valuemin="0"
+          aria-label="Shoplifting report months. Drag or use the arrow keys. Hold Shift to extend the selection."></div>
         <div class="sm-strip-legend" id="sm-strip-legend"></div>
       </div>
 
@@ -71,7 +72,9 @@
       <div class="sm-layout">
         <div id="sm-map" class="sm-map"></div>
         <aside class="sm-side">
-          <div class="sm-side__title">Intersections with the most reports</div>
+          <h3 class="sm-side__title">Intersections with the most reports
+            <span id="sm-share-base"></span>
+          </h3>
           <div id="sm-list" class="sm-list"></div>
         </aside>
       </div>

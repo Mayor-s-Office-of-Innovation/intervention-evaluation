@@ -1,7 +1,4 @@
-// Gate the deploy on the landing page actually rendering its dashboard links. The OKR cards (links to
-// /drug/, /unhoused/, /theft/) are injected by js/app.js ONLY after it fetches data/interventions.tsv,
-// so a missing or broken script / data file — exactly what 404'd in production — yields zero links and
-// fails this test. The hypothesis tool is linked statically from index.html.
+// Gate deployment on the homepage rendering dashboard links independently of intervention data.
 import { test, expect } from '../../tests/e2e-base.js';
 import { comparisonDates, yearChanges, yearRanges } from '../../shared/report-changes.js';
 import { reconcile } from '../../shared/locations.js';
@@ -47,7 +44,7 @@ test.beforeEach(async ({ page }) => {
 test('landing page renders links to every dashboard without errors', async ({ page }) => {
   await page.goto('/index.html');
 
-  // app.js fetched the TSV and rendered the four district tabs (proves script + data loaded)
+  // The district picker and cards render even when intervention data is unavailable.
   await expect(page.locator('.district-tab')).toHaveCount(11);   // Citywide + 10 SFPD districts
 
   // each OKR dashboard is linked from the page (cards are rendered in the tab content)
@@ -242,7 +239,8 @@ test('zero, small and unavailable counts stay distinct at every duration', () =>
   data.weeks = [ranges[1][0], '2025-12-29', ranges[0][0], '2026-12-28'];
   expect(comparisonDates(data,'sample').map(d => d.full)).toEqual(['Dec 21–Jan 3, 2026–27','Dec 2026','Oct–Dec 2026']);
   for (const [prior, now, text] of [[0,22,'22 vs 0'], [0,0,'0 vs 0'], [1,6,'~↑500%'],
-    [19,0,'~↓100%'], [20,0,'↓100%'], [20,25,'↑25%']]) {
+    [19,0,'~↓100%'], [20,0,'↓100%'], [20,25,'↑25%'], [40,81,'↑103%'], [120,111,'↓8%'],
+    [16,16,'~→0%'], [20,20,'→0%'], [400,399,'↓<1%'], [400,401,'↑<1%']]) {
     data.signals.sample.series.Mission = [0,0,prior,0,0,now];
     data.signals.sample.series_weekly.Mission = [prior,0,now,0];
     const tags = yearChanges(data,null,'sample','Mission');
@@ -348,7 +346,7 @@ test('the coverage footnote opens padded footer rows and preserves the selected 
   await expect(metrics.last()).not.toContainText('“Open or Active”');
   await expect(metrics.last()).toContainText('supplemental report');
   await expect(dealer).not.toContainText('supplemental report');
-  for (const href of await metrics.last().locator('li a').filter({ hasText: 'Total before location checks' })
+  for (const href of await metrics.last().locator('li a').filter({ hasText: 'Citywide count before location checks' })
     .evaluateAll(links => links.map(link => link.href))) {
     expect(new URL(href).searchParams.get('$query')).toContain('count(distinct incident_id)');
   }
@@ -357,7 +355,7 @@ test('the coverage footnote opens padded footer rows and preserves the selected 
   const firstPeriod = metrics.last().locator('li').first();
   await expect(firstPeriod).toContainText('in the Central district');
   await expect(firstPeriod).toContainText('Citywide');
-  await expect(firstPeriod.getByRole('link', { name: 'Total before location checks' })).toHaveAttribute('href', /data\.sf\.gov\/resource\//);
+  await expect(firstPeriod.getByRole('link', { name: 'Citywide count before location checks' })).toHaveAttribute('href', /data\.sf\.gov\/resource\//);
   await page.locator('.district-tab[data-district="Northern"]').click();
   await expect(metrics.last()).toContainText('Fraud reports');
   await expect(disclosure).not.toContainText('Dog bites');
@@ -373,6 +371,91 @@ test('the source credit has space below it before the methodology section', asyn
   await expect(credit).toContainText('SF OpenData');
   expect(await credit.evaluate(el => parseFloat(getComputedStyle(el).paddingBottom))).toBeGreaterThan(0);
   await expect(page.locator('#home-methodology summary')).toBeVisible();
+});
+
+test('failed saved list is distinct from an empty district and keeps available rows', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await page.route('**/data/interventions.tsv', route => route.fulfill({
+    body: 'district\tintervention\tstatus\nNorthern\tStreet lighting\tactive\nCentral\tEarlier work\tclosed',
+  }));
+  await page.route('**/interventions', route => route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await page.goto('/#northern');
+  const panel = page.locator('.section-interventions');
+  const notice = panel.getByRole('status');
+  await expect(notice).toHaveText('Unable to load saved interventions. This list may be incomplete.');
+  await expect(panel.locator('.intervention-row')).toHaveText(/Street lighting/);
+  await expect(panel.locator('.intervention-empty')).toHaveCount(0);
+  await page.locator('[data-district="Central"]').click();
+  await expect(notice).toHaveText('Unable to load saved interventions.');
+  await expect(panel.locator('.intervention-row, .intervention-empty, button')).toHaveCount(0);
+  await page.locator('[data-district="Citywide"]').click();
+  await expect(notice).toContainText('This list may be incomplete.');
+  await expect(panel.locator('.intervention-row')).toHaveCount(1);
+  await expect(panel).not.toContainText('Earlier work');
+  await expect(page.locator('a.okr-card')).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+});
+
+test('a local table failure leaves saved rows and dashboard cards available', async ({ page }) => {
+  await page.route('**/data/interventions.tsv', route => route.abort());
+  await page.goto('/#northern');
+  const panel = page.locator('.section-interventions');
+  await expect(panel.getByRole('status')).toContainText('This list may be incomplete.');
+  await expect(panel.locator('.intervention-row')).toContainText('Alpha report');
+  await expect(page.locator('a.okr-card')).toHaveCount(3);
+  await page.locator('[data-district="Mission"]').click();
+  await expect(panel.getByRole('status')).toHaveText('Unable to load the full intervention list.');
+  await expect(panel.locator('.intervention-empty')).toHaveCount(0);
+});
+
+test('late local rows and report counts preserve an open intervention draft', async ({ page }) => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/theft/data/locations.json', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.route('**/data/interventions.tsv', async route => {
+    await pending;
+    await route.fulfill({ body: 'district\tintervention\nNorthern\tStreet lighting' });
+  });
+  await page.goto('/#northern');
+  const panel = page.locator('.section-interventions');
+  await expect(panel.getByRole('status')).toHaveText('Loading additional interventions…');
+  await expect(panel.locator('.intervention-list')).toHaveAttribute('aria-busy', 'true');
+  await panel.locator('.action-edit').click();
+  // Wait for the components to upgrade and the saved record to populate the form.
+  await expect(panel.locator('[data-ed="start_date"]')).toHaveJSProperty('value', SAVED[0].date);
+  const title = panel.locator('[data-ed="intervention"]');
+  await title.locator('input').fill('Unsaved draft');
+  await panel.locator('.editor-cancel').focus();
+  release();
+  await expect(panel.locator('.intervention-row')).toHaveCount(2);
+  await expect(page.locator('.okr-footnote')).toContainText('Updated');
+  await expect(panel.locator('.intervention-list')).toHaveAttribute('aria-busy', 'false');
+  await expect(panel.getByRole('status')).toBeEmpty();
+  await expect(title).toHaveJSProperty('value', 'Unsaved draft');
+  await expect(panel.locator('.editor-cancel')).toBeFocused();
+  await panel.locator('.editor-cancel').click();
+  await expect(panel.locator('.intervention-editor')).toHaveCount(0);
+});
+
+test('an invalid saved response cannot produce an empty list', async ({ page }) => {
+  await page.route('**/interventions', route => route.fulfill({ json: { items: null } }));
+  await page.goto('/#citywide');
+  const panel = page.locator('.section-interventions');
+  await expect(panel.getByRole('status')).toHaveText('Unable to load saved interventions.');
+  await expect(panel.locator('.intervention-empty')).toHaveCount(0);
+  await expect(panel.getByRole('button')).toHaveCount(0);
+});
+
+test('archived records leave no active interventions citywide', async ({ page }) => {
+  await page.route('**/interventions', route => route.fulfill({ json: {
+    items: SAVED.map((row, i) => ({ ...row, status: i ? 'closed' : 'closed_completed' })),
+  } }));
+  await page.goto('/#citywide');
+  await expect(page.locator('.intervention-empty')).toHaveText('No active interventions citywide.');
+  await expect(page.locator('.intervention-row')).toHaveCount(0);
 });
 
 test('the Interventions table lists saved interventions per district', async ({ page }) => {
@@ -393,7 +476,7 @@ test('the Interventions table lists saved interventions per district', async ({ 
   // a district with no saved items → per-district empty state
   await page.locator('.district-tab[data-district="Mission"]').click();
   const empty = page.locator('.intervention-empty');
-  await expect(empty).toBeVisible();
+  await expect(empty).toHaveText('No active interventions in this district.');
   const gap = await empty.evaluate(el =>
     el.closest('.section-interventions').getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
   expect(gap).toBeLessThan(2);
@@ -486,6 +569,24 @@ test('inline editor: photo strip + "Add / manage photos" opens the widget and li
   expect(errors).toEqual([]);
 });
 
+test('dashboard arrows reserve their space before the icons load', async ({ page }) => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/components/icon/icon.js', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/index.html', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.okr-footnote')).toContainText('Updated');
+  const arrow = page.locator('.okr-card__arrow').first();
+  const height = () => arrow.evaluate(el => el.getBoundingClientRect().height);
+  const before = await height();
+  release();
+  await expect(page.locator('.okr-card__arrow:defined').first()).toBeVisible();
+  expect(before).toBeGreaterThan(0);
+  expect(await height()).toBeCloseTo(before);
+});
+
 // Regression guard for the layout-shift fix (see docs/plan-layout-shift.md). The districts block is
 // JS-rendered above the static tool cards; without a reserved height it collapsed on first paint
 // and the async saved-interventions load shoved the tool cards down. We guard two things:
@@ -508,16 +609,19 @@ test('the tool cards do not shift when saved interventions load in', async ({ pa
     .evaluate(el => Math.round(el.getBoundingClientRect().top + window.scrollY));
 
   await page.goto('/index.html');
-  // Wait for the real render (skeleton replaced) — the empty-table state, before saved rows arrive.
+  // Wait for the real render while the saved request is still pending.
   // (`.okr-card` alone would also match the skeleton's placeholder card, so key off the skeleton.)
   await page.waitForFunction(() => !document.querySelector('.districts-skeleton'));
   await expect(page.locator('.section-interventions')).toBeVisible();
+  await expect(page.locator('.intervention-notice')).toHaveText('Loading saved interventions…');
+  await expect(page.locator('.intervention-empty')).toHaveCount(0);
   await expect(page.locator('.okr-footnote')).toContainText('Updated');
   await page.evaluate(() => document.fonts.ready);
   const before = await cardTop();
   release();
 
   await expect(page.locator('.intervention-row')).toHaveCount(1);  // saved rows arrived (Northern)
+  await expect(page.locator('.intervention-notice')).toBeEmpty();
   const after = await cardTop();
 
   // The reserved min-height on .section-interventions absorbs the row insertion — no shift.

@@ -1,4 +1,7 @@
 import { prettyMonth } from './rollup.js';
+import { rateChangeMagnitude } from './percent-change.js';
+import { DISTRICTS, isCitywide } from './districts.js';
+import { coverage, period, placeCoverage } from './locations.js';
 
 function dates(months, { lo, hi }) {
   const start = prettyMonth(months[lo]), end = prettyMonth(months[hi]);
@@ -24,10 +27,48 @@ function describeChange(before, after) {
   if (before === after) return 'held steady';
   if (before === 0) return 'rose from zero';
   const verb = after > before ? 'increased' : 'fell';
-  const percent = Math.abs(Math.round((after / before - 1) * 100));
-  if (!percent) return `${verb} by less than 1%`;
-  if (percent === 100 && after > 0 && after < before) return 'fell by more than 99%';
-  return `${verb} ${percent}%`;
+  const percent = rateChangeMagnitude(after / before);
+  if (percent === '<1%') return `${verb} by less than 1%`;
+  if (percent === '100%' && after > 0 && after < before) return 'fell by more than 99%';
+  return `${verb} ${percent}`;
+}
+
+// Use the same filtered monthly arrays as the classifier, including on a
+// citywide map where each block is compared with its own district.
+export function hotspotCoverage(map, locations, signal, district, periods, hours, districtMonthly) {
+  const { months, win, base } = periods;
+  const notes = placeCoverage(map, coverage(locations, signal, district,
+    [period(...periods.selected), period(...periods.comparison)], hours, 'Block map inputs',
+    'These counts include all reports before applying the hotspot thresholds. Individual details use source coordinates.',
+    { breakdown: '<div class="hotspot-comparison"></div>' }));
+  const host = notes.querySelector('.hotspot-comparison');
+  const areas = isCitywide(district) ? DISTRICTS : [district];
+  const summarize = (series, range) => {
+    const { lo, hi } = range;
+    const total = series.slice(lo, hi + 1).reduce((sum, n) => sum + n, 0);
+    const rate = total / (hi - lo + 1);
+    return { rate, cell: `<td data-label="${dates(months, range)}"><span>${total.toLocaleString('en-US')}<small>${rate.toFixed(1)}/mo</small></span></td>` };
+  };
+  function row(label, series) {
+    const earlier = summarize(series, base), selected = summarize(series, win);
+    const change = describeChange(earlier.rate, selected.rate);
+    return `<tr><th scope="row">${label}</th>${earlier.cell}${selected.cell}
+      <td data-label="Change">${change[0].toUpperCase() + change.slice(1)}</td></tr>`;
+  }
+  function show(cell) {
+    const districts = cell ? [cell.district] : areas;
+    host.innerHTML = `<div class="figure-wrap"><table class="figure-counts">
+      <caption>Reports and monthly averages</caption>
+      <thead><tr><th scope="col">Location</th><th scope="col">${dates(months, base)}</th>
+        <th scope="col">${dates(months, win)}</th><th scope="col">Change</th></tr></thead>
+      <tbody>${cell ? row('', cell.displaySeries) : ''}
+        ${districts.map(d => row(d, districtMonthly[d])).join('')}</tbody></table></div>
+      <p>Change compares monthly averages before rounding.
+        ${cell ? 'The second row covers the entire district, including this block.' : 'Select a dot to compare that block with its district.'}</p>`;
+    if (cell) host.querySelector('tbody th').textContent = cell.name || 'Selected block';
+  }
+  show();
+  return show;
 }
 
 export function blockChange(cell, { win, base }, district) {

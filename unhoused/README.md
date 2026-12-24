@@ -10,8 +10,10 @@ with the preceding period, the same months last year or custom dates. Each perio
 three complete months, and the comparison must end before the selected period starts.
 A [cooled block](../docs/hotspot-cooling.md) must have fewer reports per month than before
 and fall more than 35% below the rate implied by its district’s change.
-Shared links preserve the dates and the choice of 311 reports or dispatch records. The headline cards and recent activity
-map keep their own dates.
+Shared links preserve Day or Night, the hotspot dates, the map’s choice of 311 reports or dispatch
+records and any pinned block. The [map’s time filters](../docs/dashboard-comparisons-and-map.md#follow-up-on-unhoused-links)
+are saved separately. Choosing **All** on the hotspot map returns it to the page’s Day and Night
+selection. The headline cards and recent activity map keep their own dates.
 
 A clean re-scope of [`../districts/`](../districts/): homeless-specific signals only. **Needles** are
 deferred to a separate drug-use project and **human/animal waste** to a cleanliness project (it could not

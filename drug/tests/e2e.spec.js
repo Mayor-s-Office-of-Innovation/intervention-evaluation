@@ -1,7 +1,10 @@
 import { test, expect } from '../../tests/e2e-base.js';
+import { expectCitywideLine } from '../../tests/chart-citywide.js';
 import { expectMapWindow, checkHotspotPeriods } from '../../tests/map-window.js';
 import { yearRanges } from '../../shared/report-changes.js';
 import { shiftDay } from '../../shared/locations.js';
+import { mapPeriods } from '../js/public-drug-map.js';
+import { names as mapDistricts } from '../js/public-drug-grid.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -46,6 +49,44 @@ test('headline cards, citywide card, scrubber, chart, map render (no console err
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('citywide line shows actual monthly counts and uses the full chart for scaling', async ({ page }) => {
+  await page.goto(url('northern'));
+  const chart = page.locator('#chart');
+  const latest = AGG.months.indexOf(AGG.latest_complete_month);
+  await expectCitywideLine(page, 'Northern', AGG.signals.cfs_drug.series, latest);
+  const path = await chart.locator('path.line-citywide').getAttribute('d');
+  await page.locator('#scrubber-presets [data-preset="3mo"]').click();
+  await expect(chart.locator('path.line-citywide')).toHaveAttribute('d', path);
+  await chart.locator('rect[data-i="0"]').hover();
+  await expect(chart.locator('.chart-tip')).not.toContainText('A year earlier');
+  await expect(chart.locator('.chart-tip')).toContainText('Citywide ·');
+
+  await page.locator('#chart-selector [data-f="dealer_arrests"]').click();
+  await page.locator('#tod-controls [data-tod="night"]').click();
+  await expectCitywideLine(page, 'Northern', AGG.signals.dealer_arrests.series_tod.day,
+    AGG.months.indexOf(AGG.latest_settled_month), 'arrest');
+  await expect(page.locator('#composition-chart .chart-scale-note')).toHaveCount(0);
+});
+
+test('the date handle still allows hover over the latest month on a narrow chart', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(url('northern'));
+  // The card adds padding on upgrade, changing the bar and handle coordinates.
+  const chart = page.locator('wa-card:defined #chart');
+  const i = AGG.months.indexOf(AGG.latest_complete_month);
+  const month = chart.locator(`rect[data-i="${i}"]`);
+  await expect(month).toBeVisible();
+  await chart.scrollIntoViewIfNeeded();
+  const box = await month.boundingBox();
+  // The handle and the month can overlap. Move to the actual month, regardless of the top element.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const tip = chart.locator('.chart-tip');
+  const city = AGG.signals.cfs_drug.series.Citywide[i];
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText(`Citywide · ${city.toLocaleString('en-US')} reports`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test('#citywide opens a first-class citywide focus (cards, map, no district-normalized toggle)', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto(url('citywide'), { waitUntil: 'networkidle' });
@@ -59,6 +100,9 @@ test('#citywide opens a first-class citywide focus (cards, map, no district-norm
   // CW-1: the "Citywide · …" context card is hidden here — the focused headline card already shows
   // this exact citywide number, so the context card would only duplicate it (it stays on district views).
   await expect(page.locator('#citywide-card')).toBeHidden();
+  await expect(page.locator('.district-share')).toHaveCount(0);
+  await expect(page.locator('.hotspot-comparison tbody tr')).toHaveCount(10);
+  await expect(page.locator('#chart .line-citywide, .chart-scale-note, .citywide-scale')).toHaveCount(0);
 
   // Map renders (all district polygons + cells); the composition scope toggle is redundant → hidden.
   await expect(page.locator('#map path.leaflet-interactive').first()).toBeVisible();
@@ -174,14 +218,46 @@ test('headline footnotes open the matching sources and preserve the district and
     .toContainText(`${date(start)} through ${date(shiftDay(end, -1))}`);
 });
 
-test('offense histories stay below both maps and use separate counts on a common scale', async ({ page }) => {
+test('annual comparisons show the counts for zero baselines and use 5% for both goals', async ({ page }) => {
+  const data = structuredClone(AGG);
+  const end = data.months.indexOf(data.latest_settled_month);
+  const d = data.signals.dealer_arrests;
+  for (const [s, before, now] of [[d.series.Northern,20,21], [d.series_tod.day.Northern,20,20],
+      [d.series_tod.night.Northern,0,1], [d.series.Taraval,0,0]]) {
+    s.fill(0, end - 23, end + 1);
+    s[end - 12] = before;
+    s[end] = now;
+  }
+  const dispatch = data.signals.cfs_drug.series.Northern;
+  const month = data.months.indexOf(data.latest_complete_month);
+  dispatch.fill(0, month - 23, month + 1);
+  dispatch[month - 12] = 20;
+  dispatch[month] = 19;
+  await page.route('**/drug/data/aggregates.json', route => route.fulfill({ json: data }));
+  await page.goto(url('northern'));
+  const dealer = page.locator('.scard[data-focus="dealer_arrests"]');
+  const badge = dealer.locator('.verdict');
+  const yearly = dealer.locator('.chip').last();
+  await expect(page.locator('.scard .verdict')).toHaveText(['Improving · 12-mo ▼ 5%', 'Rising — good · 12-mo ▲ 5%']);
+  await expect(yearly).toHaveAttribute('title', / · 21 compared with .* · 20$/);
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  await expect(badge).toHaveText('12-mo · 1 vs 0');
+  await expect(yearly).toHaveText('1 yr 1 vs 0');
+  await expect(yearly).toHaveAttribute('title', / · 1 compared with .* · 0\. The earlier count was zero/);
+  await page.goto(url('taraval'));
+  await expect(badge).toHaveText('0 in both years');
+  await expect(yearly).toHaveText('1 yr 0 vs 0');
+  await expect(dealer.locator('.chip.delta-flat')).toHaveCount(3);
+});
+
+test('offense histories stay below all three maps and use separate counts on a common scale', async ({ page }) => {
   await page.goto(url('northern'));
   const panel = page.locator('#offense-history');
   const keys = ['dealer_arrests', 'paraphernalia', 'other_drug_arrests'];
   const idx = AGG.months.indexOf(AGG.latest_settled_month);
   await expect(panel.locator('figure')).toHaveCount(3);
-  expect(await page.locator('#map, #recent-activity, #offense-history').evaluateAll(els => els.map(el => el.id)))
-    .toEqual(['map', 'recent-activity', 'offense-history']);
+  expect(await page.locator('#map, #recent-activity, #sf311-panel, #offense-history').evaluateAll(els => els.map(el => el.id)))
+    .toEqual(['map', 'recent-activity', 'sf311-panel', 'offense-history']);
   await expect(panel.locator('.chart-stack, .verdict, .chip, .scard__goal')).toHaveCount(0);
   await expect(panel.locator('#composition-chart')).not.toContainText('%');
   expect(AGG.groups?.arrest_mix).toBeUndefined();
@@ -275,6 +351,14 @@ test('Fillmore and Oak shows the November rebound alongside the lower three-mont
   await expect(popup.locator('.block-rates tbody td')).toHaveText(['2', '0.7/mo', '6', '2.0/mo']);
   await expect(popup.locator('.block-change')).toHaveText(
     'Reports fell 67% at this location while reports across Northern district increased 9%.');
+  const detail = page.locator('#map + .coverage-notes details');
+  await detail.locator('summary').click();
+  const tableRows = detail.locator('.hotspot-comparison tbody tr');
+  await expect(tableRows.locator('th')).toHaveText(['FILLMORE ST / OAK ST', 'Northern']);
+  await expect(tableRows.locator('td:last-child')).toHaveText(['Fell 67%', 'Increased 9%']);
+  await expect(tableRows.locator('td small')).toHaveText(['2.0/mo', '0.7/mo', '102.0/mo', '111.7/mo']);
+  await expect(tableRows.nth(1).locator('td')).toContainText(['306', '335']);
+  await detail.locator('summary').click();
   await expect(popup.locator('.spark polyline')).toHaveCount(2);
   await expect(popup.locator('.spark title')).toHaveText([
     'Sep 2026 · 0 / Jun 2026 · 2',
@@ -361,6 +445,167 @@ async function revealRecent(page) {
   await page.locator('#recent-activity').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelectorAll('#ra-hours .ra-bar').length > 0, null, { timeout: 15000 });
 }
+
+async function reveal311(page) {
+  await page.locator('#sf311-panel').scrollIntoViewIfNeeded();
+  await expect(page.locator('#sf311-map')).toBeVisible();
+}
+
+test('311 counts follow district and dates independently, including after sharing the link', async ({ page }) => {
+  const data = JSON.parse(readFileSync(join(DRUG, 'data', 'public-drug-activity.json')));
+  const loaded = [];
+  page.on('request', r => { if (r.url().endsWith('public-drug-basemap.json')) loaded.push(r.url()); });
+  await page.goto('/drug/?tod=day#northern');
+  await expect(page.locator('.scard')).toHaveCount(2);
+  const headlines = await page.locator('.scard').allTextContents();
+  expect(loaded).toHaveLength(0);
+  await reveal311(page);
+  expect(loaded).toHaveLength(1);
+  await expect(page.locator('#sf311-panel .location-coverage')).toHaveCount(0);
+  await expect(page.locator('#sf311-source')).toHaveAttribute('href', /public_drug_activity/);
+  const district = page.locator('#sf311-district'), month = page.locator('#sf311-period');
+  await expect(district.locator(':checked')).toHaveText('Northern');
+  const complete = mapPeriods(data.first, data.end).find(p => p.full);
+  await expect(month).toHaveValue(complete.key);
+  const [from, to] = complete.range;
+  const n = data.reports.filter(([, , t, d]) => t >= from && t < to && mapDistricts[d] === 'Northern').length;
+  await expect(page.locator('#sf311-total')).toContainText(n.toLocaleString('en-US') + ' mapped');
+  await district.selectOption({ label: 'Citywide' });
+  await month.selectOption('all');
+  await expect(page.locator('#sf311-total')).toContainText(data.reports.length.toLocaleString('en-US') + ' mapped');
+  const outside = data.excluded.filter(([, reason]) => reason === 'outside').length;
+  await expect(page.locator('#sf311-foot')).toContainText(outside.toLocaleString('en-US') + ' outside');
+  await page.locator('[data-mapmode="days"]').click();
+  expect(await page.locator('.scard').allTextContents()).toEqual(headlines);
+  expect(new URL(page.url()).searchParams.get('tod')).toBe('day');
+  await page.reload();
+  await reveal311(page);
+  await expect(month).toHaveValue('all');
+  await expect(district.locator(':checked')).toHaveText('Citywide');
+  await expect(page.locator('[data-mapmode="days"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#sf311-key')).toContainText('Days with reports per hexagon');
+});
+
+test('311 map rotates on drag, pans separately, and keeps the selected hexagon', async ({ page }) => {
+  const errors = trackErrors(page);
+  // Repeated reports on the same date are distinct cases, but one day.
+  await page.route('**/public-drug-activity.json', route => route.fulfill({ json: {
+    first: '2026-10-22', end: '2026-12-24', excluded: [[10,'outside']], near: {},
+    reports: [[-1364,0,10,9],[-1364,0,10,9],[-1364,0,11,9],[-1137,0,39,7]],
+  } }));
+  await page.goto(url('citywide'));
+  await reveal311(page);
+  await expect(page.locator('#sf311-period')).toHaveValue('2026-11');
+  await expect(page.locator('#sf311-when')).toHaveText('3 reports on 2 days');
+  await expect(page.locator('#sf311-bars i')).toHaveCount(30);
+  await expect(page.locator('#sf311-bars i').last()).toHaveCSS('height', '0px');
+  const view = page.locator('#sf311-geo');
+  await page.locator('#sf311-fit').click();
+  await view.scrollIntoViewIfNeeded();
+  // The two adjacent test hexagons straddle the center. Select the
+  // shorter one by its wall, then move away to distinguish a pin from hover.
+  const { width, height } = await view.boundingBox();
+  await view.click({ position: { x: width / 2 + 49, y: height / 2 + 54 } });
+  await page.mouse.move(0, 0);
+  await expect(page.locator('#sf311-when')).toHaveText('1 report on 1 day');
+  await page.locator('#sf311-in').click();
+  const angle = () => page.locator('#sf311-compass').evaluate(el => el.style.transform);
+  const drag = async () => {
+    const { x, y, width, height } = await view.boundingBox();
+    await page.mouse.move(x + width * .35, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width * .65, y + height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+  };
+  const initial = await angle();
+  await drag();
+  const turned = await angle();
+  expect(turned).not.toBe(initial);
+  await expect(page.locator('#sf311-when')).toHaveText('1 report on 1 day');
+  await page.locator('#sf311-pan').click();
+  await expect(page.locator('#sf311-pan')).toHaveAttribute('aria-pressed', 'true');
+  await drag();
+  expect(await angle()).toBe(turned);
+  // Turning and tilting should leave the selected area's chart in place.
+  const firstBar = await page.locator('#sf311-bars i').first().elementHandle();
+  await page.locator('#sf311-left').click();
+  expect(await angle()).not.toBe(turned);
+  await page.locator('#sf311-right').click();
+  expect(await angle()).toBe(turned);
+  await page.locator('#sf311-tilt').press('Home');
+  await expect(page.locator('#sf311-angle')).toContainText('Flat');
+  expect(await firstBar.evaluate(bar => bar.isConnected)).toBe(true);
+  await expect(page.locator('#sf311-when')).toHaveText('1 report on 1 day');
+  await page.locator('[data-mapmode="dots"]').click();
+  await expect(page.locator('#sf311-key')).toContainText('One point per report');
+  await page.locator('#sf311-period').selectOption('2026-12');
+  await expect(page.locator('#sf311-empty')).toBeVisible();
+  await expect(view).toBeHidden();
+  await page.locator('#sf311-period').selectOption('2026-11');
+  await expect(view).toBeVisible();
+  await expect(page.locator('#sf311-when')).toHaveText('3 reports on 2 days');
+  await expect(page.locator('#sf311-bars i').first()).toHaveAttribute('title', /Nov 1 · 2 reports/);
+  expect(errors).toEqual([]);
+});
+
+test('311 park search and small zoom steps keep the intended location in focus', async ({ page }) => {
+  await page.goto('/drug/?month311=2026-11#northern');
+  await reveal311(page);
+  const search = page.locator('#sf311-search input'), view = page.locator('#sf311-geo');
+  const pin = page.locator('#sf311-pin');
+  const pinPosition = () => pin.evaluate(p => [parseFloat(p.style.left), parseFloat(p.style.top)]);
+  const resolution = () => page.locator('#sf311-scale').evaluate(el =>
+    parseFloat(el.style.width) / (parseFloat(el.textContent) * (el.textContent.includes('km') ? 1000 : 1)));
+
+  await search.fill('Golden Gate Park');
+  await search.press('Enter');
+  await expect(pin).toBeVisible();
+  await expect(pin).toHaveText('Golden Gate Park');
+  await expect(page.locator('#sf311-district :checked')).toHaveText('Citywide');
+  await expect(page.locator('#sf311-search [role="status"]')).toContainText('Citywide');
+  await expect(page.locator('#sf311-period')).toHaveValue('2026-11');
+  expect(new URL(page.url()).hash).toBe('#northern');
+  await expect(page.locator('#sf311-when')).toBeEmpty();
+  const start = await pinPosition(), original = await resolution();
+  expect(start[0]).toBeCloseTo((await view.boundingBox()).width / 2, 0);
+  await page.locator('#sf311-in').click();
+  expect((await resolution()) / original).toBeCloseTo(1.2, 3);
+  expect(await pinPosition()).toEqual(start);
+  await page.locator('#sf311-out').click();
+  expect(await resolution()).toBeCloseTo(original, 4);
+  expect(await pinPosition()).toEqual(start);
+
+  await view.press('ArrowRight');
+  const shifted = await pinPosition();
+  expect(shifted[0]).toBeCloseTo(start[0] - 60, 0);
+  await view.press('+');
+  const enlarged = await pinPosition();
+  // Zooming about the new center magnifies the park's offset by 20%.
+  expect(enlarged[0]).toBeCloseTo(start[0] - 60 * 1.2, 0);
+  expect(enlarged[1]).toEqual(shifted[1]);
+  // The point under the cursor stays still as the rest of the map grows.
+  const box = await view.boundingBox();
+  await page.mouse.move(box.x + enlarged[0], box.y + enlarged[1]);
+  await page.mouse.wheel(0, -45);
+  await expect.poll(resolution).toBeGreaterThan(original * 1.25);
+  expect((await pinPosition())[0]).toBeCloseTo(enlarged[0], 0);
+  await search.fill('16th & Mission');
+  await search.press('Enter');
+  await expect(pin).toHaveText(/MISSION.*16TH|16TH.*MISSION/i);
+  await page.locator('#sf311-fit').click();
+  await expect(pin).toBeHidden();
+  await expect(search).toHaveValue('');
+});
+
+test('311 map failure leaves the arrest history available', async ({ page }) => {
+  await page.route('**/public-drug-activity.json', route => route.abort());
+  await page.goto(url('citywide'));
+  await page.locator('#sf311-panel').scrollIntoViewIfNeeded();
+  await expect(page.locator('#sf311-status')).toContainText('could not load');
+  await expect(page.locator('#sf311-map')).toBeHidden();
+  await expect(page.locator('#offense-history .offense-current b').first()).toBeVisible();
+});
 
 test('live weeks and separate hours survive a shared link and historical filter changes', async ({ page }) => {
   await page.goto(url('tenderloin'));

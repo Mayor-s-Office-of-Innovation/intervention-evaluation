@@ -15,7 +15,29 @@ function niceStep(rough) {
   return step * pow;
 }
 
-const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_ABBR = MONTHS.map(name => name.slice(0, 3));
+const fmt = n => n.toLocaleString('en-US');
+
+// Keep the source counts alongside the line. The map selection never changes the chart's scale.
+export function citywideOverlay(district, values, counts) {
+  const districtPeak = Math.max(...values), cityPeak = Math.max(...counts);
+  const numerator = Math.max(1, districtPeak), denominator = Math.max(1, cityPeak);
+  const factor = numerator / denominator;
+  const zeroPeak = !districtPeak || !cityPeak;
+  return {
+    district, counts, scaled: counts.map(n => n * factor),
+    note: zeroPeak
+      ? 'The dotted line shows the citywide trend. The district has no records for the selected hours.'
+      : 'The dotted citywide line is scaled to match the district’s highest monthly count so you can compare trends.',
+    method: `<p class="citywide-scale"><strong>How the citywide line is drawn</strong><br>
+      Across the full chart for the selected hours, the highest monthly count was ${fmt(districtPeak)} in ${district}
+      and ${fmt(cityPeak)} citywide. ${zeroPeak ? 'The scale uses 1 for a peak of zero.' : ''}
+      Each point on the dotted line is the citywide count for that month multiplied by
+      <strong>${fmt(numerator)} ÷ ${fmt(denominator)}</strong>. Hover over a month to see the actual counts.</p>`,
+  };
+}
+
 const labelFor = ym => {
   const [y, m] = ym.split('-').map(Number);
   return m === 1 ? String(y) : MONTH_ABBR[m - 1];
@@ -64,7 +86,8 @@ function paint(host, model) {
   if (!months.length) { host.innerHTML = ''; return; }
 
   // y-axis from bars + any visible overlay lines (so lines don't clip)
-  const lineVals = [overlays.trend, overlays.priorYear, overlays.citywideScaled]
+  const { citywide } = overlays;
+  const lineVals = [overlays.trend, overlays.priorYear, citywide?.scaled]
     .filter(Boolean).flat().filter(v => v != null);
   const maxN = Math.max(1, scaleMax, ...values, ...lineVals);
   const step = compact ? Math.max(1, niceStep(maxN / 5)) : niceStep(maxN / 4);
@@ -123,7 +146,7 @@ function paint(host, model) {
   // legible over the bars (including coloured district bars). Trend drawn last (on top).
   const lines = [];
   if (overlays.priorYear) lines.push(['line-prioryear', overlays.priorYear]);
-  if (overlays.citywideScaled) lines.push(['line-citywide', overlays.citywideScaled]);
+  if (citywide) lines.push(['line-citywide', citywide.scaled]);
   if (overlays.trend) lines.push(['line-trend', overlays.trend]);
   const linePaths = lines.map(([cls, vals]) => [cls, linePath(vals, x, y, band, yMax)]);
   for (const [, d] of linePaths) parts.push(`<path class="line-casing" d="${d}"/>`);
@@ -158,7 +181,7 @@ function paint(host, model) {
   const legend = [['bar', `Monthly ${noun}s`]];
   if (overlays.trend) legend.push(['line-trend', '12-mo average (trend)']);
   if (overlays.priorYear) legend.push(['line-prioryear', 'A year earlier']);
-  if (overlays.citywideScaled) legend.push(['line-citywide', 'Citywide (scaled)']);
+  if (citywide) legend.push(['line-citywide', 'Citywide (scaled)']);
   const legendHTML = compact ? '' :
     `<div class="chart-legend">${legend.map(([k, lab]) =>
       `<span class="cl-item">${legendSwatch(k)}<span>${lab}</span></span>`).join('')}</div>`;
@@ -166,49 +189,64 @@ function paint(host, model) {
   host.innerHTML =
     `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${noun} reports over time">${parts.join('')}</svg>` +
     legendHTML +
+    (citywide ? `<small class="chart-scale-note repro-note">${citywide.note}</small>` : '') +
     `<div class="chart-tip" hidden></div>`;
-  if (chartLabel) host.querySelector('svg').setAttribute('aria-label', chartLabel);
+  const svg = host.querySelector('svg');
+  if (chartLabel) svg.setAttribute('aria-label', chartLabel);
 
+  // At narrow widths a drag handle can cover a whole bar. Resolve its month
+  // from the pointer position, using the same coordinates as the date selection.
+  const monthAt = clientX => {
+    const r = svg.getBoundingClientRect();
+    const sx = (clientX - r.left) * (W / r.width);
+    return Math.floor((sx - M.left) / band);
+  };
   const tip = host.querySelector('.chart-tip');
-  host.querySelectorAll('rect[data-i]').forEach(rect => {
-    rect.addEventListener('mouseenter', () => {
-      const i = +rect.dataset.i;
-      const n = values[i];
-      const py = overlays.priorYear?.[i];
-      const partial = i === partialIdx ? ' (partial)' : '';
-      const pyLine = py != null ? `<br>${py} a year earlier` : '';
-      tip.innerHTML = `<strong>${labelLong(months[i])}${partial}</strong>${n} ${noun}${n === 1 ? '' : 's'}${pyLine}`;
-      tip.hidden = false;
-      const center = x(i) + band / 2;
-      const half = compact ? tip.offsetWidth / 2 : 0;
-      tip.style.left = `${Math.max(half, Math.min(W - half, center))}px`;
-      tip.style.top = `${y(Math.min(n, yMax)) - 8}px`;
-    });
-    rect.addEventListener('mouseleave', () => { tip.hidden = true; });
+  const bars = svg.querySelectorAll('.chart-bar');
+  const count = v => `${fmt(v)} ${noun}${v === 1 ? '' : 's'}`;
+  let shown;
+  svg.addEventListener('mousemove', e => {
+    if (e.buttons || !e.target.matches('rect[data-i], .chart-handle')) {
+      tip.hidden = true;
+      return;
+    }
+    const i = e.target.hasAttribute('data-i') ? +e.target.dataset.i : monthAt(e.clientX);
+    if (i < 0 || i >= months.length) { tip.hidden = true; return; }
+    if (shown === i && !tip.hidden) return;
+    shown = i;
+    const n = values[i], py = overlays.priorYear?.[i];
+    const partial = i === partialIdx ? ' (partial)' : '';
+    const heading = `<strong>${labelLong(months[i], !!citywide)}${partial}</strong>`;
+    tip.innerHTML = heading + (citywide
+      ? `${citywide.district} · ${count(n)}` +
+        (py != null ? `<br>A year earlier · ${count(py)}` : '') +
+        `<br>Citywide · ${count(citywide.counts[i])}`
+      : `${n} ${noun}${n === 1 ? '' : 's'}` + (py != null ? `<br>${py} a year earlier` : ''));
+    tip.hidden = false;
+    const bounds = host.getBoundingClientRect(), bar = bars[i].getBoundingClientRect();
+    const center = bar.left - bounds.left + bar.width / 2;
+    const half = tip.offsetWidth / 2;
+    tip.style.left = `${Math.max(half, Math.min(bounds.width - half, center))}px`;
+    tip.style.top = `${bar.top - bounds.top - 8}px`;
   });
+  svg.addEventListener('mouseleave', () => { tip.hidden = true; });
 
   if (onBrush && hasWin)
-    wireBrush(host, { Mleft: M.left, band, W, top: M.top, innerH, minSel,
+    wireBrush(svg, { Mleft: M.left, band, monthAt, minSel,
                       maxSel: Number.isInteger(maxSel) ? maxSel : months.length - 1, minWin, onBrush, win, tip });
 }
 
 // ── chart-as-scrubber: drag across the plot to set a new window; drag an edge handle to nudge it.
 // Updates the band/handles live (cheap DOM writes — no repaint); fires onBrush(lo,hi,committed).
-function wireBrush(host, geom) {
-  const { Mleft, band, W, top, innerH, minSel, maxSel, minWin, onBrush, tip } = geom;
-  const svg = host.querySelector('svg');
-  if (!svg) return;
+function wireBrush(svg, geom) {
+  const { Mleft, band, monthAt, minSel, maxSel, minWin, onBrush, tip } = geom;
   let win = { ...geom.win };
   const bandRect = svg.querySelector('[data-brush="band"]');
   const edges = svg.querySelectorAll('.chart-window-edge');
   const handle = e => svg.querySelector(`rect.chart-handle[data-brush="${e}"]`);
   const grip = e => svg.querySelector(`line.chart-handle-grip[data-brush="${e}"]`);
   const xOf = i => Mleft + i * band;
-  const idxAt = clientX => {
-    const r = svg.getBoundingClientRect();
-    const sx = (clientX - r.left) * (W / r.width);
-    return Math.max(minSel, Math.min(maxSel, Math.floor((sx - Mleft) / band)));
-  };
+  const idxAt = clientX => Math.max(minSel, Math.min(maxSel, monthAt(clientX)));
   const redraw = () => {
     const wx = xOf(win.lo), ex = xOf(win.hi + 1);
     bandRect?.setAttribute('x', wx.toFixed(1));
@@ -265,7 +303,7 @@ function legendSwatch(kind) {
     `<line class="${kind}" x1="1" y1="6" x2="21" y2="6"/></svg>`;
 }
 
-function labelLong(ym) {
+function labelLong(ym, full) {
   const [y, m] = ym.split('-').map(Number);
-  return `${MONTH_ABBR[m - 1]} ${y}`;
+  return `${(full ? MONTHS : MONTH_ABBR)[m - 1]} ${y}`;
 }

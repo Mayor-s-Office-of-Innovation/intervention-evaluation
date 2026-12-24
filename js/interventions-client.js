@@ -50,10 +50,14 @@ export function onPhotosUpdated(handler) {
   return () => window.removeEventListener('message', listener);
 }
 
-export async function listInterventions() {
-  const res = await fetch(`${API}/interventions`);
+export async function listInterventions(signal) {
+  const res = await fetch(`${API}/interventions`, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.json()).items;
+  const { items } = await res.json();
+  if (!Array.isArray(items) || items.some(item => typeof item?.id !== 'string' || !item.id)) {
+    throw new Error('Invalid intervention list');
+  }
+  return items;
 }
 
 export async function saveIntervention(url, email) {

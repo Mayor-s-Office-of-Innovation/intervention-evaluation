@@ -1,4 +1,5 @@
 import { prettyMonth } from './rollup.js';
+import { rateChangeMagnitude } from './percent-change.js';
 import { districtTide, ymRange } from './classify.js';
 
 const MIN_MONTHS = 3;
@@ -217,11 +218,13 @@ export function hotspotNote(periods, signal, hot, monthly) {
   const ratio = monthly && districtTide(monthly, periods.win, periods.base);
   if (monthly && ratio === null) {
     district = 'The district had no reports in the earlier period, so there is no percentage change to show.';
+  } else if (ratio === 1) {
+    district = 'The district averaged the same number of reports per month in both periods.';
   } else if (monthly) {
-    const change = Math.round((ratio - 1) * 100);
-    district = change === 0
-      ? 'The district’s monthly average changed by less than 1%.'
-      : `The district averaged ${Math.abs(change)}% ${change > 0 ? 'more' : 'fewer'} reports per month than in the earlier period.`;
+    const percent = rateChangeMagnitude(ratio);
+    const amount = percent === '<1%' ? 'less than 1%'
+      : percent === '100%' && ratio > 0 && ratio < 1 ? 'more than 99%' : percent;
+    district = `The district averaged ${amount} ${ratio > 1 ? 'more' : 'fewer'} reports per month than in the earlier period.`;
   }
   return `<strong>${formatSpan(periods.selected)}</strong> compared with <strong>${formatSpan(periods.comparison)}</strong>.
     ${source} A block reaches the hotspot threshold at ${hot} reports per month. ${district}

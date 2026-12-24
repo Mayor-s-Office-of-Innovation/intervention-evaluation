@@ -1,7 +1,8 @@
 import { withYearRanges, yearNote, yearTags } from '../../shared/report-changes.js';
 import { dispatchBreakdown } from '../../shared/dispatch.js';
+import { chartCoverage, districtShares, shareSummary } from '../../shared/district-share.js';
 import { dealerArrestsNote } from '../../shared/measure-notes.js';
-import { coverage, placeCoverage, period, comparisons, method, loadLocations, wireFootnotes } from '../../shared/locations.js';
+import { citywideCountLabel, coverage, placeCoverage, period, comparisons, method, loadLocations, wireFootnotes } from '../../shared/locations.js';
 let locations;
 // ──────────────────────────────────────────────────────────────────────
 // Drug-activity dashboard — per-district pages (hash router) over pre-baked JSON.
@@ -12,16 +13,18 @@ let locations;
 // show enforcement context without treating the overlapping groups as a total.
 // ──────────────────────────────────────────────────────────────────────
 import { loadAggregates, loadProvenance, loadTransitionMeta, loadTransitions, loadMarkers } from '../../shared/data.js';
-import { renderChart } from '../../shared/chart.js';
+import { citywideOverlay, renderChart } from '../../shared/chart.js';
 import {
-  monthIndex, prettyMonth, trend12, trailing12Line, priorYearLine, fmtPct, momentumN,
+  monthIndex, prettyMonth, trailing12Line, priorYearLine,
 } from '../../shared/rollup.js';
+import { previousPeriodChips, trendBadge, ratingMethod } from '../../shared/period-comparisons.js';
 import {
   CATEGORY, focusDistrict, renderCells, setMarkers,
   onMapState, queueRestore, restoreMapView, setTodFilter,
   setSplitView, getSplitView,
 } from '../../shared/transition-map.js';
 import { classifyCells } from '../../shared/classify.js';
+import { hotspotCoverage } from '../../shared/hotspot-chart.js';
 import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
 import { initRecentActivity, readRecentFilters, writeRecentFilters, recentActivityMethod } from '../../shared/recent-activity.js';
@@ -66,6 +69,11 @@ let periods;
 let pendingRestore = null;
 let lastMapState = null;
 let recentFilters;
+// Preserve 311 filters even when the main map syncs before the 311 panel loads.
+const publicFilters = new URLSearchParams();
+for (const [key, value] of new URLSearchParams(location.search)) {
+  if (['area311', 'month311', 'measure311'].includes(key)) publicFilters.set(key, value);
+}
 function parseUrlParams() {
   const p = new URLSearchParams(location.search);
   const tod = p.get('tod'), chart = p.get('chart');
@@ -84,7 +92,7 @@ function parseUrlParams() {
   return out;
 }
 function syncUrl() {
-  const p = new URLSearchParams();
+  const p = new URLSearchParams(publicFilters);
   periods.write(p);
   if (todFilter !== 'both') p.set('tod', todFilter);
   if (focus !== defaultChart) p.set('chart', focus);
@@ -110,24 +118,6 @@ const seriesFor = (key, dist) => { const s = seriesBlock(sig(key)); return s[dis
 const evalIdx = key =>
   monthIndex(AGG, sig(key).settles ? AGG.latest_settled_month : AGG.latest_complete_month);
 
-// Direction-aware verdict. presence (cfs_drug, needles): down=good. enforcement goal (dealer): up=good.
-function verdict(key, series, idx) {
-  const t = trend12(series, idx);
-  if (!t || t.pct == null) return { label: 'Not enough history', cls: 'verdict-flat', pct: null };
-  const goalUp = sig(key).goal === 'up';
-  const improving = goalUp ? t.pct > 0.05 : t.pct < -0.05;
-  const worsening = goalUp ? t.pct < -0.05 : t.pct > 0.05;
-  if (improving) return { label: goalUp ? 'Rising — good' : 'Improving', cls: 'verdict-good', pct: t.pct };
-  if (worsening) return { label: goalUp ? 'Falling short' : 'Worsening', cls: 'verdict-bad', pct: t.pct };
-  return { label: 'Little change', cls: 'verdict-flat', pct: t.pct };
-}
-// chip tone: for a goal-up metric a positive change is good; for goal-down it's bad.
-function dirClass(key, x) {
-  if (x == null || Math.abs(x) < 0.005) return 'delta-flat';
-  const good = sig(key).goal === 'up' ? x > 0 : x < 0;
-  return good ? 'delta-good' : 'delta-bad';
-}
-
 const CHART_SIGNALS = [
   ['cfs_drug', 'Drug-related dispatch records'],
   ['dealer_arrests', 'Dealer arrests'],
@@ -138,28 +128,16 @@ function focusInfo() {
   return { key: focus, label: s.label, note: s.caveat || '', citywideOnly: s.citywide_only };
 }
 
-// ── two co-headline cards ──
-// The cards are the decoupled "where things stand now" header — always the latest month, never the
-// scrubber window (plan D4/D5). One authoritative verdict (12-mo trend) + a subordinate row of
-// momentum chips at 1/3/12-mo horizons, each goal-colored (short ones aren't season-adjusted).
-function momentumChips(key, series, idx) {
-  const horizons = [['1 mo', 1], ['3 mo', 3], ['1 yr', 12]];
-  return `<span class="period-changes"><span class="change-label">Compared with the previous period</span><span class="scard__chips">` + horizons.map(([lab, n]) => {
-    const pct = momentumN(series, idx, n);
-    const tip = n < 12 ? ' title="recent momentum — not season-adjusted"' : ' title="12-mo trend — season-neutral"';
-    return `<span class="chip ${dirClass(key, pct)}"${tip}><span class="chip__h">${lab}</span> ${fmtPct(pct)}</span>`;
-  }).join('') + `</span></span>`;
-}
 function summaryCard(key, label, accent) {
-  const idx = evalIdx(key), series = seriesFor(key, active), cur = series[idx], v = verdict(key, series, idx);
+  const idx = evalIdx(key), series = seriesFor(key, active), cur = series[idx];
   const arrow = sig(key).goal === 'up' ? '↑ want up' : '↓ want down';
   return `<button class="scard ${focus === key ? 'is-focused' : ''}" data-focus="${key}" style="--accent:${accent}">
     <span class="scard__label">${label} <small class="scard__goal">${arrow}</small></span>
     <span class="scard__num">${cur.toLocaleString()}<small>${prettyMonth(AGG.months[idx])}</small></span>
-    <span class="verdict ${v.cls}">${v.label}${v.pct != null ? ` · 12-mo ${fmtPct(v.pct)}` : ''}</span>
+    ${trendBadge(series, AGG.months, idx, sig(key).goal === 'up')}
     <span class="scard__comparisons">
       ${yearTags(AGG, locations, key, active, todFilter)}
-      ${momentumChips(key, series, idx)}
+      ${previousPeriodChips(series, AGG.months, idx, sig(key).goal === 'up')}
     </span>
   </button>`;
 }
@@ -183,57 +161,38 @@ function renderSummary() {
 // Mirrors the headline-card format for the FOCUSED signal but at citywide scope — the macro picture
 // the district cards drill into. Replaces the old per-district "vs last month/year/typical" strip,
 // whose comparisons now live on the card pills (plan: cards decoupled, citywide gets its own slot).
-function renderCitywide(key) {
+function renderCitywide(key, city, shares) {
   const card = $('#citywide-card');
-  // On a Citywide page the focused headline card already shows this exact number, so the context
-  // card would only restate it — hide it (CW-1). It still earns its place on single-district views,
-  // where it's the macro backdrop the district headline drills into.
+  // Citywide already has the same headline count.
   if (isCitywide(active)) { card.hidden = true; card.innerHTML = ''; return; }
   card.hidden = false;
-  const cwOnly = sig(key).citywide_only;
-  const city = seriesBlock(sig(key)).Citywide;
   const idx = evalIdx(key);
-  const cur = city[idx];
-  let shareLine = '';
-  if (!cwOnly && !isCitywide(active)) {
-    const dseries = seriesFor(key, active);
-    const shareNow = city[idx] ? dseries[idx] / city[idx] : null;
-    let d = 0, c = 0;
-    for (let i = 0; i <= idx; i++) { d += dseries[i]; c += city[i]; }
-    const shareAvg = c ? d / c : null;
-    shareLine = `<span class="cw__share">${active} is <strong>${shareNow != null ? Math.round(shareNow * 100) + '%' : '—'}</strong> ` +
-      `of citywide <small>(typically ${shareAvg != null ? Math.round(shareAvg * 100) + '%' : '—'})</small></span>`;
-  }
+  const noun = key === 'dealer_arrests' ? 'dealer arrests' : 'dispatch records';
   card.innerHTML = `
     <span class="cw__label">Citywide · ${sig(key).label}</span>
-    <span class="cw__num">${cur.toLocaleString()}<small>${prettyMonth(AGG.months[idx])}</small></span>
-    ${momentumChips(key, city, idx)}
-    ${shareLine}`;
+    <span class="cw__num">${city[idx].toLocaleString()}<small>${prettyMonth(AGG.months[idx])}</small></span>
+    ${previousPeriodChips(city, AGG.months, idx, sig(key).goal === 'up')}
+    ${shares ? shareSummary(active, shares, noun) : ''}`;
+  wireFootnotes('#citywide-card .cw__share a');
 }
 
 // ── focused chart ──
-function chartCoverage() {
-  const key = focus;
-  const { win } = periods;
-  const spans = [period(...periods.selected)];
-  if (win.lo >= 12) spans.push(period(AGG.months[win.lo-12], AGG.months[win.hi-12]));
-  placeCoverage($('#chart-note'), coverage(locations, key, active, spans, todFilter, focusInfo().label));
-}
-
 function renderFocusChart() {
-  chartCoverage();
   const fi = focusInfo();
   const series = fi.citywideOnly ? seriesBlock(sig(fi.key)).Citywide : seriesFor(fi.key, active);
   const city = seriesBlock(sig(fi.key)).Citywide;
   const months = AGG.months, partialIdx = months.indexOf(AGG.current_partial_month);
-  const maxD = Math.max(1, ...series), maxC = Math.max(1, ...city);
+  const citywide = fi.citywideOnly || isCitywide(active) ? null : citywideOverlay(active, series, city);
+  const shares = citywide && districtShares(months, series, city, evalIdx(fi.key));
+  const key = fi.key;
+  chartCoverage($('#chart-note'), locations, key, active, periods, todFilter, fi.label, citywide, shares);
   const unsettledFromIdx = sig(fi.key).settles ? monthIndex(AGG, AGG.latest_settled_month) + 1 : undefined;
   renderChart($('#chart'), {
     months, values: series, partialIdx, unsettledFromIdx,
     overlays: {
       trend: trailing12Line(series),
       priorYear: priorYearLine(series),
-      citywideScaled: (fi.citywideOnly || isCitywide(active)) ? null : city.map(v => v * (maxD / maxC)),
+      citywide,
     },
     noun: sig(fi.key).axis === 'enforcement' ? 'arrest' : 'report',
     ...periods.chartOptions(),
@@ -241,7 +200,7 @@ function renderFocusChart() {
   let note = fi.note || '';
   if (sig(fi.key).excluded_from_trend) note = '⚠ Excluded from the trend read. ' + note;
   $('#chart-note').textContent = note;
-  renderCitywide(fi.key);
+  renderCitywide(fi.key, city, shares);
 }
 
 function buildChartSelector() {
@@ -314,7 +273,7 @@ function renderComposition() {
   const spans = [period(months[idx])];
   if (idx >= 12) spans.push(period(months[idx - 12]));
   spans.push(period(months[0], months[idx]));
-  placeCoverage($('.offense-data > summary'), series.map(({ key, label }) =>
+  placeCoverage($('#offense-history .offense-data > summary'), series.map(({ key, label }) =>
     coverage(locations, key, dist, spans, todFilter, label, sig(key).caveat)
   ).join(''));
   $('#composition-table').innerHTML = `<table>
@@ -340,11 +299,8 @@ async function renderMap() {
              || sigMeta.district_monthly;
   setTodFilter(todFilter);   // cell-details breakdown honors the same filter
   const classified = classifyCells(transitionData[mapSignal], dm, w, b, knobs, monthlyKey);
-  const counts = renderCells(classified, active, visibleCats, periods);
-  placeCoverage($('#map'), coverage(locations, mapSignal, active,
-    [period(...periods.selected), period(...periods.comparison)],
-    todFilter, 'Block map inputs',
-    'These are all inputs before hotspot thresholds. Estimated locations contribute to block counts only. Individual details use source coordinates.'));
+  const showComparison = hotspotCoverage($('#map'), locations, mapSignal, active, periods, todFilter, dm);
+  const counts = renderCells(classified, active, visibleCats, periods, showComparison);
   setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell report breakdown
   $('#map-legend').innerHTML = Object.entries(CATEGORY).map(([k, m]) => `
     <button class="legend-item ${visibleCats.has(k) ? '' : 'is-off'}" data-cat="${k}"
@@ -423,6 +379,31 @@ function renderDistrict() {
   renderComposition();
   renderMap();
   setupRecentActivity();
+  setupPublicActivity();
+}
+
+// Only load the street geometry when the reader approaches this section.
+function setupPublicActivity() {
+  const panel = $('#sf311-panel');
+  async function start() {
+    try {
+      const { initPublicMap } = await import('./public-drug-map.js');
+      await initPublicMap(active, publicFilters, syncUrl, GEO);
+      $('#sf311-status').hidden = true;
+    } catch (error) {
+      $('#sf311-map').hidden = true;
+      $('#sf311-status').classList.remove('is-loading');
+      $('#sf311-status').textContent = 'The 311 map could not load. The other maps use separate data.';
+      console.warn('311 activity map unavailable', error);
+    }
+  }
+  if (!('IntersectionObserver' in window)) return start();
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    start();
+  }, { rootMargin: '400px' });
+  observer.observe(panel);
 }
 
 // Lazy-init the evergreen recent-activity section (live DataSF query) the first time it scrolls
@@ -459,7 +440,7 @@ function setupRecentActivity() {
 // ── methodology (D5 / D7 / D9) ──
 function renderMethodology() {
   const s = PROV.signals;
-  const q = url => `<a href="${url}" target="_blank" rel="noopener">eligible citywide query ↗</a>`;
+  const q = url => `<a href="${url}" target="_blank" rel="noopener">${citywideCountLabel} ↗</a> (by month)`;
   const scoped = p => p.query_url;
   const row = (key, why) => {
     const p = s[key];
@@ -468,11 +449,10 @@ function renderMethodology() {
   };
   const scopeLead = method(locations);
   document.getElementById('methodology-body').innerHTML = `
-    <p class="meth-lead">Every signal names its dataset and links a runnable Socrata query, so each number
-      ties back to source data.</p>
+    <p class="meth-lead">The links below show monthly citywide counts from SF OpenData before location checks.</p>
     ${scopeLead}
 
-    <h3>The two headline metrics</h3>
+    <h3>Which reports count toward each goal?</h3>
     <ul class="meth-list">
       ${row('cfs_drug', AGG.signals.cfs_drug.caveat)}
       ${row('dealer_arrests', AGG.signals.dealer_arrests.caveat)}
@@ -487,12 +467,13 @@ function renderMethodology() {
     <p class="meth-caveat">SFPD incident reports (<code>wg3w-h783</code>) list the offense police recorded.
       They don’t show whether the District Attorney filed charges.</p>
 
-    <h3>Removed entirely — needle / syringe reports</h3>
+    <h3>Why are 311 needle and syringe reports excluded?</h3>
     <ul class="meth-list meth-list--out">
-      <li><strong>Needle / syringe 311 reports</strong> — excluded because changes in how drugs are used can affect syringe reports independently of overall drug activity.
+      <li>Changes in how people use drugs can affect how many needles people report, even if overall drug use stays the same.
         <br><small>SF 311 Cases (<code>vw6y-z8j6</code>)${s.needles ? ` · ${q(s.needles.query_url)}` : ''}</small></li>
     </ul>
 
+    ${ratingMethod}
     ${hotspotMethod(TMETA.knobs)}
     ${recentActivityMethod}
     <p>The map uses the same drug-related dispatch criteria as the headline count.
@@ -503,13 +484,14 @@ function renderMethodology() {
     <p>Day and Night apply to the headline counts, historical charts and hotspot map.
       The hotspot map compares each block with its district over the same hours.
       The live map under “Most recent activity” has separate controls for weeks and hours.</p>
-    <p><strong>Day (6am–8pm, 14 hours)</strong> covers four more hours than
-      <strong>Night (8pm–6am, 10 hours)</strong>. A higher daytime total can reflect
+    <p><strong>Day</strong> runs from 6am to 8pm. <strong>Night</strong> runs from 8pm to 6am.
+      Day covers four more hours than Night. A higher daytime total can reflect
       those extra hours. To see how daytime activity changed, compare Day across periods.
       To see the daytime and nighttime shares at each block, choose “Day vs night” on the hotspot map.</p>
 
-    <p class="meth-foot">${PROV.settle_note}<br>Data current to ${PROV.generated}. History from
-      ${PROV.history_start}. Seasonality-aware, observational (not causal).</p>`;
+    <h3>Dates and comparisons</h3>
+    <p class="meth-foot">${PROV.settle_note}<br>Records start on ${PROV.history_start}.
+      The dashboard data was retrieved on ${PROV.generated}. The trends alone cannot show what caused a change.</p>`;
 }
 
 // ── boot ──
@@ -520,8 +502,8 @@ async function main() {
     if (locations.generated !== AGG.generated) throw Error('Inconsistent build dates');
     GEO = await fetch('./data/police_districts.geojson').then(r => r.json());
     $('#data-asof').textContent =
-      `Data current to ${AGG.generated} · drug reports evaluate ${prettyMonth(AGG.latest_complete_month)}, ` +
-      `arrests evaluate ${prettyMonth(AGG.latest_settled_month)} (latest settled)`;
+      `Data retrieved ${AGG.generated} · Monthly comparisons through ${prettyMonth(AGG.latest_complete_month)} for dispatch records ` +
+      `and ${prettyMonth(AGG.latest_settled_month)} for dealer arrests`;
     periods = setupHotspotPeriods(AGG, TMETA, () => {
       renderFocusChart();
       renderMap();

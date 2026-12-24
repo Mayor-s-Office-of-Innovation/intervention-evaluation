@@ -75,6 +75,7 @@ export function reconcile(data, key, district, [start,end], filter) {
     hsoc: inputs.every(m => m.history[0]?.[13]) ? hsoc : null };
 }
 
+export const citywideCountLabel = 'Citywide count before location checks';
 const link = (url,label) => `<a target="_blank" rel="noopener" href="${url}">${label}&nbsp;↗</a>`;
 export function inputUrl(metric, [start,end], filter, rows=false) {
   const { date, dataset, count, where } = metric;
@@ -113,7 +114,7 @@ export function method(data, { geographyOnly = false } = {}) {
 
 const fmt = n => n.toLocaleString('en-US');
 const callTypes = { cfs_homeless: 'Homeless Complaint', cfs_sitlie: 'Sit/Lie Enforcement' };
-export function coverage(data,key,district,ranges,filter,label='',note='',{ inMethodology = false, breakdown = '' } = {}) {
+export function coverage(data,key,district,ranges,filter,label='',note='',{ inMethodology = false, breakdown = '', id = '' } = {}) {
   const cutoff = metricInputs(data, key)[0].end;
   ranges = ranges.map(([a,b]) => [a,b < cutoff ? b : cutoff]);
   const results = ranges.map(span => reconcile(data,key,district,span,filter));
@@ -124,9 +125,9 @@ export function coverage(data,key,district,ranges,filter,label='',note='',{ inMe
     const verify = r.inputs.map(m => {
       const name = inMethodology && m.source === 'encampment'
         ? 'Both 311 categories' : callTypes[m.source] ?? m.source.replaceAll('_',' ');
-      const count = link(inputUrl(m,ranges[i],filter),inMethodology ? 'Citywide count before location checks' : m.dataset+' eligible');
+      const count = link(inputUrl(m,ranges[i],filter),citywideCountLabel);
       const records = link(inputUrl(m,ranges[i],filter,true),inMethodology ? 'View up to 50,000 records' : 'source rows (first 50,000)');
-      return `${name} · snapshot ${m.retrieved.slice(0,10)} · ${count} · ${records}`;
+      return `${name}${inMethodology ? '' : ' · ' + m.dataset} · snapshot ${m.retrieved.slice(0,10)} · ${count} · ${records}`;
     }).join('<br>');
     const city = r.eligible ? ` (${(100*r.included/r.eligible).toFixed(1)}%)` : '';
     return `<li><strong>${start} – ${last}</strong> · ${district} ${fmt(r.count-r.inferred)} from source coordinates
@@ -140,7 +141,7 @@ export function coverage(data,key,district,ranges,filter,label='',note='',{ inMe
   const summary = inMethodology
     ? `<span><strong>${title}</strong><br>Excluded citywide · ${excluded}</span>`
     : `${title} · Excluded citywide (${ranges[0][0]} – ${shiftDay(ranges[0][1],-1)}) · ${excluded} · How this figure is calculated`;
-  return `<details class="location-coverage">
+  return `<details class="location-coverage"${id ? ` id="${id}"` : ''}>
     <summary>${summary}</summary>
     ${breakdown}
     <p>${inMethodology ? 'Report counts' : 'Derived'} · ${district} · refreshed ${data.generated}. ${note}</p>

@@ -214,6 +214,7 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .chart-legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; margin-top: .55rem; padding-left: 2px; }
 .cl-item { display: inline-flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--muted); }
 .chart-host svg.cl-sw { width: 22px; flex: none; }
+.chart-scale-note { display: block; margin-top: .55rem; }
 .chart-tip {
   position: absolute; pointer-events: none; z-index: 5; transform: translate(-50%, -100%);
   background: var(--surface); color: var(--text); border: 1px solid var(--c-line); border-radius: 8px;

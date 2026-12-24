@@ -1,4 +1,5 @@
 import { reconcile, shiftDay } from './locations.js';
+import { changeMagnitude } from './percent-change.js';
 import { isSmallCount, MIN_COMPARISON_COUNT, yearRanges } from './report-changes.js';
 
 const format = n => n.toLocaleString('en-US');
@@ -13,8 +14,8 @@ function dates([start, end], index) {
 
 function change(prior, current) {
   if (prior === 0) return `${format(current)} vs 0`;
-  const pct = Math.round(((current - prior) / prior) * 100);
-  return `${isSmallCount(prior) ? '~' : ''}${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct)}%`;
+  const pct = (current - prior) / prior;
+  return `${isSmallCount(prior) ? '~' : ''}${pct > 0 ? '+' : pct < 0 ? '−' : ''}${changeMagnitude(pct)}`;
 }
 
 function delta(n, label) {

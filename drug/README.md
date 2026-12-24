@@ -23,7 +23,11 @@ Beyond the two cards:
   three complete months, and the comparison must end before the selected period starts.
   A [cooled block](../docs/hotspot-cooling.md) must have fewer reports per month than before
   and fall more than 35% below the rate implied by its district’s change.
-  The headline cards and recent activity map keep their own dates.
+  The headline cards, recent activity map and SF311 map keep their own dates.
+- **311 reports of public drug activity** — each SF311 case marked `public_drug_activity`
+  counts once. The [map notes](../docs/public-drug-activity.md) cover district assignment,
+  exclusions, hexagons, day counts and how to reproduce the numbers. This separate
+  view sits immediately above **Behind the arrest count**.
 - **Needles** (`needles`) — shown **citywide only and excluded from the trend read** (route shift from
   injection to fentanyl smoking; plan D5), with a visible caveat.
 
@@ -33,12 +37,13 @@ many people were booked, whether prosecutors filed charges or whether street con
 ## Sharing a comparison
 
 Copy the address bar link. It carries the district, selected chart, Day or Night
-filter, hotspot comparison dates and any pinned hotspot. The map always uses
+filter, hotspot comparison dates and any pinned hotspot. The hotspot map always uses
 drug-related dispatch records, even when the chart shows dealer arrests.
 
 **Most recent activity** has separate controls. The same link saves the number
 of weeks and selected hours. The live window ends at the latest matching
 DataSF record, so reopening the link later can show different dates and totals.
+The SF311 map saves its own area, period and measure when any of those controls change.
 See the [sharing and verification notes](../docs/drug-shared-links.md).
 
 ## Launch the dashboard
@@ -66,7 +71,11 @@ python3 02_assign.py      # point-in-polygon → police district
 python3 03_rollup.py      # aggregates.json + provenance.json + locations.json
 python3 04_transitions.py # hot/cold displacement cells (cfs_drug)
 python3 05_markers.py     # individual-report markers for zoom-in (cfs_drug)
+node 06_public_drug_activity.mjs  # separate SF311 cases through yesterday in San Francisco
 ```
+
+The SF311 map uses a local street and park layer. Run `node 06_public_drug_activity.mjs --basemap`
+from the same directory to update that layer when the reference geography changes.
 
 **Two freshness rules:** dispatch records and 311 needle reports are creation-stamped (only the in-progress
 month is partial). SFPD incident reports settle on supervisor approval — but for drug arrests the measured lag

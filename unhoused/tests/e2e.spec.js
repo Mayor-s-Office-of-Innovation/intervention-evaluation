@@ -1,4 +1,5 @@
 import { test, expect } from '../../tests/e2e-base.js';
+import { expectCitywideLine } from '../../tests/chart-citywide.js';
 import { expectMapWindow, checkHotspotPeriods } from '../../tests/map-window.js';
 
 const DISTRICTS = ['northern', 'mission', 'tenderloin', 'central'];
@@ -30,6 +31,21 @@ test('four district pages: two success cards, one chart, HSOC response block, ma
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('citywide line follows the combined, encampment-only and dispatch counts and selected hours', async ({ page }) => {
+  await page.goto(url('mission'));
+  const agg = await (await page.request.get('/unhoused/data/aggregates.json')).json();
+  const latest = agg.months.indexOf(agg.latest_complete_month);
+  const calls = agg.groups.cfs_presence;
+  const combined = area => agg.signals.encampment.series[area].map((v, i) => v + calls.series[area][i]);
+  await expectCitywideLine(page, 'Mission', { Mission: combined('Mission'), Citywide: combined('Citywide') }, latest);
+  await page.locator('#chart-selector [data-f="encampment"]').click();
+  await page.locator('#enc-only-toggle').click();
+  await expectCitywideLine(page, 'Mission', agg.signals.encampment_only.series, latest);
+  await page.locator('#chart-selector [data-f="cfs_presence"]').click();
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  await expectCitywideLine(page, 'Mission', calls.series_tod.night, latest);
+});
+
 test('#citywide opens a first-class citywide focus (cards, whole-city map, no recent-activity)', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto(url('citywide'), { waitUntil: 'networkidle' });
@@ -44,6 +60,7 @@ test('#citywide opens a first-class citywide focus (cards, whole-city map, no re
   // CW-1: the "Citywide · …" context card is hidden here — the focused headline card already shows
   // this exact citywide number (it stays on single-district views as the macro backdrop).
   await expect(page.locator('#citywide-card')).toBeHidden();
+  await expect(page.locator('#chart .line-citywide, .chart-scale-note, .citywide-scale')).toHaveCount(0);
 
   // Citywide isn't district-normalized — the map note says so, and the recent-activity map is hidden.
   await expect(page.locator('#map-note')).toContainText(/its own district/i);
@@ -101,6 +118,102 @@ test('encampment-only toggle re-renders the focused chart', async ({ page }) => 
   await page.locator('#enc-only-toggle').click();
   await page.waitForTimeout(250);
   await expect(page.locator('#chart-note')).not.toHaveText(before);
+});
+
+test('a shared Central link preserves Night on the cards, chart, HSOC and hotspot map', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto(url('central'));
+  const day = page.locator('#tod-controls [data-tod="day"]');
+  const night = page.locator('#tod-controls [data-tod="night"]');
+  const tag = page.locator('[data-signal="encampment"] .year-tag').last();
+  const before = await tag.getAttribute('title');
+  const historyLength = await page.evaluate(() => history.length);
+  await day.click();
+  await expect(tag).not.toHaveAttribute('title', before);
+  const shared = page.url();
+  expect(new URL(shared).searchParams.get('tod')).toBe('night');
+  expect(new URL(shared).hash).toBe('#central');
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  const snapshot = () => page.locator('#summary-cards, #citywide-card, #hsoc-block, #chart .chart-bar')
+    .evaluateAll(nodes => nodes.map(el => el.getAttribute('height') ?? el.textContent));
+  const selected = await snapshot();
+  const comparison = await tag.getAttribute('title');
+  await page.goto('about:blank');
+  await page.goto(shared);
+  await expect(day).toHaveAttribute('aria-pressed', 'false');
+  await expect(night).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.tod-filter__hint')).toContainText('showing night only');
+  await expect(tag).toHaveAttribute('title', comparison);
+  await expect(page.locator('#counts-311 summary').first()).toContainText('night');
+  await expect(page.locator('wa-card:defined #chart > svg')).toBeVisible();
+  expect(await snapshot()).toEqual(selected);
+  await expectMapWindow(page, { dashboard: 'unhoused', signal: 'encampment', district: 'Central', preset: 'lurie', tod: 'night' });
+  await night.click(); // The sole active period cannot be deselected.
+  await expect(page).toHaveURL(shared);
+  await day.click();
+  await expect(page).toHaveURL(url('central'));
+  await expect(tag).toHaveAttribute('title', before);
+  expect(errors).toEqual([]);
+});
+
+test('Day, map hours and a pinned block survive together until split view clears both filters', async ({ page }) => {
+  await page.goto(url('mission'));
+  const params = () => new URL(page.url()).searchParams;
+  await page.locator('#tod-controls [data-tod="night"]').click();
+  await page.locator('#hotspot-periods [data-preset="3mo"]').click();
+  await page.locator('#hotspot-periods [data-compare="previous"]').click();
+  const map = { dashboard: 'unhoused', signal: 'encampment', district: 'Mission', preset: '3mo', compare: 'previous' };
+  await expectMapWindow(page, { ...map, tod: 'day' });
+  for (const hour of ['night', 'morning']) {
+    await page.locator(`#map-tod-filter [data-tod="${hour}"]`).click();
+  }
+  const counts = await page.locator('.legend-count').allTextContents();
+  await page.evaluate(() => {
+    const layers = [];
+    window.__map.eachLayer(layer => { if (layer instanceof window.L.CircleMarker) layers.push(layer); });
+    layers[0].openPopup();
+  });
+  const table = page.locator('#map .leaflet-popup-content .block-rates');
+  const rates = await table.innerText();
+  const pinned = params().get('cl');
+  expect(pinned).toBeTruthy();
+  expect(params().get('tod')).toBe('day');
+  expect(params().get('mapTod')).toBe('morning,night');
+  await page.reload();
+  await expect(table).toHaveText(rates, { useInnerText: true });
+  expect(params().get('cl')).toBe(pinned);
+  await expect(page.locator('#tod-controls .is-active')).toHaveAttribute('data-tod', 'day');
+  await expect(page.locator('#map-tod-filter [aria-pressed="true"]')).toHaveText(['Morning', 'Night']);
+  await expect(page.locator('.legend-count')).toHaveText(counts);
+  await page.evaluate(() => window.__map.closePopup());
+  await expect(page).not.toHaveURL(/[?&]cl=/);
+  expect(params().get('tod')).toBe('day');
+  expect(params().get('mapTod')).toBe('morning,night');
+  await page.locator('#map-tod-filter [data-tod-all]').click();
+  expect(params().has('mapTod')).toBe(false);
+  await expectMapWindow(page, { ...map, tod: 'day' });
+  await page.locator('#map-tod-filter [data-tod="night"]').click();
+  await page.locator('#map-view-toggle [data-v="split"]').click();
+  expect(params().has('tod')).toBe(false);
+  expect(params().has('mapTod')).toBe(false);
+  expect(params().get('compare')).toBe('previous');
+  await expect(page.locator('#tod-controls [aria-pressed="true"]')).toHaveCount(2);
+  await expect(page.locator('#map-tod-filter .is-active')).toHaveText('All');
+});
+
+test('unknown time filters fall back to both periods and no map override', async ({ page }) => {
+  await page.goto('/unhoused/?tod=late&mapTod=night,constructor&sig=cfs_presence#citywide');
+  await expect(page.locator('#tod-controls [aria-pressed="true"]')).toHaveCount(2);
+  await expect(page.locator('#map-tod-filter .is-active')).toHaveText('All');
+  await expect(page.locator('#map-controls .is-active')).toHaveAttribute('data-s','cfs_presence');
+  await expect(page.locator('.legend-count')).toHaveCount(3);
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  expect(new URL(page.url()).searchParams.get('tod')).toBe('night');
+  await page.reload();
+  await expect(page.locator('#tod-controls [data-tod="day"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#tod-controls [data-tod="night"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#map-controls .is-active')).toHaveAttribute('data-s', 'cfs_presence');
+  expect(new URL(page.url()).searchParams.has('mapTod')).toBe(false);
 });
 
 test('transition map signal toggle (encampment / 911) works', async ({ page }) => {
@@ -383,6 +496,16 @@ test('location breakdown tracks the selected metric, districts and map hour filt
   await page.locator('.map-tod-chip[data-tod="morning"]').click();
   const map = page.locator('#map + .coverage-notes details');
   await expect(map.locator('summary')).toContainText('morning');
+  const meta = await (await page.request.get('/unhoused/data/transitions/_meta.json')).json();
+  const morning = meta.signals.encampment.district_monthly_tod.morning.Tenderloin;
+  const rate = (a, b) => {
+    const rows = morning.slice(meta.months.indexOf(a), meta.months.indexOf(b) + 1);
+    return (rows.reduce((s,n) => s + n, 0) / rows.length).toFixed(1) + '/mo';
+  };
+  const agg = await (await page.request.get('/unhoused/data/aggregates.json')).json();
+  await expect(map.locator('.hotspot-comparison td small')).toHaveText([
+    rate(...meta.pre_window), rate(meta.lurie_month, agg.latest_complete_month),
+  ]);
   await expect(map.locator('li')).toHaveCount(2);
   expect(await query(map)).toMatch(/date_extract_hh.*>= 6.*< 12/);
   expect(await query(map)).toContain('General Request');

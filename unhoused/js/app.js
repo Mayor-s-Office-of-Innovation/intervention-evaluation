@@ -1,5 +1,6 @@
 import { withYearRanges, yearNote, yearTags } from '../../shared/report-changes.js';
 import { dispatchBreakdown } from '../../shared/dispatch.js';
+import { chartCoverage, districtShares, shareSummary } from '../../shared/district-share.js';
 import { coverage, reconcile, placeCoverage, period, comparisons, method, loadLocations, wireFootnotes } from '../../shared/locations.js';
 let locations;
 // ──────────────────────────────────────────────────────────────────────
@@ -11,16 +12,19 @@ let locations;
 // Plus the interactive transition map (D11/D12) and the methodology footnote (D7).
 // ──────────────────────────────────────────────────────────────────────
 import { loadAggregates, loadProvenance, loadTransitionMeta, loadTransitions, loadMarkers } from '../../shared/data.js';
-import { renderChart } from '../../shared/chart.js';
+import { citywideOverlay, renderChart } from '../../shared/chart.js';
 import {
-  monthIndex, prettyMonth, trend12, trailing12Line, priorYearLine, fmtPct, momentumN,
+  monthIndex, prettyMonth, trailing12Line, priorYearLine, periodComparison,
 } from '../../shared/rollup.js';
+import { previousPeriodChips, trendBadge, ratingMethod } from '../../shared/period-comparisons.js';
+import { trendDirection, fmtPct } from '../../shared/percent-change.js';
 import {
   CATEGORY, focusDistrict, renderCells, setMarkers,
   onMapState, notifyState, queueRestore, restoreMapView, setTodFilter,
   TIME_BUCKETS, setMapTodFilter, setSplitView, getSplitView,
 } from '../../shared/transition-map.js';
 import { classifyCells } from '../../shared/classify.js';
+import { hotspotCoverage } from '../../shared/hotspot-chart.js';
 import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
 import { initRecentActivity, recentActivityMethod } from '../../shared/recent-activity.js';
@@ -45,14 +49,22 @@ const RECENT_SIGNALS = [
 
 const $ = sel => document.querySelector(sel);
 
-// ── deep-linkable map state (query string; the district stays in the hash) ──
+// ── shared historical filters and map state (district stays in the hash) ──
 // Written with replaceState so panning/zooming/opening cell popups never piles up Back-button history,
 // but the URL is always shareable. Only the zoom and center require a pinned block.
-let pendingRestore = null;   // a parsed {center,zoom,sig,cell} to apply on first map render
+let pendingRestore = null;   // a parsed {center,zoom,cell} to apply on first map render
 let lastMapState = null;
 function parseUrlParams() {
   const p = new URLSearchParams(location.search);
-  const out = { map: null, signal: p.get('sig') };
+  const tod = p.get('tod');
+  // The map's four buckets override the page hours for hotspots only.
+  // Map Night starts at 10pm, while page Night starts at 8pm.
+  const buckets = p.get('mapTod')?.split(',');
+  const out = {
+    tod: tod === 'day' || tod === 'night' ? tod : 'both',
+    mapTod: buckets?.every(key => Object.hasOwn(TIME_BUCKETS, key)) ? new Set(buckets) : null,
+    map: null, signal: p.get('sig'),
+  };
   if (p.has('z') && p.has('ll')) {
     const [lat, lng] = (p.get('ll') || '').split(',').map(Number);
     const zoom = parseInt(p.get('z'), 10);
@@ -61,10 +73,12 @@ function parseUrlParams() {
   }
   return out;
 }
-// One writer for both the analysis window (w=startYM_endYM) and the pinned-cell map view (z/ll/sig/cl).
+// Keep the filters when dates, map signal or a pinned block change.
 function syncUrl() {
   const p = new URLSearchParams();
   periods.write(p);
+  if (todFilter !== 'both') p.set('tod', todFilter);
+  if (mapTodFilter) p.set('mapTod', Object.keys(TIME_BUCKETS).filter(k => mapTodFilter.has(k)).join(','));
   if (lastMapState || mapSignal !== 'encampment') p.set('sig', mapSignal);
   if (lastMapState) {
     p.set('z', String(lastMapState.zoom));
@@ -104,16 +118,6 @@ const groupSeries = (gKey, dist) => seriesBlock(AGG.groups[gKey])[dist];
 // This sum counts records. A 311 request and a dispatch can concern the same situation.
 const aggSeries = dist => seriesFor('encampment', dist).map((v, i) => v + groupSeries('cfs_presence', dist)[i]);
 
-// verdict: lower is better for presence signals
-function verdict(series, idx) {
-  const t = trend12(series, idx);
-  if (!t || t.pct == null) return { label: 'Not enough history', cls: 'verdict-flat', pct: null };
-  if (t.pct > 0.05) return { label: 'Worsening', cls: 'verdict-bad', pct: t.pct };
-  if (t.pct < -0.05) return { label: 'Improving', cls: 'verdict-good', pct: t.pct };
-  return { label: 'Little change', cls: 'verdict-flat', pct: t.pct };
-}
-const dirClass = x => (x == null ? 'delta-flat' : x < -0.005 ? 'delta-good' : x > 0.005 ? 'delta-bad' : 'delta-flat');
-
 // What the focused chart shows.
 function focusInfo() {
   if (focus === 'aggregate') return {
@@ -128,26 +132,15 @@ function focusInfo() {
   return { series: d => seriesFor(k, d), label: AGG.signals[k].label, breaks: AGG.signals[k].breaks, note: AGG.signals[k].caveat };
 }
 
-// ── top: two compact success cards ──
-// Decoupled "where things stand now" header — always the latest month, never the scrubber window.
-// One verdict (12-mo trend) + a subordinate row of 1/3/12-mo momentum chips (presence: down = good).
-function momentumChips(series, idx) {
-  const horizons = [['1 mo', 1], ['3 mo', 3], ['1 yr', 12]];
-  return `<span class="period-changes"><span class="change-label">Compared with the previous period</span><span class="scard__chips">` + horizons.map(([lab, n]) => {
-    const pct = momentumN(series, idx, n);
-    const tip = n < 12 ? ' title="recent momentum — not season-adjusted"' : ' title="12-mo trend — season-neutral"';
-    return `<span class="chip ${dirClass(pct)}"${tip}><span class="chip__h">${lab}</span> ${fmtPct(pct)}</span>`;
-  }).join('') + `</span></span>`;
-}
 function summaryCard(focusKey, label, series, accent) {
-  const idx = lastIdx(), cur = series[idx], v = verdict(series, idx);
+  const idx = lastIdx(), cur = series[idx];
   return `<button class="scard ${focus === focusKey ? 'is-focused' : ''}" data-focus="${focusKey}" style="--accent:${accent}">
     <span class="scard__label">${label}</span>
     <span class="scard__num">${cur.toLocaleString()}<small>${prettyMonth(AGG.latest_complete_month)}</small></span>
-    <span class="verdict ${v.cls}">${v.label}${v.pct != null ? ` · 12-mo ${fmtPct(v.pct)}` : ''}</span>
+    ${trendBadge(series, AGG.months, idx)}
     <span class="scard__comparisons">
       ${yearTags(AGG, locations, focusKey, active, todFilter)}
-      ${momentumChips(series, idx)}
+      ${previousPeriodChips(series, AGG.months, idx)}
     </span>
   </button>`;
 }
@@ -195,58 +188,42 @@ function updateEncBreakdown() {
 // Mirrors the headline-card format for the FOCUSED series but at citywide scope — the macro picture the
 // district cards drill into. Replaces the old per-district "vs last month/year/typical" detail strip,
 // whose comparisons now live on the card pills.
-function renderCitywide(fi) {
+function renderCitywide(fi, city, shares) {
   const card = $('#citywide-card');
-  // On a Citywide page the focused headline card already shows this exact number, so the context
-  // card would only restate it — hide it (CW-1). It still earns its place on single-district views.
+  // Citywide already has the same headline count.
   if (isCitywide(active)) { card.hidden = true; card.innerHTML = ''; return; }
   card.hidden = false;
-  const idx = lastIdx(), city = fi.series('Citywide'), dseries = fi.series(active);
-  const cur = city[idx];
-  const shareNow = city[idx] ? dseries[idx] / city[idx] : null;
-  let d = 0, c = 0;
-  for (let i = 0; i <= idx; i++) { d += dseries[i]; c += city[i]; }
-  const shareAvg = c ? d / c : null;
-  // The share line compares the focused district to citywide; under a Citywide focus that's 100% of
-  // itself, so drop it.
-  const shareLine = isCitywide(active) ? '' :
-    `<span class="cw__share">${active} is <strong>${shareNow != null ? Math.round(shareNow * 100) + '%' : '—'}</strong> ` +
-    `of citywide <small>(typically ${shareAvg != null ? Math.round(shareAvg * 100) + '%' : '—'})</small></span>`;
+  const idx = lastIdx();
+  const noun = focus === 'cfs_presence' ? 'dispatch records' : 'reports';
   card.innerHTML = `
     <span class="cw__label">Citywide · ${fi.label}</span>
-    <span class="cw__num">${cur.toLocaleString()}<small>${prettyMonth(AGG.latest_complete_month)}</small></span>
-    ${momentumChips(city, idx)}
-    ${shareLine}`;
+    <span class="cw__num">${city[idx].toLocaleString()}<small>${prettyMonth(AGG.months[idx])}</small></span>
+    ${previousPeriodChips(city, AGG.months, idx)}
+    ${shares ? shareSummary(active, shares, noun) : ''}`;
+  wireFootnotes('#citywide-card .cw__share a');
 }
 
-// ── the focused chart ──
-function chartCoverage() {
-  const key = focus === 'encampment' && encOnly ? 'encampment_only' : focus;
-  const { win } = periods;
-  const spans = [period(...periods.selected)];
-  if (win.lo >= 12) spans.push(period(AGG.months[win.lo-12], AGG.months[win.hi-12]));
-  placeCoverage($('#chart-note'), coverage(locations, key, active, spans, todFilter, focusInfo().label));
-}
-
+// ── focused chart ──
 function renderFocusChart() {
-  chartCoverage();
   const fi = focusInfo();
   const series = fi.series(active), city = fi.series('Citywide');
   const months = AGG.months, partialIdx = months.indexOf(AGG.current_partial_month);
-  const maxD = Math.max(1, ...series), maxC = Math.max(1, ...city);
+  const citywide = isCitywide(active) ? null : citywideOverlay(active, series, city);
+  const shares = citywide && districtShares(months, series, city, lastIdx());
+  const key = focus === 'encampment' && encOnly ? 'encampment_only' : focus;
+  chartCoverage($('#chart-note'), locations, key, active, periods, todFilter, fi.label, citywide, shares);
   renderChart($('#chart'), {
     months, values: series, partialIdx,
     overlays: {
       trend: trailing12Line(series),
       priorYear: priorYearLine(series),
-      // Under a Citywide focus the main series IS the citywide series — no scaled overlay of itself.
-      citywideScaled: isCitywide(active) ? null : city.map(v => v * (maxD / maxC)),
+      citywide,
     },
     breaks: fi.breaks || [], noun: 'report',
     ...periods.chartOptions(),
   });
   $('#chart-note').textContent = fi.note || '';
-  renderCitywide(fi);
+  renderCitywide(fi, city, shares);
 }
 
 function buildChartSelector() {
@@ -269,10 +246,11 @@ function renderHSOC() {
   placeCoverage($('#hsoc-block'), coverage(locations,'hsoc',active,
     comparisons(AGG.months[lastIdx()]),todFilter,'HSOC response'));
   const idx = lastIdx(), hs = seriesFor('hsoc', active);
-  const cur = hs[idx], t = trend12(hs, idx);
-  const encT = trend12(seriesFor('encampment', active), idx);
-  const hsUp = t && t.pct > 0.05, hsDown = t && t.pct < -0.05;
-  const encUp = encT && encT.pct > 0.05, encDown = encT && encT.pct < -0.05;
+  const cur = hs[idx], t = periodComparison(hs, idx, 12);
+  const hsDirection = trendDirection(t?.pct);
+  const encDirection = trendDirection(periodComparison(seriesFor('encampment', active), idx, 12)?.pct);
+  const hsUp = hsDirection > 0, hsDown = hsDirection < 0;
+  const encUp = encDirection > 0, encDown = encDirection < 0;
   let read = 'Response effort to track alongside presence: it’s appropriate for HSOC to rise while encampments are high, but the goal is for both response and presence to fall together over time.';
   if (encUp && (hsUp || !hsDown)) read = 'Encampments are rising and outreach response is keeping pace — the city responding to higher presence. Success would be both falling together over time, not response alone.';
   else if (encDown && hsDown) read = 'Both presence and outreach response are easing — the direction real improvement looks like.';
@@ -365,11 +343,8 @@ async function renderMap() {
     },0) || 0;
     cell.recovered = [inferred(b),inferred(w)];
   }
-  const counts = renderCells(classified, active, visibleCats, periods);
-  placeCoverage($('#map'), coverage(locations, mapSignal, active,
-    [period(...periods.selected), period(...periods.comparison)],
-    mapTodFilter || todFilter, 'Block map inputs',
-    'These are all inputs before hotspot thresholds. Estimated locations contribute to block counts only. Individual details use source coordinates.'));
+  const showComparison = hotspotCoverage($('#map'), locations, mapSignal, active, periods, mapTodFilter || todFilter, dm);
+  const counts = renderCells(classified, active, visibleCats, periods, showComparison);
   setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell report breakdown
   $('#map-legend').innerHTML = Object.entries(CATEGORY).map(([k, m]) => `
     <button class="legend-item ${visibleCats.has(k) ? '' : 'is-off'}" data-cat="${k}"
@@ -406,35 +381,27 @@ function buildMapControls() {
 function buildMapTodFilter() {
   const chips = Object.entries(TIME_BUCKETS).map(([key, { label }]) => {
     const active = mapTodFilter ? mapTodFilter.has(key) : false;
-    return `<button class="map-tod-chip ${active ? 'is-active' : ''}" data-tod="${key}">${label}</button>`;
+    return `<button class="map-tod-chip ${active ? 'is-active' : ''}" data-tod="${key}" aria-pressed="${active}">${label}</button>`;
   }).join('');
 
   $('#map-tod-filter').innerHTML = `
     <span class="map-tod-filter__label">Time of day</span>
-    <button class="map-tod-chip ${!mapTodFilter ? 'is-active' : ''}" data-tod-all>All</button>
+    <button class="map-tod-chip ${!mapTodFilter ? 'is-active' : ''}" data-tod-all aria-pressed="${!mapTodFilter}">All</button>
     ${chips}`;
 
-  $('#map-tod-filter').querySelector('[data-tod-all]').onclick = async () => {
-    mapTodFilter = null;
-    buildMapTodFilter();
-    await renderMap();
-  };
-
-  $('#map-tod-filter').querySelectorAll('[data-tod]').forEach(btn => {
-    btn.onclick = async () => {
+  $('#map-tod-filter').querySelectorAll('.map-tod-chip').forEach(btn => {
+    btn.onclick = () => {
       const key = btn.dataset.tod;
-      if (!mapTodFilter) {
-        mapTodFilter = new Set([key]);
-      } else if (mapTodFilter.has(key)) {
-        mapTodFilter.delete(key);
-        if (!mapTodFilter.size) mapTodFilter = null;
-      } else {
-        mapTodFilter.add(key);
-      }
+      const selected = new Set(mapTodFilter);
+      if (!key) selected.clear();
+      else if (selected.has(key)) selected.delete(key);
+      else selected.add(key);
+      mapTodFilter = selected.size ? selected : null;
       // A granular slice would make the day/night pie contradict marker size → force Combined.
       if (mapTodFilter && getSplitView()) { setSplitView(false); refreshSplitToggle(); }
       buildMapTodFilter();
-      await renderMap();
+      syncUrl();
+      renderMap();
     };
   });
 }
@@ -442,29 +409,34 @@ function buildMapTodFilter() {
 // ── page-level Day/Night filter (plan-time-of-day.md §5) ──
 // Two independent include/exclude chips at the top of the page; ≥1 must stay on. Changing the filter
 // re-renders every viz off the selected day/night slice (cards, citywide, chart, HSOC, map).
-function applyTod() {
-  const on = [...document.querySelectorAll('#tod-controls .tod-toggle')]
-    .filter(b => b.classList.contains('is-active')).map(b => b.dataset.tod);
-  todFilter = on.length === 2 ? 'both' : on[0];
+function renderTodControls() {
+  document.querySelectorAll('#tod-controls .tod-toggle').forEach(btn => {
+    const selected = todFilter === 'both' || todFilter === btn.dataset.tod;
+    btn.classList.toggle('is-active', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  });
+  $('.tod-filter__hint').textContent =
+    `Day 6am–8pm · Night 8pm–6am · showing ${todFilter === 'both' ? 'both' : todFilter + ' only'}`;
+}
+function applyTod(filter) {
+  todFilter = filter;
   // Split markers are a lens on the FULL day/night mix; a day- or night-only filter would make the
   // pie contradict the (filtered) marker size, so exclude → force Combined view. (See plan §guardrails.)
   if (todFilter !== 'both' && getSplitView()) { setSplitView(false); refreshSplitToggle(); }
-  const hint = $('.tod-filter__hint');
-  if (hint) hint.textContent =
-    `Day 6am–8pm · Night 8pm–6am · showing ${todFilter === 'both' ? 'both' : todFilter + ' only'}`;
+  renderTodControls();
+  syncUrl();
   renderSummary();
   renderFocusChart();   // also refreshes the citywide card
   renderHSOC();
   renderMap();
 }
 function wireTodToggles() {
-  const btns = [...document.querySelectorAll('#tod-controls .tod-toggle')];
-  btns.forEach(btn => btn.onclick = () => {
-    const active = btns.filter(b => b.classList.contains('is-active'));
-    if (btn.classList.contains('is-active') && active.length === 1) return;   // keep ≥1 selected
-    btn.classList.toggle('is-active');
-    btn.setAttribute('aria-pressed', btn.classList.contains('is-active'));
-    applyTod();
+  renderTodControls();
+  document.querySelectorAll('#tod-controls .tod-toggle').forEach(btn => btn.onclick = () => {
+    const bucket = btn.dataset.tod;
+    if (todFilter === bucket) return; // Keep at least one selected.
+    const other = bucket === 'day' ? 'night' : 'day';
+    applyTod(todFilter === 'both' ? other : 'both');
   });
 }
 
@@ -472,12 +444,9 @@ function wireTodToggles() {
 // resets the page Day/Night filter to both (keeps marker size and the day/night pie on the same data).
 function enterSplitView(isSplit) {
   if (isSplit) {
-    document.querySelectorAll('#tod-controls .tod-toggle').forEach(b => {
-      b.classList.add('is-active'); b.setAttribute('aria-pressed', 'true');
-    });
     mapTodFilter = null;   // split is a lens on the FULL mix — also clear the granular map filter
     buildMapTodFilter();
-    applyTod();     // recomputes todFilter='both', updates hint, and renderMap() draws split markers
+    applyTod('both');
   } else {
     renderMap();    // back to combined
   }
@@ -542,6 +511,7 @@ function renderMethodology() {
     <p>Needles and syringes alone give no indication of a person’s housing situation.
       SF 311 groups human and animal waste together, so these reports also tell little about who lives at a location.</p>
 
+    ${ratingMethod}
     ${hotspotMethod(TMETA.knobs)}
     ${recentActivityMethod}
     <p>The map uses the same 311 and dispatch categories as the headline counts.
@@ -570,7 +540,9 @@ async function main() {
     });
     const parsed = parseUrlParams();
 
-    // Adopt any deep-linked map state before the first render (signal must be set before the map builds).
+    // Use the shared hours for the first render, including the pinned block.
+    todFilter = parsed.tod;
+    mapTodFilter = parsed.mapTod;
     pendingRestore = parsed.map;
     if (parsed.signal === 'cfs_presence') mapSignal = parsed.signal;
     onMapState(onMapStateChange);

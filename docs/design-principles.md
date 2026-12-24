@@ -42,7 +42,7 @@ resolution. The count cannot tell readers how many people were booked, detained 
 ### Where the breakdown belongs
 
 Keep paraphernalia and other drug offenses as neutral context in **Behind the arrest
-count**, below the hotspot and recent activity maps. Give those series no desired
+count**, below the hotspot, recent activity and SF311 maps. Give those series no desired
 direction, success color or performance rating. Do not present a combined enforcement
 total as evidence of progress.
 

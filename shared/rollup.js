@@ -29,14 +29,6 @@ export function trailing12(series, idx) {
   return s / 12;
 }
 
-/** Direction of the trailing-12mo average vs a year before it (seasonality removed). */
-export function trend12(series, idx) {
-  const now = trailing12(series, idx);
-  const prev = trailing12(series, idx - 12);
-  if (now == null || prev == null || prev === 0) return null;
-  return { now, prev, pct: (now - prev) / prev };
-}
-
 /** A full trailing-12mo average line aligned to the months axis (null before month 12). */
 export function trailing12Line(series) {
   return series.map((_, i) => trailing12(series, i));
@@ -61,17 +53,14 @@ export function sumRange(series, lo, hi) {
   return s;
 }
 
-/**
- * Momentum over horizon n: the trailing-n-month total ending at idx vs the immediately preceding
- * n-month block. One consistent definition for the card's 1/3/12-mo chips (n=12 equals trend12).
- * Short horizons are NOT season-adjusted (the card labels them so); only n=12 is season-neutral.
- */
-export function momentumN(series, idx, n) {
+// Equal-length periods have the same percentage change in totals and in
+// monthly averages. Use integer totals so an exact 5% stays on the boundary.
+export function periodComparison(series, idx, n) {
   const lo = idx - 2 * n + 1;
-  if (lo < 0) return null;                         // not enough history for the prior block
+  if (lo < 0 || idx >= series.length || !series.slice(lo, idx + 1).every(Number.isFinite)) return null;
   const cur = sumRange(series, idx - n + 1, idx);
   const prior = sumRange(series, lo, idx - n);
-  return prior ? (cur - prior) / prior : null;
+  return { cur, prior, pct: prior ? (cur - prior) / prior : null };
 }
 
 /** Total over [lo,hi] vs the same-length window one year earlier (same season). */
@@ -88,5 +77,4 @@ export function windowShare(districtSeries, citySeries, lo, hi) {
   return c ? sumRange(districtSeries, lo, hi) / c : null;
 }
 
-export const fmtPct = x => (x == null ? '—' : `${x >= 0 ? '▲' : '▼'} ${Math.abs(x * 100).toFixed(0)}%`);
 export const deltaClass = x => (x == null ? 'delta-flat' : x > 0.005 ? 'delta-up' : x < -0.005 ? 'delta-down' : 'delta-flat');

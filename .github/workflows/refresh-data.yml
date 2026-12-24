@@ -47,7 +47,7 @@ jobs:
         with:
           timeout_minutes: 20
           max_attempts: 3
-          command: cd drug/build && python3 01_pull.py && python3 02_assign.py && python3 03_rollup.py && python3 04_transitions.py && python3 05_markers.py
+          command: cd drug/build && python3 01_pull.py && python3 02_assign.py && python3 03_rollup.py && python3 04_transitions.py && python3 05_markers.py && node 06_public_drug_activity.mjs
       - name: Rebuild unhoused
         uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3.0.2
         with:
