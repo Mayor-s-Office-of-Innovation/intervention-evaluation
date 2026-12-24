@@ -1,10 +1,13 @@
 import { test, expect } from '../../tests/e2e-base.js';
 import { expectCitywideLine } from '../../tests/chart-citywide.js';
 import { expectMapWindow, checkHotspotPeriods } from '../../tests/map-window.js';
+import { checkDistrictLinks } from '../../tests/district-links.js';
 import { yearRanges } from '../../shared/report-changes.js';
 import { shiftDay } from '../../shared/locations.js';
 import { mapPeriods } from '../js/public-drug-map.js';
-import { names as mapDistricts } from '../js/public-drug-grid.js';
+import { recordLinks } from '../js/public-drug-sources.js';
+import { names as mapDistricts, encodeReport, reportCell, X } from '../js/public-drug-grid.js';
+import { mapRows, columnTotal } from '../../tests/map-counts.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -137,6 +140,10 @@ test('scrubbing the window reclassifies the map', async ({ page }) => {
   await expect(page.locator('#scrubber-presets .seg.is-active')).toHaveText('Last 3 mo');
   await expectMapWindow(page, { ...map, preset: '3mo' });
   expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('same-tab district links refresh the drug dashboard and preserve history', async ({ page }) => {
+  await checkDistrictLinks(page, 'drug');
 });
 
 test('a shared comparison restores the hours, chart and pinned dispatch block together', async ({ page }) => {
@@ -349,6 +356,13 @@ test('Fillmore and Oak shows the November rebound alongside the lower three-mont
   await expect(popup).toContainText('FILLMORE ST / OAK ST');
   await expect(popup).toContainText('Cooled');
   await expect(popup.locator('.block-rates tbody td')).toHaveText(['2', '0.7/mo', '6', '2.0/mo']);
+  const rows = await mapRows(page, '#map .map-download');
+  expect(rows).toHaveLength(6);
+  for (const [label, block, district] of [['Earlier', 6, 306], ['Selected', 2, 335]]) {
+    const months = rows.filter(row => row.includes('"' + label + '"'));
+    expect(columnTotal(months, -3)).toBe(block);
+    expect(columnTotal(months)).toBe(district);
+  }
   await expect(popup.locator('.block-change')).toHaveText(
     'Reports fell 67% at this location while reports across Northern district increased 9%.');
   const detail = page.locator('#map + .coverage-notes details');
@@ -484,6 +498,87 @@ test('311 counts follow district and dates independently, including after sharin
   await expect(district.locator(':checked')).toHaveText('Citywide');
   await expect(page.locator('[data-mapmode="days"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#sf311-key')).toContainText('Days with reports per hexagon');
+});
+
+test('311 map keeps separate areas on either side of an edge even when the displayed points coincide', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const d = mapDistricts.indexOf('Northern');
+  const point = (x, day) => encodeReport(-122.4 + x / (1e5 * X), 37.78, day, d);
+  const west = point(99.99, 0), east = point(100.01, 0);
+  expect(west.slice(0, 2)).toEqual(east.slice(0, 2));
+  expect([reportCell(west)[2], reportCell(east)[2]]).toEqual(['0_0', '1_0']);
+  await page.route('**/public-drug-activity.json', route => route.fulfill({ json: {
+    first: '2026-11-01', end: '2026-12-01', excluded: [], near: { '0_0': 'West', '1_0': 'East' },
+    reports: [west, west, west, east, point(100.01, 1)],
+  } }));
+  await page.goto(url('northern'));
+  await reveal311(page);
+  await expect(page.locator('#sf311-total')).toContainText('5 mapped');
+  await expect(page.locator('#sf311-when')).toHaveText('3 reports on 1 day');
+  await page.locator('[data-mapmode="days"]').click();
+  await expect(page.locator('#sf311-rank')).toHaveText('Area 2 of 2 by days');
+  await page.locator('#sf311-prev').click();
+  await expect(page.locator('#sf311-where')).toHaveText('Near East');
+  await expect(page.locator('#sf311-when')).toHaveText('2 reports on 2 days');
+  await page.locator('.sf-sources summary').click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const rows = await mapRows(page, '#sf311-download .map-download');
+  expect(rows).toHaveLength(3);
+  expect(columnTotal(rows)).toBe(5);
+  expect(columnTotal(rows.filter(row => row.includes('"Hex 1_0"')))).toBe(2);
+});
+
+test('311 hexagon check follows the selected area, district and dates, including repeat locations', async ({ page }) => {
+  const northern = mapDistricts.indexOf('Northern'), other = mapDistricts.indexOf('Central');
+  await page.route('**/public-drug-activity.json', route => route.fulfill({ json: {
+    first: '2026-10-22', end: '2026-12-24', excluded: [], near: {},
+    reports: [
+      [-1364, 0, 39, northern], [-1364, 0, 10, northern], [-1364, 0, 10, northern],
+      [-1365, 0, 10, other], [-1137, 0, 11, northern], [-1364, 0, 40, northern],
+    ],
+  } }));
+  await page.goto(url('northern'));
+  await reveal311(page);
+  const check = page.locator('#sf311-check');
+  await expect(check).toHaveJSProperty('open', false);
+  await check.locator('summary').press('Enter');
+  await expect(check.locator('tbody th')).toHaveText(['Nov 1, 2026', 'Nov 30, 2026']);
+  await expect(check.locator('tbody td:nth-child(2)')).toHaveText(['2', '1']);
+  await expect(check.locator('tfoot')).toContainText('Total · 2 days');
+  await expect(check.locator('#sf311-sum')).toHaveText('3');
+  const source = check.locator('tbody a').first();
+  const query = async () => new URL(await source.getAttribute('href')).searchParams.get('$query');
+  await expect(source).toHaveAttribute('target', '_blank');
+  await expect(source).toHaveAttribute('rel', 'noopener');
+  expect(await query()).toContain("service_details='public_drug_activity'");
+  expect(await query()).toContain("requested_datetime >= '2026-11-01' AND requested_datetime < '2026-11-02'");
+  expect((await query()).match(/long >/g)).toHaveLength(1);
+  await page.locator('#sf311-next').click();
+  await expect(check.locator('tbody th')).toHaveText(['Nov 2, 2026']);
+  await page.locator('#sf311-district').selectOption({ label: 'Citywide' });
+  await expect(check.locator('#sf311-sum')).toHaveText('4');
+  expect((await query()).match(/long >/g)).toHaveLength(2);
+  await page.locator('[data-mapmode="days"]').click();
+  await expect(check.locator('#sf311-days')).toHaveText('Total · 2 days');
+  await page.locator('#sf311-period').selectOption('2026-12');
+  await expect(check.locator('tbody th')).toHaveText(['Dec 1, 2026']);
+  await expect(check.locator('#sf311-sum')).toHaveText('1');
+  await page.locator('#sf311-period').selectOption('2026-10');
+  await expect(check).toBeHidden();
+});
+
+test('311 record links handle half-step coordinates and split long lists without repeating locations', () => {
+  const points = Array.from({ length: 11 }, (_, lat) => ({ lon: -1364, lat }));
+  const links = recordLinks('2026-11-30', '2026-12-01', [...points, points[0]]);
+  expect(links).toHaveLength(2);
+  expect(links.every(url => url.length < 2000)).toBe(true);
+  const sql = links.map(url => new URL(url).searchParams.get('$query')).join(' ');
+  expect(sql.match(/long >/g)).toHaveLength(11);
+  // The build assigns this exact decimal boundary to just one of the two offsets.
+  const edge = 37.780005;
+  const offset = Math.round((edge - 37.78) * 1e5);
+  const [match] = recordLinks('2026-11-30', '2026-12-01', [points[offset]]);
+  expect(new URL(match).searchParams.get('$query')).toContain(`lat ${offset ? '>=' : '<='} ${edge}`);
 });
 
 test('311 map rotates on drag, pans separately, and keeps the selected hexagon', async ({ page }) => {
@@ -718,6 +813,9 @@ test('recent-activity: the caption and mapped counts follow the selected hours a
   await expect(hexes).toHaveCount(1);
   await hexes.first().click({ force: true });
   await expect(page.locator('#ra-map .ra-pop strong')).toHaveText('2 dispatch records');
+  const rows = await mapRows(page, '#ra-map .map-download');
+  expect(columnTotal(rows)).toBe(2);
+  expect(rows.map(row => row.split(',').at(-3)).sort()).toEqual(['13', '9']);
   expect(await page.locator('#ra-hours .ra-bar').evaluateAll(bars => bars.map(b => b.title))).toEqual(allBars);
   await expect(source).toHaveAttribute('href', queries[0].href);
 

@@ -55,6 +55,26 @@ Both measures exclude field-initiated records (`Y`) and use the
   record via `dup_cad_number`. Changing that rule would change the population
   and requires a separate decision.
 
+## HSOC comparison correction · December 24, 2026
+
+The Unhoused panel previously described changes in the combined 311 series as
+changes in encampments. It also interpreted the volume of dispatches routed
+through HSOC as outreach effort. The panel now labels each series and shows
+the two 12-month periods separately from the latest month's HSOC count.
+The source filters, counts and overlap warning are unchanged.
+
+Northern illustrates why the distinction matters. Comparing December 2025
+through November 2026 with the previous 12 months, combined 311 encampment
+and unhoused reports rose from 10,137 to 12,810 (+26%). The dedicated
+encampment category fell from 7,982 to 6,422 (−20%). Dispatch records routed
+through HSOC fell from 3,597 to 2,910 (−19%). Changes in filing categories
+limit what these figures establish about street conditions.
+
+Both comparisons follow the district and Day/Night filters. The chart's
+**Encampment only** control changes only that chart. The [regression
+test](../unhoused/tests/e2e.spec.js) covers the opposing trends, a zero
+baseline and an unchanged count.
+
 ## November example
 
 Citywide after location checks, all hours. The two total rows are unchanged

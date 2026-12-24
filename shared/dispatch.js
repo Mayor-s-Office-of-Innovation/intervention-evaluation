@@ -39,7 +39,7 @@ function comparison(data, key, district, filter, ranges, index) {
   let overlap = '';
   if (key === 'cfs_presence' && now.hsoc) {
     const total = reconcile(data, 'hsoc', district, current, filter).count;
-    overlap = `<p>Of the ${format(total)} records in “HSOC outreach response” for ${dates(current, index)},
+    overlap = `<p>Of the ${format(total)} dispatch records routed through HSOC for ${dates(current, index)},
       ${format(now.hsoc)} also appear in the unhoused dispatch count. Adding the two totals would count them twice.</p>`;
   }
   const explanation = !prior.hsoc && !now.hsoc

@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { geo, placement } from '../../shared/build/recovery.mjs';
-import { X, Y, cell, names } from '../js/public-drug-grid.js';
+import { X, Y, encodeReport, reportCell, names } from '../js/public-drug-grid.js';
 
 const data = new URL('../data/', import.meta.url);
 const save = (file, value) => writeFileSync(new URL(file, data), JSON.stringify(value) + '\n');
@@ -127,8 +127,8 @@ function nearbyStreets(reports) {
   const index = JSON.parse(readFileSync(new URL('../../shared/data/sf-intersections.json', import.meta.url)));
   if (index.coordScale !== 1e5) throw Error('Unexpected intersection coordinates');
   const near = {};
-  for (const [lng, lat] of reports) {
-    const [x, y, k] = cell(lng * X, -lat * Y);
+  for (const report of reports) {
+    const [x, y, k] = reportCell(report);
     if (k in near) continue;
     let min = Infinity,
       win = null;
@@ -186,7 +186,7 @@ function buildReports() {
       }
       const district = names.findIndex((n) => n.toUpperCase() === p.district);
       if (district < 0) throw Error('Unknown district');
-      reports.push([Math.round((p.lng + 122.4) * 1e5), Math.round((p.lat - 37.78) * 1e5), t, district]);
+      reports.push(encodeReport(p.lng, p.lat, t, district));
     }
     if (rows.length < limit) break;
   }

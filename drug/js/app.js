@@ -28,7 +28,7 @@ import { hotspotCoverage } from '../../shared/hotspot-chart.js';
 import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
 import { initRecentActivity, readRecentFilters, writeRecentFilters, recentActivityMethod } from '../../shared/recent-activity.js';
-import { CITYWIDE, fromHash, isCitywide } from '../../shared/districts.js';
+import { CITYWIDE, initDistrictRoute, isCitywide } from '../../shared/districts.js';
 
 // Evergreen recent-activity signal — mirrors drug/build/signals.py `_CFS_DRUG_WHERE` verbatim.
 const RECENT_SIGNALS = [{
@@ -299,7 +299,7 @@ async function renderMap() {
              || sigMeta.district_monthly;
   setTodFilter(todFilter);   // cell-details breakdown honors the same filter
   const classified = classifyCells(transitionData[mapSignal], dm, w, b, knobs, monthlyKey);
-  const showComparison = hotspotCoverage($('#map'), locations, mapSignal, active, periods, todFilter, dm);
+  const showComparison = hotspotCoverage($('#map'), locations, mapSignal, active, periods, todFilter, dm, sig(mapSignal).label);
   const counts = renderCells(classified, active, visibleCats, periods, showComparison);
   setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell report breakdown
   $('#map-legend').innerHTML = Object.entries(CATEGORY).map(([k, m]) => `
@@ -314,9 +314,8 @@ async function renderMap() {
   $('#map-note').innerHTML = hotspotNote(periods, mapSignal, knobs.hot, isCitywide(active) ? null : dm[active]);
 
   if (pendingRestore) {
-    const r = pendingRestore; pendingRestore = null;
-    $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    restoreMapView(r.center, r.zoom);
+    restoreMapView(pendingRestore);
+    pendingRestore = null;
   }
 }
 
@@ -360,9 +359,9 @@ function enterSplitView(isSplit) {
   else renderMap();
 }
 
-// ── district (locked from homepage selection) ──
+// ── district from the homepage or a shared link ──
 function initDistrict() {
-  active = fromHash(location.hash) || 'Northern';
+  active = initDistrictRoute();
   // Update header to show which district we're viewing
   const eyebrow = document.querySelector('.app-header__eyebrow');
   if (eyebrow) eyebrow.textContent = isCitywide(active)

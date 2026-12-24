@@ -369,6 +369,7 @@ html.wa-dark .leaflet-popup-close-button:hover { color: var(--text); }
 .wa-dark .offense-row .chart-bar { fill: #94a3b8; }
 .wa-dark .offense-row[data-offense="dealer_arrests"] .chart-bar { fill: #7dbbfa; }
 .offense-data, .sf-sources { font-size: .86rem; }
+.sf-sources { min-width: 0; overflow-wrap: anywhere; }
 .offense-data > summary, .sf-sources > summary { cursor: pointer; font-weight: 600; }
 .offense-data .location-coverage { padding: 0 1rem; }
 .offense-data .location-coverage > summary {
@@ -504,7 +505,7 @@ html.wa-dark .ra-bar__fill { background: #2ba98a; }   /* brighter teal for the d
   content: ""; position: absolute; left: 50%; top: calc(100% + 9px); transform: translate(-50%, -50%);
   background: var(--c-blue); width: 11px; height: 11px; border-radius: 50%; border: 2px solid white;
 }
-#sf311-map .sf-readout.is-empty .sf-bars, #sf311-map .sf-readout.is-empty .sf-date { display: none; }
+#sf311-map .sf-readout.is-empty :is(.sf-bars, .sf-date, #sf311-check) { display: none; }
 #sf311-map .sf-angle { display: flex; flex: 1 1 172px; max-width: 232px; align-items: center; gap: 9px; font-size: 0.9rem; }
 #sf311-map .sf-angle output { font-size: 0.88em; min-width: 4.9em; white-space: nowrap; }
 #sf311-map .sf-spin { position: absolute; right: 10px; top: 10px; display: flex; align-items: center; gap: 4px; }
@@ -598,6 +599,23 @@ html.wa-dark #sf311-map button[aria-pressed='true'] { color: var(--bg); backgrou
 #sf311-map .sf-date span { white-space: nowrap; }
 #sf311-map .sf-date span:nth-child(2) { white-space: normal; }
 #sf311-map .sf-bars i + i { margin-left: min(2px, calc(50% / var(--days))); }
+#sf311-check { font-size: .84rem; }
+#sf311-check summary { cursor: pointer; padding-block: .65rem; gap: .5rem; }
+#sf311-check .sf-check-body { display: grid; gap: .6rem 2rem; }
+@container (min-width: 680px) {
+  #sf311-check .sf-check-body { grid-template-columns: 3fr 2fr; }
+}
+#sf311-check .sf-daily { max-height: 22rem; overflow: auto; scroll-padding-block: 2.5rem; }
+#sf311-check table { width: 100%; border-spacing: 0; line-height: 1.4; }
+#sf311-check :is(th, td) { text-align: right; padding: .45rem .25rem; border-bottom: 1px solid var(--c-line); }
+#sf311-check th:first-child { text-align: left; }
+#sf311-check tbody th { font-weight: 400; }
+#sf311-check thead, #sf311-check tfoot { position: sticky; background: var(--surface); font-weight: 600; }
+#sf311-check thead { top: 0; }
+#sf311-check tfoot { bottom: 0; }
+#sf311-check a { display: inline-block; }
+#sf311-check :is(summary, a) { color: light-dark(#1d4ed8, #93c5fd); }
+#sf311-check .field-hint { margin: 0; }
 #sf311-map details { overflow-wrap: anywhere; }
 #sf311-map details p:last-child { margin-bottom: 0; }
 @container (max-width:560px) {

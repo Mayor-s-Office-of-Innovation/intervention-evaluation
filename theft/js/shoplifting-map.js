@@ -1,4 +1,5 @@
 import { coverage, placeCoverage, period } from '../../shared/locations.js';
+import { countsDownload } from '../../shared/map-counts.js';
 import { districtLocator } from '../../shared/geography.js';
 let locations, locate;
 // Shoplifting concentration map + time scrubber (Workstreams C + E).
@@ -147,6 +148,7 @@ function renderStrip() {
 function setWindow(lo, hi) {
   keyboardAnchor = null;
   win = clampWin(lo, hi);
+  if (searchPin) { map.removeLayer(searchPin); searchPin = null; }
   renderScrubber(); renderMarkers(); renderList();
 }
 
@@ -199,6 +201,31 @@ function ensureMap() {
   map.fitBounds([[b.latMin, b.lngMin], [b.latMax, b.lngMax]], { padding: [24, 24] });
 }
 
+function intersectionDownload(corner) {
+  const label = corner ? 'Download monthly counts' : 'Download mapped reports by intersection and month';
+  return countsDownload(label, `shoplifting-${district}-${months[win.lo]}-${months[win.hi]}`, () => {
+    const rows = [['Snapshot', 'Source', 'District', 'Intersection', 'Month', 'Mapped reports']];
+    for (const c of corner ? [corner] : corners()) {
+      for (let i = win.lo; i <= win.hi; i++) {
+        const n = c.m[months[i]] || 0;
+        if (corner || n) rows.push([DATA.generated, DATA.dataset, c.district, titleCase(c.i), months[i], n]);
+      }
+    }
+    return rows;
+  });
+}
+
+function cornerPopup(c) {
+  const panel = document.createElement('div');
+  const name = document.createElement('strong');
+  name.textContent = titleCase(c.i);
+  const n = windowCount(c);
+  panel.append(name, document.createElement('br'),
+    `${n} ${n === 1 ? 'report' : 'reports'} · ${prettyMonth(months[win.lo])}–${prettyMonth(months[win.hi])}`,
+    intersectionDownload(c));
+  return panel;
+}
+
 function renderMarkers() {
   if (!markerLayer) return;
   markerLayer.clearLayers();
@@ -209,20 +236,20 @@ function renderMarkers() {
     const r = 4 + 20 * Math.sqrt(n / max);        // area ∝ count
     L.circleMarker([c.lat, c.lng], {
       radius: r, color: fill, weight: 1, fillColor: fill, fillOpacity: 0.45, opacity: 0.9,
-    }).bindTooltip(`<strong>${c.i}</strong><br>${n} report${n === 1 ? '' : 's'} in window`,
-      { direction: 'top' }).addTo(markerLayer);
+    }).bindTooltip(`<strong>${escAttr(c.i)}</strong><br>${n} report${n === 1 ? '' : 's'} in window`,
+      { direction: 'top' }).bindPopup(() => cornerPopup(c)).addTo(markerLayer);
   }
 }
 
-function focusCorner(lat, lng, name, count) {
+function focusCorner(lat, lng, name, corner) {
   ensureMap();
   map.setView([lat, lng], 16, { animate: true });
   if (searchPin) { map.removeLayer(searchPin); searchPin = null; }
   searchPin = L.marker([lat, lng], {
     icon: L.divIcon({ className: 'search-marker', html: '<span class="search-marker__pin"></span>', iconSize: [14, 14], iconAnchor: [7, 7] }),
   }).addTo(map);
-  const body = count != null ? `${name}<br>${count} report${count === 1 ? '' : 's'} in window` : name;
-  searchPin.bindTooltip(body, { direction: 'top', permanent: false }).openTooltip();
+  if (corner) searchPin.bindPopup(() => cornerPopup(corner)).openPopup();
+  else searchPin.bindTooltip(`${escAttr(name)}<br>0 reports in window`, { direction: 'top' }).openTooltip();
 }
 
 // ── ranked side list ──────────────────────────────────────────────────────
@@ -231,9 +258,10 @@ function renderList() {
   $('#sm-share-base').textContent = total
     ? `Share of ${total.toLocaleString('en-US')} mapped ${total === 1 ? 'report' : 'reports'}`
     : 'No mapped reports for these dates';
-  placeCoverage($('#shoplifting-map-section'), coverage(locations,'shoplifting',district,
+  const notes = placeCoverage($('#shoplifting-map-section'), coverage(locations,'shoplifting',district,
     [period(months[win.lo],months[win.hi])],null,'Shoplifting map',
-    total.toLocaleString()+' reports list an intersection on this map.'));
+    total.toLocaleString()+' reports list an intersection on this map. The map download includes months with reports. Select a circle for the full monthly series at one intersection.'));
+  if (total) notes.querySelector('details > p').after(intersectionDownload());
   const host = $('#sm-list');
   if (!host) return;
   const scored = corners().map(c => ({ c, n: windowCount(c) })).filter(x => x.n > 0)
@@ -244,12 +272,12 @@ function renderList() {
   host.innerHTML = top.map(({ c, n }) => {
     const share = total ? Math.round((n / total) * 100) : 0;
     return `<button type="button" class="sm-rank" data-lat="${c.lat}" data-lng="${c.lng}" data-name="${escAttr(c.i)}" data-n="${n}">`
-      + `<span class="sm-rank__label">${titleCase(c.i)}</span>`
+      + `<span class="sm-rank__label">${escAttr(titleCase(c.i))}</span>`
       + `<span class="sm-rank__track"><span class="sm-rank__fill" style="width:${Math.round((n / max) * 100)}%"></span></span>`
       + `<span class="sm-rank__val">${n}<small> · ${share}%</small></span></button>`;
   }).join('');
-  host.querySelectorAll('.sm-rank').forEach(b => b.onclick = () =>
-    focusCorner(+b.dataset.lat, +b.dataset.lng, titleCase(b.dataset.name), +b.dataset.n));
+  host.querySelectorAll('.sm-rank').forEach((b, i) => b.onclick = () =>
+    focusCorner(+b.dataset.lat, +b.dataset.lng, titleCase(b.dataset.name), top[i].c));
 }
 
 // ── search ─────────────────────────────────────────────────────────────────
@@ -268,10 +296,10 @@ function wireMapSearch() {
       // local = a corner we actually track; city = a real corner with no shoplifting reports here
       if (res.status === 'local') {
         const c = corners().find(x => x.i.toUpperCase() === (res.entry.name || res.name).toUpperCase());
-        focusCorner(res.lat, res.lng, titleCase(res.name), c ? windowCount(c) : null);
+        focusCorner(res.lat, res.lng, titleCase(res.name), c);
         setStatus('');
       } else {
-        focusCorner(res.lat, res.lng, titleCase(res.name), 0);
+        focusCorner(res.lat, res.lng, titleCase(res.name));
         setStatus(res.nearby ? `No reports at that corner (nearest tracked: ${titleCase(res.nearName)})`
                              : 'No shoplifting reports at that corner in range');
       }
@@ -322,6 +350,9 @@ export function initShopliftingMap(activeDistrict, data) {
   ]).then(([d,geo]) => {
       locate = districtLocator(geo);
       DATA = d;
+      for (const [name, list] of Object.entries(d.districts)) {
+        for (const c of list) c.district = name;
+      }
       months = d.months;
       completeIdx = months.indexOf(d.latest_complete_month);
       settledIdx = months.indexOf(d.latest_settled_month);

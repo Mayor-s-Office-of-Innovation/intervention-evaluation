@@ -165,7 +165,7 @@ SIGNALS = {
         "geo_kind": "point", "geo_col": "intersection_point",
         "select": _CFS_SELECT,
         "where": "onview_flag='HSOC' AND dup_cad_number IS NULL",
-        "label": "HSOC outreach response (city action — context)",
+        "label": "Dispatch records routed through HSOC",
         "tier": 3,
         "caveat": "Includes all dispatch types routed through the Healthy Streets Operations Center. "
                   "Homeless Complaint and Sit/Lie Enforcement records also appear in the unhoused dispatch count.",

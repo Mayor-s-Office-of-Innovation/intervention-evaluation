@@ -95,7 +95,7 @@ For Playwright: `npx playwright test --headed` to watch tests run; `--ui` for in
 - [ ] **Map TOD filter**: All + Morning/Afternoon/Evening/Night chips
 - [ ] **Map view toggle**: Combined / Day vs night split view
 - [ ] **Cell popup + See details**: Same as Drug dashboard
-- [ ] **HSOC response block**: Shows response signal below map (not a success metric)
+- [ ] **HSOC dispatch block** shows the latest month and compares two full years of HSOC dispatch records and combined 311 reports. Verify district and Day/Night changes, including when the encampment category moves in the opposite direction.
 - [ ] **Docked detail panel**: Shows when cell selected (PR #32)
 - [ ] **Cross-street search**: Search input finds locations (PR #33)
 - [ ] **Deep-link**: URL params for window + pinned cell

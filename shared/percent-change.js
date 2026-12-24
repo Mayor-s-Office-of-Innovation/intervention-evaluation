@@ -35,3 +35,13 @@ export function fmtPct(change, rated = true) {
 export function rateChangeMagnitude(ratio) {
   return changeMagnitude(Number((ratio - 1).toPrecision(12)));
 }
+
+export function describeChange(before, after) {
+  if (before === after) return 'held steady';
+  if (before === 0) return 'rose from zero';
+  const verb = after > before ? 'increased' : 'fell';
+  const percent = rateChangeMagnitude(after / before);
+  if (percent === '<1%') return `${verb} by less than 1%`;
+  if (percent === '100%' && after > 0 && after < before) return 'fell by more than 99%';
+  return `${verb} ${percent}`;
+}

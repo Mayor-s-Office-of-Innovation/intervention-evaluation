@@ -1,7 +1,8 @@
 import { prettyMonth } from './rollup.js';
-import { rateChangeMagnitude } from './percent-change.js';
+import { describeChange } from './percent-change.js';
 import { DISTRICTS, isCitywide } from './districts.js';
 import { coverage, period, placeCoverage } from './locations.js';
+import { countsDownload } from './map-counts.js';
 
 function dates(months, { lo, hi }) {
   const start = prettyMonth(months[lo]), end = prettyMonth(months[hi]);
@@ -23,19 +24,9 @@ export function periodSummary(cell, { months, win, base }) {
   </table>`;
 }
 
-function describeChange(before, after) {
-  if (before === after) return 'held steady';
-  if (before === 0) return 'rose from zero';
-  const verb = after > before ? 'increased' : 'fell';
-  const percent = rateChangeMagnitude(after / before);
-  if (percent === '<1%') return `${verb} by less than 1%`;
-  if (percent === '100%' && after > 0 && after < before) return 'fell by more than 99%';
-  return `${verb} ${percent}`;
-}
-
 // Use the same filtered monthly arrays as the classifier, including on a
 // citywide map where each block is compared with its own district.
-export function hotspotCoverage(map, locations, signal, district, periods, hours, districtMonthly) {
+export function hotspotCoverage(map, locations, signal, district, periods, hours, districtMonthly, measure) {
   const { months, win, base } = periods;
   const notes = placeCoverage(map, coverage(locations, signal, district,
     [period(...periods.selected), period(...periods.comparison)], hours, 'Block map inputs',
@@ -55,7 +46,7 @@ export function hotspotCoverage(map, locations, signal, district, periods, hours
     return `<tr><th scope="row">${label}</th>${earlier.cell}${selected.cell}
       <td data-label="Change">${change[0].toUpperCase() + change.slice(1)}</td></tr>`;
   }
-  function show(cell) {
+  function show(cell, popup) {
     const districts = cell ? [cell.district] : areas;
     host.innerHTML = `<div class="figure-wrap"><table class="figure-counts">
       <caption>Reports and monthly averages</caption>
@@ -65,7 +56,24 @@ export function hotspotCoverage(map, locations, signal, district, periods, hours
         ${districts.map(d => row(d, districtMonthly[d])).join('')}</tbody></table></div>
       <p>Change compares monthly averages before rounding.
         ${cell ? 'The second row covers the entire district, including this block.' : 'Select a dot to compare that block with its district.'}</p>`;
-    if (cell) host.querySelector('tbody th').textContent = cell.name || 'Selected block';
+    if (!cell) return;
+    host.querySelector('tbody th').textContent = cell.name || 'Selected block';
+    const filter = hours instanceof Set ? [...hours].join(' + ') : hours === 'both' ? 'All hours' : hours;
+    const rows = () => {
+      const result = [['Snapshot', 'Measure', 'District', 'Block ID', 'Near', 'Hours', 'Period', 'Month',
+        'Block reports', 'Of which estimated', 'District reports']];
+      for (const [label, range] of [['Earlier', base], ['Selected', win]]) {
+        for (let i = range.lo; i <= range.hi; i++) {
+          result.push([locations.generated, measure, cell.district, cell.grid, cell.name, filter, label, months[i],
+            cell.displaySeries[i], cell.estimatedByMonth?.[i] ?? 0, districtMonthly[cell.district][i]]);
+        }
+      }
+      return result;
+    };
+    const download = () => countsDownload('Download monthly counts',
+      `${signal}-${cell.district}-${months[win.lo]}-${months[win.hi]}`, rows);
+    host.append(download());
+    popup.querySelector('.block-download').replaceChildren(download());
   }
   show();
   return show;

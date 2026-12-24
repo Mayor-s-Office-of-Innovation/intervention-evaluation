@@ -38,7 +38,7 @@ outside the map. The location notes show these exclusions separately. Check both
 comparing counts because the share of reports with usable locations can change.
 
 Review the [placement rules](shared/build/recovery.mjs), [boundary checks](shared/geography.js)
-and [assignment code](shared/build/assign.mjs). The [migration review](docs/district-boundaries/README.md)
+and [assignment code](shared/build/assign.mjs). The [migration review](docs/district-boundaries/analysis-2026-12-22.md)
 documents the original comparison. With the build caches present, run `node validation/replay.mjs`
 to check the assignments independently.
 
@@ -63,7 +63,7 @@ Safety Pod — OKR Dashboards"* — at `http://localhost:8090/`. It links the li
 | Tool | Path | What it is | Plan |
 |------|------|-----------|------|
 | **Drug activity** | [`/drug/`](drug/) | Drug-related dispatch records (↓) and dealer arrests (↑), monthly offense charts and hotspot map | [drug/plan.md](drug/plan.md) · [Dispatch sources](docs/dispatch-sources.md) |
-| **Unhoused presence** | [`/unhoused/`](unhoused/) | 311 reports and unhoused dispatch records by district, HSOC response and hotspot map | [unhoused/plan.md](unhoused/plan.md) · [Dispatch sources](docs/dispatch-sources.md) |
+| **Unhoused presence** | [`/unhoused/`](unhoused/) | 311 reports and unhoused dispatch records by district, dispatch records routed through HSOC and hotspot map | [unhoused/plan.md](unhoused/plan.md) · [Dispatch sources](docs/dispatch-sources.md) |
 | **Theft** | [`/theft/`](theft/) | Theft reported by merchants (victim-reported), arrests as context | [theft/plan.md](theft/plan.md) |
 | **Muni stops & shelters** | [`/stops/`](stops/) | Any Muni stop: 311 encampment, 311 shelter maintenance, 911 unhoused, 911 drug at the stop vs. neighbours + routes/boardings/walk-to-next-stop; leadership concern-list overlay | [stops/plan.md](stops/plan.md) |
 | **OKR map** | [`/okr-map/`](okr-map/) | Draft mapping of the OKR spreadsheet → dashboards | — |

@@ -1,6 +1,8 @@
 import { test, expect } from '../../tests/e2e-base.js';
+import { mapRows, columnTotal } from '../../tests/map-counts.js';
 import { expectCitywideLine } from '../../tests/chart-citywide.js';
 import { expectMapWindow, checkHotspotPeriods } from '../../tests/map-window.js';
+import { checkDistrictLinks } from '../../tests/district-links.js';
 
 const DISTRICTS = ['northern', 'mission', 'tenderloin', 'central'];
 const url = (d) => `/unhoused/index.html#${d}`;
@@ -15,7 +17,7 @@ function trackErrors(page) {
   return errors;
 }
 
-test('four district pages: two success cards, one chart, HSOC response block, map (no console errors)', async ({ page }) => {
+test('four district pages: two success cards, one chart, HSOC dispatch block, map (no console errors)', async ({ page }) => {
   const errors = trackErrors(page);
   for (const d of DISTRICTS) {
     await page.goto(url(d), { waitUntil: 'networkidle' });
@@ -25,10 +27,41 @@ test('four district pages: two success cards, one chart, HSOC response block, ma
     await expect(page.locator('#chart > svg')).toBeVisible();            // single focused chart (legend swatches are nested)
     await expect(page.locator('#chart .chart-legend .cl-item').first()).toBeVisible();  // overlay-line legend
     await expect(page.locator('#chart-selector .seg')).toHaveCount(3);   // Aggregate · Encampment · 911
-    await expect(page.locator('#hsoc-block .rb__num')).not.toBeEmpty();  // response signal below
+    await expect(page.locator('#hsoc-block .rb__num')).not.toBeEmpty();
     await expect(page.locator('.legend-item')).toHaveCount(3);
   }
   expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('HSOC compares dispatch records with combined 311 reports even when the encampment category falls', async ({ page }) => {
+  // Pin the opposing Northern trends independently of future data refreshes.
+  const agg = await (await page.request.get('/unhoused/data/aggregates.json')).json();
+  const end = agg.months.indexOf(agg.latest_complete_month);
+  function setYears(series, prior, current) {
+    series.fill(0, end - 23, end + 1);
+    series[end - 12] = prior;
+    series[end] = current;
+  }
+  const { hsoc, encampment, encampment_only } = agg.signals;
+  setYears(hsoc.series.Northern, 3597, 2910);
+  setYears(encampment.series.Northern, 10137, 12810);
+  setYears(encampment_only.series.Northern, 7982, 6422);
+  setYears(hsoc.series_tod.night.Northern, 0, 3);
+  setYears(encampment.series_tod.night.Northern, 1200, 1200);
+  setYears(encampment_only.series_tod.night.Northern, 900, 600);
+  await page.route('**/unhoused/data/aggregates.json', route => route.fulfill({ json: agg }));
+  await page.goto(url('northern'));
+  const block = page.locator('#hsoc-block');
+  await expect(block.locator('h2')).toHaveText('Dispatch records routed through HSOC');
+  const comparison = block.locator('.rb__comparison');
+  await expect(comparison).toContainText('Dispatch records routed through HSOC fell 19%.');
+  await expect(comparison).toContainText('Combined 311 encampment and unhoused reports increased 26%.');
+  await page.locator('#chart-selector [data-f="encampment"]').click();
+  await page.locator('#enc-only-toggle').click();
+  await page.locator('#tod-controls [data-tod="day"]').click();
+  await expect(comparison).toContainText('Dispatch records routed through HSOC rose from zero.');
+  await expect(comparison).toContainText('Combined 311 encampment and unhoused reports held steady.');
+  await expect(block).not.toContainText(/outreach response|encampments are rising|keeping pace|real improvement/i);
 });
 
 test('citywide line follows the combined, encampment-only and dispatch counts and selected hours', async ({ page }) => {
@@ -118,6 +151,10 @@ test('encampment-only toggle re-renders the focused chart', async ({ page }) => 
   await page.locator('#enc-only-toggle').click();
   await page.waitForTimeout(250);
   await expect(page.locator('#chart-note')).not.toHaveText(before);
+});
+
+test('same-tab district links refresh the unhoused dashboard and preserve history', async ({ page }) => {
+  await checkDistrictLinks(page, 'unhoused');
 });
 
 test('a shared Central link preserves Night on the cards, chart, HSOC and hotspot map', async ({ page }) => {
@@ -273,6 +310,12 @@ test('block popup compares unequal periods and keeps its details when zoomed in'
   const plot = page.locator('#map .spark');
   await expect(plot.locator('circle.series-selected')).toHaveCount(3);
   await expect(plot.locator('circle.series-comparison')).toHaveCount(24);
+  const rows = await mapRows(page, '#map .map-download');
+  expect(rows).toHaveLength(27);
+  const totals = await page.locator('#map .block-rates tbody td:first-of-type').allTextContents();
+  expect(['Selected', 'Earlier'].map(label =>
+    columnTotal(rows.filter(row => row.includes('"' + label + '"')), -3)
+  )).toEqual(totals.map(s => Number(s.replaceAll(',', ''))));
   await expect(page.locator('#map .block-change')).toHaveText(
     /^The monthly average .+ at this location .+ across Mission district\.$/);
   const ends = await plot.locator('polyline').evaluateAll(lines =>
@@ -336,7 +379,7 @@ test('time scrubber: presets render, default is Since Lurie, switching reclassif
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('footnotes explain district assignment and label the 311, 911 and outreach queries', async ({ page }) => {
+test('footnotes explain district assignment and label the 311, 911 and HSOC queries', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto(url('northern'), { waitUntil: 'networkidle' });
   const meth = page.locator('#methodology-body');

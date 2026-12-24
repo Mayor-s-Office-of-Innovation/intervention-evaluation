@@ -38,6 +38,17 @@ Citywide starts zoomed in on downtown. **Show all** fits all mapped areas.
 The time of day, hotspot and live dispatch controls have no effect here.
 Partial months show the available dates. The first matching request in the
 initial snapshot was October 22, 2026. Earlier dates have no established coverage.
+November is the first complete calendar month in that snapshot.
+
+The introduction uses the request date. An [aggregate check of DataSF timestamps](https://data.sf.gov/resource/vw6y-z8j6.json?%24query=SELECT%20%3Acreated_at%20AS%20added%2C%20min%28requested_datetime%29%20AS%20first%2C%20max%28requested_datetime%29%20AS%20last%2C%20count%28*%29%20AS%20n%20WHERE%20service_details%3D%27public_drug_activity%27%20AND%20requested_datetime%20%3E%3D%20%272026-10-22%27%20AND%20requested_datetime%20%3C%20%272026-12-24%27%20GROUP%20BY%20added%20ORDER%20BY%20added%20LIMIT%203)
+found 2,112 cases requested from October 22 through December 4 with the same
+December 5 [row creation timestamp](https://dev.socrata.com/docs/system-fields).
+That includes all 440 October requests. Neither field establishes when a
+request was first publicly visible. The map's source note links to a
+[count of cases with the sharing notice](https://data.sf.gov/resource/vw6y-z8j6.json?%24query=SELECT%20count%28*%29%20AS%20requests%2C%20count%28*%29%20FILTER%20%28WHERE%20lower%28status_notes%29%20LIKE%20%27%25shared%20with%20sfpd%20to%20help%20plan%20future%20enforcement%25%27%29%20AS%20with_sharing_note%20WHERE%20service_details%3D%27public_drug_activity%27%20AND%20requested_datetime%20%3E%3D%20%272026-10-22%27%20AND%20requested_datetime%20%3C%20%272026-12-24%27).
+On December 24, 3,664 of 3,668 cases carried SF311's standard message about
+sharing reports with SFPD for enforcement planning. This describes the stated
+process. Individual referrals and police responses cannot be verified here.
 
 The [fixed grid](../drug/js/public-drug-grid.js) is about 200 meters across
 opposite sides. **Reports** counts requests. **Days with reports** counts
@@ -73,6 +84,49 @@ report's location. Neither measure counts reports within a park boundary.
 The [shared link](drug-shared-links.md) saves the filters. Search and camera
 position stay local.
 
+## Checking one hexagon · December 24, 2026
+
+The citywide source query cannot verify an individual column. Select a hexagon
+or a point and open **Check this hexagon** under the daily bars. Each row
+represents one San Francisco date with reports. The number of rows gives
+**Days with reports**. Adding the counts gives **Reports**. The table follows
+the selected area, district and dates, including when a hexagon straddles a
+district line. The location label is a nearby intersection.
+
+Each SF311 link opens the [public dataset](https://data.sf.gov/d/vw6y-z8j6)
+for one day and the locations included in that row. Repeated reports at a
+location share one filter. If there are more than ten distinct locations on
+one date, open all numbered links for that date. The query returns the public
+request ID, date, category and coordinates. The snapshot still omits IDs.
+
+The [source links](../drug/js/public-drug-sources.js) use the coordinate
+intervals that round to each stored point. The endpoints follow the build's
+JavaScript rounding rule. They verify the records at the displayed locations.
+They cannot independently establish district or cell membership, and later
+source revisions can change a result. Two original points on opposite sides
+of an edge can round to the same coordinates.
+
+For the saved counts, open **How to read this map, sources and exclusions**
+and download the daily CSV. It covers the whole selected area and period,
+including places outside the camera view. Match the hexagon ID in **Check
+this hexagon**. Sum reports by date across the selected districts, then
+count distinct dates for **Days with reports**. One date can appear in
+two district rows when the hexagon crosses a boundary.
+
+### Grid correction
+
+The build now assigns both district and hexagon at source precision. Only
+the display coordinates are rounded. Previously the map assigned a hexagon
+from the rounded coordinates. An independent search for the nearest grid
+center matched all 3,667 assigned cases through December 23. Eleven changed
+hexagons. Every district total and the citywide total stayed the same.
+November near Gough and Hayes changed from 15 reports on six days to 16
+on seven. Checks of all 4,800 nonempty combinations of area, date and
+hexagon matched the source filters on this extract. Live spot checks
+included the seven Gough and Hayes dates and a day with two source links.
+
+## Map rendering
+
 The map uses Canvas. During rotation, panning and tilt changes, it reuses a
 picture of the streets, parks and district boundaries. It redraws the columns
 from their counts and positions on each frame. When movement stops, the map
@@ -89,7 +143,9 @@ on release. The map should fill the newly visible area without a jump.
 The weekly workflow runs `node 06_public_drug_activity.mjs` from `drug/build`.
 It omits the current San Francisco day. The [map data](../drug/data/public-drug-activity.json)
 contains coordinate offsets from 122.4° W, 37.78° N in hundred-thousandths of a degree,
-day offsets from `first`, and alphabetically indexed districts. The `end` date is
+day offsets from `first`, alphabetically indexed districts and the assigned
+hexagon ID as the fifth field. Older cached files with four fields use the
+previous display-coordinate lookup until refreshed. The `end` date is
 exclusive. No case identifiers, free text, media or times of day are published in this file.
 The reference layer rebuild uses `--basemap` and simplifies streets, parks and
 district outlines for drawing only.

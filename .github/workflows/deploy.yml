@@ -122,9 +122,9 @@ jobs:
         run: |
           missing=0
           for f in index.html styles.css js/app.js js/tsv.js data/interventions.tsv \
-              shared/{theme.js,locations.js,locations.css,geography.js,data/police_districts.geojson} \
+              shared/{theme.js,locations.js,locations.css,map-counts.js,geography.js,data/police_districts.geojson} \
               {drug,theft,unhoused}/data/{locations,aggregates,provenance}.json \
-              drug/{data/public-drug-{activity,basemap}.json,js/public-drug-{map,grid,search}.js} \
+              drug/{data/public-drug-{activity,basemap}.json,js/public-drug-{map,grid,search,sources}.js} \
               {drug,unhoused}/data/{police_districts.geojson,transitions/_meta.json} theft/data/shoplifting-map.json; do
             if [ ! -f "_site/$f" ]; then echo "::error::homepage asset missing from _site: $f"; missing=1; fi
           done

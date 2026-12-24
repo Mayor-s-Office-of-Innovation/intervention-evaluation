@@ -1,4 +1,5 @@
 import { test, expect } from '../../tests/e2e-base.js';
+import { mapRows, columnTotal } from '../../tests/map-counts.js';
 import { expectShares } from '../../tests/chart-citywide.js';
 
 // Structural smoke tests for the v1 theft dashboard: it loads the baked JSON,
@@ -339,6 +340,15 @@ test('renders the shoplifting concentration map + scrubber (C/E)', async ({ page
     await expect(page.locator('.sm-rank__val').first()).toHaveText(`${first} · ${Math.round(first / total * 100)}%`);
   }
   await checkShares(mapData.lurie_month);
+  const firstRank = page.locator('#sm-list .sm-rank').first();
+  const firstCount = Number(await firstRank.getAttribute('data-n'));
+  await firstRank.click();
+  const rows = await mapRows(page, '#sm-map .map-download');
+  expect(columnTotal(rows)).toBe(firstCount);
+  const notes = '#shoplifting-map-section + .coverage-notes';
+  await page.locator(notes + ' summary').first().click();
+  const all = await mapRows(page, notes + ' .map-download');
+  await expect(page.locator('#sm-share-base')).toContainText(columnTotal(all).toLocaleString('en-US') + ' mapped reports');
   await expect(page.locator('#sm-search .map-search-input')).toHaveCount(1);
 
   // switching the window preset re-labels and re-aggregates

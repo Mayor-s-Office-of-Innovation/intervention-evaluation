@@ -35,6 +35,10 @@ The [SF311 map](public-drug-activity.md) saves these three settings together whe
 one changes. The address keeps the page district in the hash. The camera angle,
 zoom and selected hexagon on this map stay local to the current view.
 
+[Changing the district in an open tab](dashboard-comparisons-and-map.md#same-tab-district-links--december-24-2026)
+reloads the dashboard with the destination link’s filters. A pinned block
+reopens only if it appears in the selected district and period.
+
 For example, [this Tenderloin comparison](../drug/index.html?w=2026-09_2026-11&compare=previous&tod=night&chart=dealer_arrests&recentWeeks=1&recentHours=9%2C13#tenderloin)
 uses Night for the historical views and two daytime hours for the live map.
 The live hours are numbers from 0 (midnight) through 23 (11 p.m.).

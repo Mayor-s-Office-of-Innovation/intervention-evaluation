@@ -21,6 +21,7 @@
 // district (a corner outside it is rejected, never a silent pan away).
 // ──────────────────────────────────────────────────────────────────────
 import { districtLocator } from './geography.js';
+import { countsDownload } from './map-counts.js';
 import { wireSearch as wireSearchBox, resolveIntersection, buildLocalIndex } from './cross-street-search.js';
 
 const MAX_WEEKS = 8;                       // widest window we ever fetch
@@ -384,7 +385,8 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       const rr = (-1 / 3 * p.x + Math.sqrt(3) / 3 * p.y) / HEXR;
       const [hq, hr] = cubeRound(q, rr);
       const key = hq + ',' + hr;
-      const b = bins.get(key) || { hq, hr, count: 0, corners: new Map() };
+      const b = bins.get(key) || { hq, hr, count: 0, corners: new Map(), reports: [] };
+      b.reports.push(n);
       b.count++;
       b.corners.set(n.name, (b.corners.get(n.name) || 0) + 1);
       bins.set(key, b);
@@ -397,11 +399,37 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
         const a = Math.PI / 180 * (60 * i);
         verts.push(map.layerPointToLatLng(L.point(cx + HEXR * Math.cos(a), cy + HEXR * Math.sin(a))));
       }
-      const rowsHtml = [...b.corners.entries()].sort((a, c) => c[1] - a[1])
-        .map(([nm, c]) => `<tr><td>${nm || '<em>unnamed</em>'}</td><td class="n">${c}</td></tr>`).join('');
-      const popup = `<div class="ra-pop"><strong>${b.count} ${units(sig, b.count)}</strong>` +
-        `<span class="sub"> · ${b.corners.size} location${b.corners.size > 1 ? 's' : ''}</span>` +
-        `<table><thead><tr><th>Location</th><th class="n">Count</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+      function popup() {
+        const content = document.createElement('div');
+        content.className = 'ra-pop';
+        content.innerHTML = `<strong>${b.count} ${units(sig, b.count)}</strong>` +
+          `<span class="sub"> · ${b.corners.size} location${b.corners.size > 1 ? 's' : ''}</span>` +
+          '<table><thead><tr><th>Location</th><th class="n">Count</th></tr></thead><tbody></tbody></table>';
+        const body = content.querySelector('tbody');
+        for (const [name, count] of [...b.corners].sort((a, c) => c[1] - a[1])) {
+          const row = body.insertRow();
+          row.insertCell().textContent = name || 'unnamed';
+          const value = row.insertCell();
+          value.className = 'n';
+          value.textContent = count;
+        }
+        content.append(countsDownload('Download hexagon counts', `${sig.key}-${districtName}-hexagon`, () => {
+          const counts = new Map();
+          for (const report of b.reports) {
+            const day = report.iso.slice(0, 10);
+            const key = JSON.stringify([day, report.hour, report.name]);
+            const row = counts.get(key) || [day, report.hour, report.name || 'unnamed', 0];
+            row[3]++;
+            counts.set(key, row);
+          }
+          return [
+            ['Source', 'Measure', 'District', 'Window start', 'Window end', 'Date', 'Hour (SF)', 'Location', 'Records'],
+            ...[...counts.values()].map(row => [sig.dataset, sig.label, titleCase(districtName),
+              isoMinusWeeks(anchor, weeks), anchor, ...row]),
+          ];
+        }));
+        return content;
+      }
       L.polygon(verts, {
         className: 'ra-hex', color: isDark() ? '#1e293b' : '#ffffff', weight: 1,
         fillColor: rampColor(b.count / max), fillOpacity: 0.82,

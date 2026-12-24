@@ -30,7 +30,7 @@ design, all decisions, and data caveats.
 | **Encampment & homelessness reports** (1 · headline) | SF 311 Cases — `vw6y-z8j6` | Dedicated 311 Encampment category **unioned** with the homelessness service-requests it was rerouted into in June 2025; deduped on `service_request_id`. |
 | Encampment category only (1 · sub-view) | `vw6y-z8j6` | The dedicated category alone — exposes the June-2025 reroute cliff. |
 | **Unhoused dispatch records** (2 · grouped) | SFPD CFS — `2zdj-bwza` | **Sit/Lie Enforcement + Homeless Complaint** by final type. Count each eligible `cad_number` once and exclude records marked as duplicates. |
-| HSOC outreach response (3 · context) | `2zdj-bwza` | All dispatch types routed through the Healthy Streets Operations Center. Includes the 311 via HSOC portion of the dispatch group. Keep the two counts separate. |
+| Dispatch records routed through HSOC (3 · context) | `2zdj-bwza` | All dispatch types routed through the Healthy Streets Operations Center. Includes the 311 via HSOC portion of the dispatch group. Keep the two counts separate. |
 
 The [dispatch source breakdown](../docs/dispatch-sources.md) distinguishes the 911 dispatch center
 from 311 via HSOC. A 311 request and a resulting dispatch can describe the same situation.

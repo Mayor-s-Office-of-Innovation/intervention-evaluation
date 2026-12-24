@@ -163,3 +163,65 @@ npm run test:e2e -- --project=unhoused
 node validation/locations.mjs
 node validation/parity.mjs unhoused
 ```
+
+## Checking a map count · December 24, 2026
+
+The source links show which records qualify before geographic checks. The
+map downloads show counts after applying the location and time filters.
+Live records can change after a snapshot, and a link to the first 50,000
+rows may cover only part of a large query.
+
+* **Drug Activity and Unhoused hotspots.** Select a block and download
+  monthly counts from its popup or **Block map inputs**. Sum block reports
+  within each period, including zero months when computing the average.
+  Estimated locations are a subset of that count. The district column covers
+  the block's district, even in Citywide. These rows use the same hours as
+  the classification. The separate time-of-day detail uses source points.
+* **Live activity.** Select a hexagon to download counts by date, San Francisco
+  hour and location for the current weeks and selected hours. The file lists
+  populated groups. Changing the zoom or moving the map can regroup points.
+* **Shoplifting.** Select a circle or ranked intersection for a monthly
+  series including zeros. The map disclosure also offers all intersections
+  for the chosen dates, omitting zero rows. The total equals the mapped
+  share base. Some reports lack an intersection and cannot appear here.
+* **[SF311 public drug activity](public-drug-activity.md#checking-one-hexagon--december-24-2026).**
+  The map disclosure offers daily counts by hexagon and district. The
+  selected hexagon has live case links for each day with reports.
+
+Browser checks compare actual CSV downloads with the displayed figures,
+including unequal windows, two selected hours and grid edges. The downloads
+do not alter the comparison periods, district totals or hotspot thresholds.
+
+## Same-tab district links · December 24, 2026
+
+Changing only the district at the end of a Drug Activity or Unhoused link
+used to leave the previous district on screen. For example, opening
+[Northern](../drug/index.html#northern) and then
+[Mission](../drug/index.html#mission) in the same tab could show Northern’s
+cards, map and homepage link under a Mission address.
+
+Both pages now [reload when the district changes](../shared/districts.js).
+This rebuilds the charts and maps with the same settings as opening the
+destination link in a fresh tab. The browser may send only a history event
+when Back restores both the district and a pinned block, so the pages listen
+for history navigation as well as fragment changes. The reload uses the
+current history entry. Footnotes and changes in capitalization leave the
+dashboard in place. Clearing the district returns to Northern.
+
+The [hotspot map](../shared/transition-map.js) restores a pinned view only
+when the block is available in the new selection. An old Northern pin cannot
+pull Mission’s map back to Northern. Back can still restore that pin in
+Northern. The separate [311 map](public-drug-activity.md) follows the page
+district unless the link explicitly sets `area311`. Settings absent from
+the destination URL start at their usual defaults.
+
+The [browser regression check](../tests/district-links.js) changes only the
+district in an open tab, then checks the monthly count, hotspot comparisons,
+Back and Forward, the homepage link, footnotes and Citywide routing.
+District boundaries, saved counts and source queries are unchanged.
+
+A separate 390 px browser check followed Night links across all ten
+districts and Citywide on both pages. All 22 monthly headline counts
+matched the selected district's Night series. An explicit Central selection
+on the SF311 map stayed on Central while the page changed to Mission or
+Citywide. The Unhoused hotspot hour filters also survived the switches.

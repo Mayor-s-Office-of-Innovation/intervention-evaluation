@@ -140,9 +140,11 @@ export function notifyState() { emitState(); }
 /** Queue a cell id to re-open on the next renderCells (call BEFORE renderCells, e.g. on deep-link load). */
 export function queueRestore(cellId) { pendingCellId = cellId || null; }
 
-/** Deep-link restore: re-center/zoom the map (the queued cell opens as renderCells draws it). */
-export function restoreMapView(center, zoom) {
-  if (!map) return;
+/** A pin from another district must not move the new map back to the old district. */
+export function restoreMapView({ center, zoom, cell }) {
+  // renderCells opens matching pins (including legacy IDs) before this runs.
+  if (!map || (cell && !selectedCellId)) return;
+  map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'center' });
   map.setView([center.lat, center.lng], zoom);
 }
 
@@ -223,6 +225,7 @@ export function renderCells(cells, districtName, visible, periods, showCompariso
       '<div class="block-chart"></div>' +
       `<div class="block-change">${esc(blockChange(c, periods, district))}</div>` +
       (c.recovered?.some(Boolean) ? `<small>Estimated locations included · ${c.recovered[1]} selected, ${c.recovered[0]} earlier</small>` : '') +
+      '<div class="block-download"></div>' +
       `<button class="cell-details-btn" data-lat="${c.lat}" data-lng="${c.lng}">View reports by time of day</button>` +
       `<div class="cell-details" hidden></div>`, {
         maxWidth: width, minWidth: width, maxHeight: map.getSize().y - 150,
@@ -231,8 +234,8 @@ export function renderCells(cells, districtName, visible, periods, showCompariso
     );
     cm.on('popupopen', () => {
       selectedCellId = cellId; emitState();   // click → pin + shareable URL
-      showComparison(c);
       const popupEl = cm.getPopup().getElement();
+      showComparison(c, popupEl);
       // Only build the chart for the open block, even on a citywide map.
       const draw = () => fitPopup(cm.getPopup(), c, periods);
       draw();

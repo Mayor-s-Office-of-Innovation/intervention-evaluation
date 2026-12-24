@@ -7,8 +7,8 @@ let locations;
 // Orchestration — per-district pages (hash router) over the pre-baked JSON.
 // Consolidated layout (plan D15): two compact SUCCESS cards (Encampments,
 // unhoused dispatch records — want DOWN), one focused chart with a selector
-// (Aggregate=sum · Encampment · Dispatch), a detail strip under it, and HSOC as a
-// RESPONSE signal below (the theft-arrests analog — not a success target, D8).
+// (Aggregate=sum · Encampment · Dispatch), a detail strip under it, and
+// dispatch records routed through HSOC for context.
 // Plus the interactive transition map (D11/D12) and the methodology footnote (D7).
 // ──────────────────────────────────────────────────────────────────────
 import { loadAggregates, loadProvenance, loadTransitionMeta, loadTransitions, loadMarkers } from '../../shared/data.js';
@@ -17,7 +17,7 @@ import {
   monthIndex, prettyMonth, trailing12Line, priorYearLine, periodComparison,
 } from '../../shared/rollup.js';
 import { previousPeriodChips, trendBadge, ratingMethod } from '../../shared/period-comparisons.js';
-import { trendDirection, fmtPct } from '../../shared/percent-change.js';
+import { describeChange } from '../../shared/percent-change.js';
 import {
   CATEGORY, focusDistrict, renderCells, setMarkers,
   onMapState, notifyState, queueRestore, restoreMapView, setTodFilter,
@@ -28,7 +28,7 @@ import { hotspotCoverage } from '../../shared/hotspot-chart.js';
 import { setupHotspotPeriods, hotspotMethod, hotspotNote } from '../../shared/hotspot-periods.js';
 import { wireSplitToggle, refreshSplitToggle, wireSearch } from '../../shared/hotspots-panel.js';
 import { initRecentActivity, recentActivityMethod } from '../../shared/recent-activity.js';
-import { DISTRICTS, CITYWIDE, fromHash, isCitywide } from '../../shared/districts.js';
+import { DISTRICTS, CITYWIDE, initDistrictRoute, isCitywide } from '../../shared/districts.js';
 
 // Evergreen recent-activity signals — mirror unhoused/build/signals.py filters verbatim.
 // encampment = 311 (lat/long cols); cfs_presence = SFPD CFS union (sit/lie + homeless complaint).
@@ -241,31 +241,27 @@ function setFocus(f) {
   renderFocusChart();
 }
 
-// ── response signal (HSOC) — below the success metrics, like theft's arrests ──
+// The chart's Encampment only toggle does not change the combined 311 measure here.
 function renderHSOC() {
-  placeCoverage($('#hsoc-block'), coverage(locations,'hsoc',active,
-    comparisons(AGG.months[lastIdx()]),todFilter,'HSOC response'));
   const idx = lastIdx(), hs = seriesFor('hsoc', active);
-  const cur = hs[idx], t = periodComparison(hs, idx, 12);
-  const hsDirection = trendDirection(t?.pct);
-  const encDirection = trendDirection(periodComparison(seriesFor('encampment', active), idx, 12)?.pct);
-  const hsUp = hsDirection > 0, hsDown = hsDirection < 0;
-  const encUp = encDirection > 0, encDown = encDirection < 0;
-  let read = 'Response effort to track alongside presence: it’s appropriate for HSOC to rise while encampments are high, but the goal is for both response and presence to fall together over time.';
-  if (encUp && (hsUp || !hsDown)) read = 'Encampments are rising and outreach response is keeping pace — the city responding to higher presence. Success would be both falling together over time, not response alone.';
-  else if (encDown && hsDown) read = 'Both presence and outreach response are easing — the direction real improvement looks like.';
-  else if (encDown && hsUp) read = 'Presence is easing while response keeps climbing — watch whether response can taper as the problem improves.';
-  else if (encUp && hsDown) read = 'Encampments are rising while outreach response falls — worth watching: response isn’t tracking presence.';
+  const label = AGG.signals.hsoc.label;
+  placeCoverage($('#hsoc-block'), coverage(locations, 'hsoc', active,
+    comparisons(AGG.months[idx]), todFilter, label));
+  const dispatch = periodComparison(hs, idx, 12);
+  const combined = periodComparison(seriesFor('encampment', active), idx, 12);
+  const span = end => `<span>${prettyMonth(AGG.months[end - 11])}–${prettyMonth(AGG.months[end])}</span>`;
+  const comparison = dispatch && combined
+    ? `<strong>${span(idx)} compared with ${span(idx - 12)}</strong><br>
+       ${label} ${describeChange(dispatch.prior, dispatch.cur)}.
+       Combined ${AGG.signals.encampment.label} ${describeChange(combined.prior, combined.cur)}.`
+    : 'Two full years of data are needed for this comparison.';
   $('#hsoc-block').innerHTML = `
     <div class="rb__head">
-      <h2 class="section-title">HSOC outreach response</h2>
-      <span class="rb__role">City response effort · not a success metric</span>
+      <h2 class="section-title">${label}</h2>
+      <span class="rb__role">Healthy Streets Operations Center</span>
     </div>
-    <div class="rb__body">
-      <div class="rb__num">${cur.toLocaleString()}<small>311 via HSOC · All dispatch types · ${prettyMonth(AGG.latest_complete_month)}</small></div>
-      <span class="verdict verdict-context">12-mo ${t ? fmtPct(t.pct) : '—'}</span>
-    </div>
-    <p class="rb__note">${read}</p>
+    <div class="rb__num">${hs[idx].toLocaleString()}<small>${prettyMonth(AGG.latest_complete_month)} · 311 via HSOC · All dispatch types</small></div>
+    <p class="rb__note rb__comparison">${comparison}</p>
     <p class="rb__note">This count includes the “311 via HSOC” records in the unhoused dispatch total.
       Adding the two totals would count those records twice.</p>`;
 }
@@ -337,13 +333,17 @@ async function renderMap() {
 
   const classified = classifyCells(cells, dm, w, b, knobs, monthlyKey);
   for (const cell of classified) {
-    const inferred = span => cell.estimated?.reduce((n, [idx,part,bucket,count]) => {
+    if (!cell.estimated?.length) continue;
+    const estimates = cell.estimatedByMonth = new Array(TMETA.months.length).fill(0);
+    for (const [idx,part,bucket,count] of cell.estimated) {
       const keep = mapTodFilter ? mapTodFilter.has(bucket) : todFilter === 'both' || todFilter === part;
-      return keep && span.lo <= idx && idx <= span.hi ? n+count : n;
-    },0) || 0;
+      if (keep) estimates[idx] += count;
+    }
+    const inferred = span => estimates.slice(span.lo, span.hi + 1).reduce((n, count) => n + count, 0);
     cell.recovered = [inferred(b),inferred(w)];
   }
-  const showComparison = hotspotCoverage($('#map'), locations, mapSignal, active, periods, mapTodFilter || todFilter, dm);
+  const measure = (AGG.groups[mapSignal] ?? AGG.signals[mapSignal]).label;
+  const showComparison = hotspotCoverage($('#map'), locations, mapSignal, active, periods, mapTodFilter || todFilter, dm, measure);
   const counts = renderCells(classified, active, visibleCats, periods, showComparison);
   setMarkers(mapSignal, () => loadMarkers(mapSignal));   // lazy-loaded for the per-cell report breakdown
   $('#map-legend').innerHTML = Object.entries(CATEGORY).map(([k, m]) => `
@@ -360,11 +360,9 @@ async function renderMap() {
     b.onclick = () => { const c = b.dataset.cat; visibleCats.has(c) ? visibleCats.delete(c) : visibleCats.add(c); renderMap(); });
   $('#map-note').innerHTML = hotspotNote(periods, mapSignal, knobs.hot, isCitywide(active) ? null : dm[active]);
 
-  // Deep-link restore (once): scroll to the map, then re-center/zoom (the queued cell opens as cells draw).
   if (pendingRestore) {
-    const r = pendingRestore; pendingRestore = null;
-    $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    restoreMapView(r.center, r.zoom);
+    restoreMapView(pendingRestore);
+    pendingRestore = null;
   }
 }
 
@@ -452,9 +450,9 @@ function enterSplitView(isSplit) {
   }
 }
 
-// ── district (locked from homepage selection) ──
+// ── district from the homepage or a shared link ──
 function initDistrict() {
-  active = fromHash(location.hash) || 'Northern';   // resolves #citywide to the Citywide scope
+  active = initDistrictRoute();
   const eyebrow = document.querySelector('.app-header__eyebrow');
   if (eyebrow) eyebrow.textContent = isCitywide(active)
     ? `San Francisco · Citywide · Unhoused presence`

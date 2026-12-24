@@ -131,8 +131,8 @@
 
     <div class="section-break" id="public-drug-activity">
       <h2 class="section-break__title" id="sf311-title">311 reports of public drug activity</h2>
-      <p class="section-break__sub">Where people reported drug activity to 311. This data became available starting October 2026.
-        Reports are shared with SFPD. Dispatch activity is tracked separately.</p>
+      <p class="section-break__sub">Where people reported drug activity to 311. Records begin October 22, 2026.
+        Reports are shared with SFPD to help plan future enforcement. Dispatch activity is tracked separately.</p>
     </div>
     <wa-card class="panel" id="sf311-panel" aria-labelledby="sf311-title">
       <div id="sf311-status" role="status" class="field-hint is-loading">Loading the 311 map…</div>
@@ -193,6 +193,20 @@
               <span id="sf311-rank" class="field-hint"></span>
               <button class="sf-button" id="sf311-next" type="button" aria-label="Next area by rank">→</button>
             </div>
+            <details id="sf311-check">
+              <summary>Check this hexagon</summary>
+              <div class="sf-check-body">
+                <div class="sf-daily">
+                  <table aria-label="Reports by date in the selected hexagon">
+                    <thead><tr><th scope="col">Date</th><th scope="col">Reports</th><th scope="col">Source</th></tr></thead>
+                    <tbody id="sf311-dates"></tbody>
+                    <tfoot><tr><th scope="row" id="sf311-days"></th><td id="sf311-sum"></td><td></td></tr></tfoot>
+                  </table>
+                </div>
+                <p class="field-hint"><span id="sf311-cell"></span> Only days with reports appear here. Each link opens live SF311 records for that day
+                  at the mapped locations. SF311 may revise records after the map is updated.</p>
+              </div>
+            </details>
           </div>
         </div>
         <details class="sf-sources">
@@ -200,17 +214,20 @@
           <p>Searching moves the map. The count in view includes nearby streets. It counts reports in hexagons
             whose centers are on the screen, or individual locations when Points is selected.</p>
           <p>Each hexagon spans about 200 meters. Height shows the count, even when two columns have the same color.
+            The tallest column citywide sets the height scale for the selected dates and measure.
             Switch to Days with reports to count each day once per hexagon. Points can overlap.
             The nearest intersection is a guide to the area.</p>
           <p>Each SF311 case marked <code>public_drug_activity</code> counts once, on the date it was opened in San Francisco.
-            These reports are separate from dispatch records and dealer arrests. More than one report can describe the same activity.</p>
+            Several reports can describe the same activity. A report alone cannot confirm what happened or whether an officer responded.</p>
           <p id="sf311-coverage"></p>
           <p id="sf311-foot"></p>
+          <div id="sf311-download"></div>
           <p>Sources · <a id="sf311-source" target="_blank" rel="noopener">SF311 citywide counts before exclusions</a> ·
-            <a href="https://data.sf.gov/d/d4vc-q76h">2026 police districts</a> ·
-            <a href="https://data.sf.gov/d/3psu-pn9h">Streets</a> ·
-            <a href="https://data.sf.gov/d/jfxm-zeee">Intersections</a> ·
-            <a href="https://data.sf.gov/d/gtr9-ntp6">Parks</a></p>
+            <a id="sf311-sharing" target="_blank" rel="noopener">Cases with SF311’s note about sharing reports with SFPD</a> ·
+            <a href="https://data.sf.gov/d/d4vc-q76h" target="_blank" rel="noopener">2026 police districts</a> ·
+            <a href="https://data.sf.gov/d/3psu-pn9h" target="_blank" rel="noopener">Streets</a> ·
+            <a href="https://data.sf.gov/d/jfxm-zeee" target="_blank" rel="noopener">Intersections</a> ·
+            <a href="https://data.sf.gov/d/gtr9-ntp6" target="_blank" rel="noopener">Parks</a></p>
         </details>
       </div>
     </wa-card>

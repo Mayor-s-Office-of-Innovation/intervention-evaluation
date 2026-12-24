@@ -1,6 +1,8 @@
-import { X, Y, A, names, cell } from './public-drug-grid.js';
+import { X, Y, A, names, reportCell } from './public-drug-grid.js';
 import { setupPlaceSearch } from './public-drug-search.js';
+import { recordLinks } from './public-drug-sources.js';
 import { districtLocator } from '../../shared/geography.js';
+import { countsDownload } from '../../shared/map-counts.js';
 
 // SF311 supplies local calendar dates. Use UTC day arithmetic so DST never
 // shifts a request across a day or changes the length of a month.
@@ -65,6 +67,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
   const longDate = (t) =>
     at(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const iso = (t) => at(t).toISOString().slice(0, 10);
+  const lastDay = (Date.parse(end) - Date.parse(first)) / DAY - 1;
   root.hidden = false;
   function saveFilters() {
     filters.set('area311', names[+district.value] || 'Citywide');
@@ -79,8 +82,8 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       'The first matching case in this snapshot is from ' +
       longDate(0) +
       '. Data through ' +
-      longDate((Date.parse(end) - Date.parse(first)) / DAY - 1) +
-      '. Only cases with coordinates in a 2026 police district appear on the map.';
+      longDate(lastDay) +
+      '. The map assigns each case to a 2026 police district using its coordinates. The district label in SF311 does not affect the count.';
     el('foot').textContent =
       'Excluded citywide (' +
       longDate(start) +
@@ -91,16 +94,33 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       ' without a reliable location, ' +
       fmt(outside) +
       ' outside the map.';
-    const query = "SELECT date_trunc_ymd(requested_datetime) AS day, count(distinct service_request_id) AS cases " +
-      "WHERE service_details='public_drug_activity' " +
-      `AND requested_datetime >= '${iso(start)}' AND requested_datetime < '${iso(stop)}' GROUP BY day ORDER BY day`;
-    el('source').href = 'https://data.sf.gov/resource/vw6y-z8j6.json?' + new URLSearchParams({ $query: query });
+    const filter = "WHERE service_details='public_drug_activity' " +
+      `AND requested_datetime >= '${iso(start)}' AND requested_datetime < '${iso(stop)}'`;
+    const link = query => 'https://data.sf.gov/resource/vw6y-z8j6.json?' + new URLSearchParams({ $query: query });
+    el('source').href = link('SELECT date_trunc_ymd(requested_datetime) AS day, count(distinct service_request_id) AS cases ' +
+      filter + ' GROUP BY day ORDER BY day');
+    el('sharing').href = link("SELECT count(*) AS requests, count(*) FILTER " +
+      "(WHERE lower(status_notes) LIKE '%shared with sfpd to help plan future enforcement%') AS with_sharing_note " + filter);
+    const scope = names[+district.value] || 'Citywide';
+    el('download').replaceChildren();
+    if (list.length) el('download').append(countsDownload('Download daily counts by hexagon and district',
+      `sf311-${scope}-${iso(start)}-${iso(stop - 1)}`, () => {
+        const rows = new Map();
+        for (const p of list) {
+          const key = [p.id, p.d, p.t].join('/');
+          const row = rows.get(key) || [iso(lastDay), 'Hex ' + p.id, near[p.id], names[p.d], iso(p.t), 0];
+          row[5]++;
+          rows.set(key, row);
+        }
+        return [['Data through', 'Hexagon', 'Near', 'District', 'Date', 'Reports'], ...rows.values()];
+      }));
   }
-  const pts = reports.map(([lon, lat, t, d]) => {
+  const pts = reports.map((report) => {
+    const [lon, lat, t, d] = report;
     const x = lon * X,
       y = -lat * Y,
-      [u, v, id] = cell(x, y);
-    return { x, y, t, d, u, v, id };
+      [u, v, id] = reportCell(report);
+    return { x, y, lon, lat, t, d, u, v, id };
   });
   const polygon = (polys) => {
     const p = new Path2D();
@@ -709,6 +729,44 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       }
     }
   }
+  const check = el('check');
+  function showDates(area) {
+    if (!check.open || !area) return;
+    const days = new Map();
+    for (const p of list) {
+      if (p.id !== area.id) continue;
+      if (!days.has(p.t)) days.set(p.t, []);
+      days.get(p.t).push(p);
+    }
+    const body = el('dates');
+    body.replaceChildren();
+    for (const [t, points] of [...days].sort(([a], [b]) => a - b)) {
+      const row = body.insertRow();
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = longDate(t);
+      row.append(heading);
+      row.insertCell().textContent = fmt(points.length);
+      const source = row.insertCell();
+      const links = recordLinks(iso(t), iso(t + 1), points);
+      links.forEach((href, i) => {
+        const link = document.createElement('a');
+        link.href = href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        const part = links.length > 1 ? ` ${i + 1} of ${links.length}` : '';
+        link.textContent = `SF311${part} ↗`;
+        link.setAttribute('aria-label', `SF311 records for ${longDate(t)}${part} (opens in a new tab)`);
+        if (i) source.append(' ');
+        source.append(link);
+      });
+    }
+    el('days').textContent = 'Total · ' + count(area.days, 'day');
+    el('cell').textContent = 'Hex ' + area.id + ' · The busiest day had ' + count(Math.max(...area.v), 'report') + '.';
+    el('sum').textContent = fmt(area.n);
+    body.closest('.sf-daily').scrollTop = 0;
+  }
+  check.ontoggle = () => showDates(hover || hot);
   let previousArea, previousMode;
   function detail() {
     const a = hover || hot;
@@ -730,6 +788,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
       ? 'Near ' + near[a.id]
       : [...a.districts].map((i) => names[i]).join(' / ') + ' area';
     el('when').textContent = count(a.n, 'report') + ' on ' + count(a.days, 'day');
+    showDates(a);
     el('rank').textContent =
       'Area ' + (bins.indexOf(a) + 1) + ' of ' + bins.length + ' by ' + (mode === 'days' ? 'days' : 'reports');
     el('prev').disabled = el('next').disabled = bins.length < 2;
@@ -741,7 +800,7 @@ export async function initPublicMap(active, filters, syncUrl, geography) {
     bars.setAttribute('aria-label', descriptions.join(', '));
     for (const [i, n] of a.v.entries()) {
       const mark = document.createElement('i');
-      mark.style.height = n ? Math.max(2, (n / max) * 32) + 'px' : '0px';
+      mark.style.height = (n / max) * 32 + 'px';
       mark.title = descriptions[i];
       bars.append(mark);
     }
