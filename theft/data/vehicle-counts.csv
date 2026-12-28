@@ -1,8 +1,8 @@
 district,breakdown,category,reports
-Northern,type,auto,3476
+Northern,type,auto,3477
 Northern,type,truck,383
 Northern,type,motorcycle,712
-Northern,type,other,546
+Northern,type,other,549
 Northern,type,untyped,1175
 Northern,hour,0,243
 Northern,hour,1,126
@@ -14,18 +14,18 @@ Northern,hour,6,101
 Northern,hour,7,139
 Northern,hour,8,234
 Northern,hour,9,208
-Northern,hour,10,218
-Northern,hour,11,211
+Northern,hour,10,219
+Northern,hour,11,212
 Northern,hour,12,356
 Northern,hour,13,209
 Northern,hour,14,244
 Northern,hour,15,338
 Northern,hour,16,379
 Northern,hour,17,456
-Northern,hour,18,496
+Northern,hour,18,497
 Northern,hour,19,441
 Northern,hour,20,487
-Northern,hour,21,377
+Northern,hour,21,378
 Northern,hour,22,372
 Northern,hour,23,278
 Northern,intersection,12TH ST \ MARKET ST \ PAGE ST,18
@@ -123,7 +123,7 @@ Northern,intersection,BUCHANAN ST \ CHESTNUT ST,2
 Northern,intersection,BUCHANAN ST \ CLAY ST,2
 Northern,intersection,BUCHANAN ST \ EARL GAGE JR ST,3
 Northern,intersection,BUCHANAN ST \ EDDY ST,20
-Northern,intersection,BUCHANAN ST \ FELL ST,23
+Northern,intersection,BUCHANAN ST \ FELL ST,24
 Northern,intersection,BUCHANAN ST \ FILBERT ST,9
 Northern,intersection,BUCHANAN ST \ FULTON ST,11
 Northern,intersection,BUCHANAN ST \ GEARY BLVD,3
@@ -269,8 +269,8 @@ Northern,intersection,ELLIS ST \ PIERCE ST,7
 Northern,intersection,ELLIS ST \ QUICKSTEP LN,14
 Northern,intersection,ELLIS ST \ SCOTT ST,10
 Northern,intersection,ELLIS ST \ STEINER ST,19
-Northern,intersection,ELLIS ST \ VAN NESS AVE,34
-Northern,intersection,ELLIS ST \ WEBSTER ST,48
+Northern,intersection,ELLIS ST \ VAN NESS AVE,35
+Northern,intersection,ELLIS ST \ WEBSTER ST,49
 Northern,intersection,ELM ST \ FRANKLIN ST,5
 Northern,intersection,ELM ST \ GOUGH ST,17
 Northern,intersection,ELM ST \ PIERCE ST,1
@@ -614,7 +614,7 @@ Northern,intersection,UNION ST \ WEBSTER ST,7
 Northern,intersection,VALLEJO ST \ VAN NESS AVE,10
 Northern,intersection,VALLEJO ST \ WEBSTER ST,13
 Northern,intersection,VAN NESS AVE \ WASHINGTON ST,9
-Northern,intersection,VAN NESS AVE \ WILLOW ST,22
+Northern,intersection,VAN NESS AVE \ WILLOW ST,23
 Northern,intersection,WASHINGTON ST \ WEBSTER ST,13
 Northern,intersection,WEBSTER ST \ WILMOT ST,2
 Central,type,auto,2146
@@ -1149,7 +1149,7 @@ Central,intersection,WASHINGTON ST \ WENTWORTH PL,1
 Central,intersection,WASHINGTON ST \ WETMORE ST,1
 Mission,type,auto,4099
 Mission,type,truck,824
-Mission,type,motorcycle,693
+Mission,type,motorcycle,694
 Mission,type,other,576
 Mission,type,untyped,1362
 Mission,hour,0,315
@@ -1170,7 +1170,7 @@ Mission,hour,14,284
 Mission,hour,15,375
 Mission,hour,16,400
 Mission,hour,17,571
-Mission,hour,18,605
+Mission,hour,18,606
 Mission,hour,19,509
 Mission,hour,20,488
 Mission,hour,21,464
@@ -1703,7 +1703,7 @@ Mission,intersection,DUBOCE AVE \ ELGIN PARK,10
 Mission,intersection,DUBOCE AVE \ GUERRERO ST,12
 Mission,intersection,DUBOCE AVE \ PEARL ST,6
 Mission,intersection,DUBOCE AVE \ STEVENSON ST,16
-Mission,intersection,DUBOCE AVE \ VALENCIA ST,28
+Mission,intersection,DUBOCE AVE \ VALENCIA ST,29
 Mission,intersection,DUBOCE AVE \ WOODWARD ST,20
 Mission,intersection,EAGLE ST \ MONO ST,1
 Mission,intersection,EAGLE ST \ YUKON ST,1
@@ -1769,9 +1769,9 @@ Mission,intersection,SYCAMORE ST \ VALENCIA ST,3
 Tenderloin,type,auto,1414
 Tenderloin,type,truck,102
 Tenderloin,type,motorcycle,250
-Tenderloin,type,other,300
+Tenderloin,type,other,301
 Tenderloin,type,untyped,985
-Tenderloin,hour,0,191
+Tenderloin,hour,0,192
 Tenderloin,hour,1,100
 Tenderloin,hour,2,93
 Tenderloin,hour,3,86
@@ -1842,7 +1842,7 @@ Tenderloin,intersection,GEARY ST \ TAYLOR ST,14
 Tenderloin,intersection,GOLDEN GATE AVE \ JONES ST,37
 Tenderloin,intersection,GOLDEN GATE AVE \ LARKIN ST,55
 Tenderloin,intersection,GOLDEN GATE AVE \ LEAVENWORTH ST,80
-Tenderloin,intersection,GOLDEN GATE AVE \ POLK ST,16
+Tenderloin,intersection,GOLDEN GATE AVE \ POLK ST,17
 Tenderloin,intersection,HARLEM ALY \ OFARRELL ST,10
 Tenderloin,intersection,HEMLOCK ST \ LARKIN ST,23
 Tenderloin,intersection,HEMLOCK ST \ POLK ST,15
@@ -1894,8 +1894,8 @@ Tenderloin,intersection,TAYLOR ST \ TURK ST,45
 Southern,type,auto,2782
 Southern,type,truck,338
 Southern,type,motorcycle,615
-Southern,type,other,768
-Southern,type,untyped,1882
+Southern,type,other,770
+Southern,type,untyped,1883
 Southern,hour,0,341
 Southern,hour,1,142
 Southern,hour,2,121
@@ -1911,13 +1911,13 @@ Southern,hour,11,287
 Southern,hour,12,366
 Southern,hour,13,260
 Southern,hour,14,319
-Southern,hour,15,303
+Southern,hour,15,304
 Southern,hour,16,352
-Southern,hour,17,435
+Southern,hour,17,436
 Southern,hour,18,449
 Southern,hour,19,355
 Southern,hour,20,302
-Southern,hour,21,307
+Southern,hour,21,308
 Southern,hour,22,353
 Southern,hour,23,289
 Southern,intersection,01ST ST \ BUSH ST \ MARKET ST,7
@@ -2067,7 +2067,7 @@ Southern,intersection,09TH ST \ MINNA ST,20
 Southern,intersection,09TH ST \ MISSION ST,47
 Southern,intersection,09TH ST \ NATOMA ST,10
 Southern,intersection,09TH ST \ RINGOLD ST,4
-Southern,intersection,09TH ST \ SHERIDAN ST,15
+Southern,intersection,09TH ST \ SHERIDAN ST,16
 Southern,intersection,09TH ST \ TEHAMA ST,26
 Southern,intersection,09TH TI ST \ AVENUE B,37
 Southern,intersection,09TH TI ST \ AVENUE D,15
@@ -2253,7 +2253,7 @@ Southern,intersection,HARRISON ST \ LAPU-LAPU ST,9
 Southern,intersection,HARRISON ST \ MAIN ST,20
 Southern,intersection,HARRISON ST \ MERLIN ST,24
 Southern,intersection,HARRISON ST \ MORRIS ST,16
-Southern,intersection,HARRISON ST \ OAK GROVE ST,12
+Southern,intersection,HARRISON ST \ OAK GROVE ST,13
 Southern,intersection,HARRISON ST \ SHERMAN ST,21
 Southern,intersection,HARRISON ST \ SPEAR ST,26
 Southern,intersection,HARRISON ST \ THE EMBARCADERO,10
@@ -2277,7 +2277,7 @@ Southern,intersection,JESSIE ST \ NEW MONTGOMERY ST,2
 Southern,intersection,JESSIE WEST ST \ MISSION ST,4
 Southern,intersection,JONES ST \ MARKET ST,13
 Southern,intersection,JULIA ST \ MINNA ST,18
-Southern,intersection,KING ST \ THE EMBARCADERO \ TOWNSEND ST,28
+Southern,intersection,KING ST \ THE EMBARCADERO \ TOWNSEND ST,29
 Southern,intersection,LAFAYETTE ST \ MINNA ST,5
 Southern,intersection,LAFAYETTE ST \ MISSION ST,21
 Southern,intersection,LAFAYETTE ST \ NATOMA ST,5
@@ -2314,12 +2314,12 @@ Southern,intersection,RIZAL ST \ TANDANG SORA,3
 Southern,intersection,STANFORD ST \ TOWNSEND ST,3
 Southern,intersection,STRIPED BASS ST \ STURGEON ST,5
 Southern,intersection,WELSH ST \ ZOE ST,3
-Bayview,type,auto,4646
-Bayview,type,truck,1276
+Bayview,type,auto,4647
+Bayview,type,truck,1281
 Bayview,type,motorcycle,349
 Bayview,type,other,529
-Bayview,type,untyped,2656
-Bayview,hour,0,454
+Bayview,type,untyped,2658
+Bayview,hour,0,456
 Bayview,hour,1,206
 Bayview,hour,2,178
 Bayview,hour,3,170
@@ -2334,14 +2334,14 @@ Bayview,hour,11,382
 Bayview,hour,12,545
 Bayview,hour,13,324
 Bayview,hour,14,414
-Bayview,hour,15,435
+Bayview,hour,15,436
 Bayview,hour,16,545
 Bayview,hour,17,704
-Bayview,hour,18,644
-Bayview,hour,19,566
+Bayview,hour,18,646
+Bayview,hour,19,568
 Bayview,hour,20,556
 Bayview,hour,21,533
-Bayview,hour,22,565
+Bayview,hour,22,566
 Bayview,hour,23,417
 Bayview,intersection,03RD ST \ 18TH ST,11
 Bayview,intersection,03RD ST \ 19TH ST,11
@@ -2420,7 +2420,7 @@ Bayview,intersection,20TH ST \ KANSAS ST,12
 Bayview,intersection,20TH ST \ MINNESOTA ST,10
 Bayview,intersection,20TH ST \ MISSISSIPPI ST,8
 Bayview,intersection,20TH ST \ MISSOURI ST,11
-Bayview,intersection,20TH ST \ PENNSYLVANIA AVE,19
+Bayview,intersection,20TH ST \ PENNSYLVANIA AVE,20
 Bayview,intersection,20TH ST \ RHODE ISLAND ST,12
 Bayview,intersection,20TH ST \ TENNESSEE ST,13
 Bayview,intersection,20TH ST \ TEXAS ST,12
@@ -2537,14 +2537,14 @@ Bayview,intersection,BAY SHORE BLVD \ CORTLAND AVE,19
 Bayview,intersection,BAY SHORE BLVD \ DONNER AVE,2
 Bayview,intersection,BAY SHORE BLVD \ FITZGERALD AVE,14
 Bayview,intersection,BAY SHORE BLVD \ MARENGO ST,19
-Bayview,intersection,BAY SHORE BLVD \ PAUL AVE,366
+Bayview,intersection,BAY SHORE BLVD \ PAUL AVE,369
 Bayview,intersection,BAY SHORE BLVD \ SILVER AVE,17
 Bayview,intersection,BAY SHORE BLVD \ WATERLOO ST,96
 Bayview,intersection,BAY VIEW ST \ FLORA ST,16
 Bayview,intersection,BAY VIEW ST \ LATONA ST,14
 Bayview,intersection,BAY VIEW ST \ POMONA ST,6
 Bayview,intersection,BAYVIEW CIR \ SILVERVIEW DR,9
-Bayview,intersection,BAYVIEW CIR \ WHITECLIFF WAY,9
+Bayview,intersection,BAYVIEW CIR \ WHITECLIFF WAY,10
 Bayview,intersection,BEATRICE LN \ ESPANOLA ST,11
 Bayview,intersection,BEATRICE LN \ INGALLS ST,7
 Bayview,intersection,BEATRICE LN \ LILLIAN ST,3
@@ -2686,7 +2686,7 @@ Bayview,intersection,DONNER AVE \ INGALLS ST,27
 Bayview,intersection,DONNER AVE \ JENNINGS ST,20
 Bayview,intersection,DONNER AVE \ PHELPS ST,18
 Bayview,intersection,DORMITORY RD \ JERROLD AVE \ NORTHRIDGE RD,10
-Bayview,intersection,DORMITORY RD \ KIRKWOOD AVE \ KISKA RD,14
+Bayview,intersection,DORMITORY RD \ KIRKWOOD AVE \ KISKA RD,15
 Bayview,intersection,DRUMMOND ALY \ QUINT ST,45
 Bayview,intersection,DUNSHEE ST \ PALOU AVE,13
 Bayview,intersection,DUNSMUIR ST \ SILVER AVE,1
@@ -2801,7 +2801,7 @@ Bayview,intersection,HUDSON AVE \ PHELPS ST,26
 Bayview,intersection,HUDSON AVE \ REUEL CT,15
 Bayview,intersection,HUDSON AVE \ WESTBROOK CT,20
 Bayview,intersection,HUMBOLDT ST \ ILLINOIS ST,7
-Bayview,intersection,HUNTERS POINT BLVD \ INNES AVE,43
+Bayview,intersection,HUNTERS POINT BLVD \ INNES AVE,44
 Bayview,intersection,ILLINOIS ST \ MARIN ST,15
 Bayview,intersection,ILLINOIS ST \ MARIPOSA ST \ TERRY A FRANCOIS BLVD,16
 Bayview,intersection,INDIANA ST \ MARIN ST,6
@@ -2891,7 +2891,7 @@ Bayview,intersection,LATHROP AVE \ WHEELER AVE,9
 Bayview,intersection,LATONA ST \ THORNTON AVE,4
 Bayview,intersection,LAUREN CT \ MARY TERESA ST,2
 Bayview,intersection,LAUREN CT \ MEGAN DR,11
-Bayview,intersection,LE CONTE AVE \ LE CONTE CIR,3
+Bayview,intersection,LE CONTE AVE \ LE CONTE CIR,4
 Bayview,intersection,LE CONTE AVE \ MEADE AVE,3
 Bayview,intersection,LEDYARD ST \ MERCURY ST,3
 Bayview,intersection,LEDYARD ST \ SILVER AVE,9
@@ -3002,12 +3002,12 @@ Bayview,intersection,TUNNEL AVE \ VISITACION AVE,4
 Bayview,intersection,VENUS ST \ WILLIAMS AVE,2
 Bayview,intersection,WAYLAND ST \ YALE ST,5
 Bayview,intersection,WHITNEY YOUNG CIR \ YOUNG CT,2
-Park,type,auto,1755
+Park,type,auto,1758
 Park,type,truck,270
 Park,type,motorcycle,512
 Park,type,other,300
 Park,type,untyped,489
-Park,hour,0,118
+Park,hour,0,119
 Park,hour,1,60
 Park,hour,2,47
 Park,hour,3,47
@@ -3020,10 +3020,10 @@ Park,hour,9,105
 Park,hour,10,115
 Park,hour,11,117
 Park,hour,12,177
-Park,hour,13,108
+Park,hour,13,109
 Park,hour,14,154
 Park,hour,15,168
-Park,hour,16,211
+Park,hour,16,212
 Park,hour,17,276
 Park,hour,18,301
 Park,hour,19,227
@@ -3053,7 +3053,7 @@ Park,intersection,05TH AVE \ KIRKHAM ST,6
 Park,intersection,05TH AVE \ LINCOLN WAY,1
 Park,intersection,06TH AVE \ FULTON ST,8
 Park,intersection,06TH AVE \ HUGO ST,4
-Park,intersection,06TH AVE \ IRVING ST,5
+Park,intersection,06TH AVE \ IRVING ST,6
 Park,intersection,06TH AVE \ JUDAH ST,8
 Park,intersection,06TH AVE \ KIRKHAM ST,4
 Park,intersection,06TH AVE \ LINCOLN WAY,3
@@ -3143,7 +3143,7 @@ Park,intersection,ASHBURY ST \ WALLER ST,10
 Park,intersection,ASHBURY TER \ DELMAR ST \ PIEDMONT ST,10
 Park,intersection,ASHBURY TER \ UPPER TER,3
 Park,intersection,ATALAYA TER \ FULTON ST,5
-Park,intersection,BAKER ST \ BUENA VISTA AVE \ HAIGHT ST,25
+Park,intersection,BAKER ST \ BUENA VISTA AVE \ HAIGHT ST,26
 Park,intersection,BAKER ST \ BUSH ST,8
 Park,intersection,BAKER ST \ FELL ST,20
 Park,intersection,BAKER ST \ FULTON ST,19
@@ -3369,7 +3369,7 @@ Park,intersection,FREDERICK ST \ MASONIC AVE,12
 Park,intersection,FREDERICK ST \ SHRADER ST,5
 Park,intersection,FREDERICK ST \ STANYAN ST,13
 Park,intersection,FREDERICK ST \ WILLARD ST,6
-Park,intersection,FULTON ST \ LOYOLA TER,6
+Park,intersection,FULTON ST \ LOYOLA TER,7
 Park,intersection,FULTON ST \ LYON ST,15
 Park,intersection,FULTON ST \ MASONIC AVE,4
 Park,intersection,FULTON ST \ PARKER AVE,3
@@ -3507,7 +3507,7 @@ Park,intersection,WILLARD ST \ WOODLAND AVE,1
 Richmond,type,auto,1690
 Richmond,type,truck,234
 Richmond,type,motorcycle,302
-Richmond,type,other,268
+Richmond,type,other,269
 Richmond,type,untyped,464
 Richmond,hour,0,132
 Richmond,hour,1,52
@@ -3531,7 +3531,7 @@ Richmond,hour,18,241
 Richmond,hour,19,184
 Richmond,hour,20,202
 Richmond,hour,21,180
-Richmond,hour,22,158
+Richmond,hour,22,159
 Richmond,hour,23,121
 Richmond,intersection,02ND AVE \ ANZA ST,5
 Richmond,intersection,02ND AVE \ BALBOA ST,6
@@ -3803,7 +3803,7 @@ Richmond,intersection,35TH AVE \ ANZA ST,5
 Richmond,intersection,35TH AVE \ BALBOA ST,9
 Richmond,intersection,35TH AVE \ CABRILLO ST,6
 Richmond,intersection,35TH AVE \ FULTON ST,3
-Richmond,intersection,35TH AVE \ GEARY BLVD,4
+Richmond,intersection,35TH AVE \ GEARY BLVD,5
 Richmond,intersection,36TH AVE \ ANZA ST,1
 Richmond,intersection,36TH AVE \ BALBOA ST,6
 Richmond,intersection,36TH AVE \ CABRILLO ST,6
@@ -4044,22 +4044,22 @@ Richmond,intersection,SACRAMENTO ST \ WALNUT ST,4
 Richmond,intersection,SPRUCE ST \ WASHINGTON ST,3
 Richmond,intersection,TURK BLVD \ WILLARD ST,1
 Richmond,intersection,WALNUT ST \ WASHINGTON ST,1
-Ingleside,type,auto,4497
-Ingleside,type,truck,1094
-Ingleside,type,motorcycle,442
+Ingleside,type,auto,4500
+Ingleside,type,truck,1095
+Ingleside,type,motorcycle,443
 Ingleside,type,other,339
-Ingleside,type,untyped,1918
-Ingleside,hour,0,335
+Ingleside,type,untyped,1919
+Ingleside,hour,0,337
 Ingleside,hour,1,182
 Ingleside,hour,2,171
 Ingleside,hour,3,155
 Ingleside,hour,4,136
-Ingleside,hour,5,119
+Ingleside,hour,5,120
 Ingleside,hour,6,145
 Ingleside,hour,7,196
 Ingleside,hour,8,261
 Ingleside,hour,9,275
-Ingleside,hour,10,284
+Ingleside,hour,10,285
 Ingleside,hour,11,213
 Ingleside,hour,12,404
 Ingleside,hour,13,236
@@ -4071,8 +4071,8 @@ Ingleside,hour,18,679
 Ingleside,hour,19,595
 Ingleside,hour,20,612
 Ingleside,hour,21,539
-Ingleside,hour,22,552
-Ingleside,hour,23,419
+Ingleside,hour,22,553
+Ingleside,hour,23,420
 Ingleside,intersection,03RD ST \ GIRARD ST \ SAN BRUNO AVE,1
 Ingleside,intersection,27TH ST \ CASTRO ST \ NEWBURG ST,7
 Ingleside,intersection,27TH ST \ CHURCH ST,3
@@ -4188,7 +4188,7 @@ Ingleside,intersection,AMBER DR \ AMETHYST WAY,2
 Ingleside,intersection,AMBER DR \ CAMEO WAY,4
 Ingleside,intersection,AMBER DR \ CORALINO LN,8
 Ingleside,intersection,AMBER DR \ DUNCAN ST,5
-Ingleside,intersection,AMBER DR \ DUNCAN ST \ RED ROCK WAY,9
+Ingleside,intersection,AMBER DR \ DUNCAN ST \ RED ROCK WAY,10
 Ingleside,intersection,AMBER DR \ QUARTZ WAY,2
 Ingleside,intersection,AMETHYST WAY \ TURQUOISE WAY,1
 Ingleside,intersection,ANDERSON ST \ BERNAL HEIGHTS BLVD,6
@@ -4239,7 +4239,7 @@ Ingleside,intersection,ARLINGTON ST \ HIGHLAND AVE,13
 Ingleside,intersection,ARLINGTON ST \ MATEO ST,5
 Ingleside,intersection,ARLINGTON ST \ MIGUEL ST,8
 Ingleside,intersection,ARLINGTON ST \ ROANOKE ST,4
-Ingleside,intersection,ARLINGTON ST \ SAINT MARYS AVE,3
+Ingleside,intersection,ARLINGTON ST \ SAINT MARYS AVE,4
 Ingleside,intersection,ARNOLD AVE \ CRESCENT AVE,4
 Ingleside,intersection,ARROYO WAY \ MARIETTA DR,4
 Ingleside,intersection,ARROYO WAY \ TERESITA BLVD,3
@@ -4258,7 +4258,7 @@ Ingleside,intersection,ATHENS ST \ PERU AVE,11
 Ingleside,intersection,ATHENS ST \ ROLPH ST,7
 Ingleside,intersection,ATHENS ST \ RUSSIA AVE,9
 Ingleside,intersection,ATHENS ST \ VALMAR TER,7
-Ingleside,intersection,AVALON AVE \ EDINBURGH ST,13
+Ingleside,intersection,AVALON AVE \ EDINBURGH ST,14
 Ingleside,intersection,AVALON AVE \ FELTON ST \ PERU AVE,5
 Ingleside,intersection,AVALON AVE \ LA GRANDE AVE,9
 Ingleside,intersection,AVALON AVE \ LISBON ST,11
@@ -4395,7 +4395,7 @@ Ingleside,intersection,BRONTE ST \ JARBOE AVE,10
 Ingleside,intersection,BRONTE ST \ MOJAVE ST,4
 Ingleside,intersection,BRONTE ST \ TOMPKINS AVE,19
 Ingleside,intersection,BROOK ST \ MISSION ST \ SANTA MARINA ST,10
-Ingleside,intersection,BROOKDALE AVE \ GENEVA AVE,7
+Ingleside,intersection,BROOKDALE AVE \ GENEVA AVE,8
 Ingleside,intersection,BROOKDALE AVE \ SANTOS ST,25
 Ingleside,intersection,BRUNSWICK ST \ CONCORD ST,2
 Ingleside,intersection,BRUNSWICK ST \ CURTIS ST,2
@@ -4581,7 +4581,7 @@ Ingleside,intersection,CORTLAND AVE \ PRENTISS ST,7
 Ingleside,intersection,CORTLAND AVE \ PROSPECT AVE,7
 Ingleside,intersection,CORTLAND AVE \ PUTNAM ST,3
 Ingleside,intersection,CORTLAND AVE \ WINFIELD ST,2
-Ingleside,intersection,CORTLAND AVE \ WOOL ST,7
+Ingleside,intersection,CORTLAND AVE \ WOOL ST,8
 Ingleside,intersection,COSO AVE \ ELSIE ST,8
 Ingleside,intersection,COSO AVE \ LUNDYS LN \ MONTEZUMA ST,11
 Ingleside,intersection,COSO AVE \ MIRABEL AVE,1
@@ -4807,7 +4807,7 @@ Ingleside,intersection,FOOTE AVE \ MISSION ST,9
 Ingleside,intersection,FOWLER AVE \ JUANITA WAY,4
 Ingleside,intersection,FOWLER AVE \ TERESITA BLVD,3
 Ingleside,intersection,FRANCE AVE \ LISBON ST,12
-Ingleside,intersection,FRANCE AVE \ LONDON ST,7
+Ingleside,intersection,FRANCE AVE \ LONDON ST,8
 Ingleside,intersection,FRANCE AVE \ MADRID ST,14
 Ingleside,intersection,FRANCE AVE \ MISSION ST,21
 Ingleside,intersection,FRANCE AVE \ MOSCOW ST,10
@@ -5236,7 +5236,7 @@ Ingleside,intersection,SUSSEX ST \ VAN BUREN ST,1
 Ingleside,intersection,TALBERT ST \ VISITACION AVE,7
 Ingleside,intersection,VIRGINIA AVE \ WINFIELD ST,3
 Ingleside,intersection,WESTWOOD DR \ WILDWOOD WAY,4
-Taraval,type,auto,3557
+Taraval,type,auto,3559
 Taraval,type,truck,660
 Taraval,type,motorcycle,336
 Taraval,type,other,305
@@ -5253,14 +5253,14 @@ Taraval,hour,8,199
 Taraval,hour,9,205
 Taraval,hour,10,196
 Taraval,hour,11,180
-Taraval,hour,12,304
+Taraval,hour,12,305
 Taraval,hour,13,173
 Taraval,hour,14,217
 Taraval,hour,15,281
 Taraval,hour,16,367
 Taraval,hour,17,448
 Taraval,hour,18,476
-Taraval,hour,19,397
+Taraval,hour,19,398
 Taraval,hour,20,408
 Taraval,hour,21,391
 Taraval,hour,22,399
@@ -5662,7 +5662,7 @@ Taraval,intersection,34TH AVE \ LAWTON ST,5
 Taraval,intersection,34TH AVE \ LINCOLN WAY,8
 Taraval,intersection,34TH AVE \ MORAGA ST,5
 Taraval,intersection,34TH AVE \ NORIEGA ST,5
-Taraval,intersection,34TH AVE \ ORTEGA ST,2
+Taraval,intersection,34TH AVE \ ORTEGA ST,3
 Taraval,intersection,34TH AVE \ PACHECO ST,7
 Taraval,intersection,34TH AVE \ QUINTARA ST,4
 Taraval,intersection,34TH AVE \ RIVERA ST,5
@@ -6086,7 +6086,7 @@ Taraval,intersection,EUCALYPTUS DR \ SPRINGFIELD DR,3
 Taraval,intersection,EUCALYPTUS DR \ WESTMOORLAND DR,3
 Taraval,intersection,FAIRFIELD WAY \ KENWOOD WAY \ MANOR DR,1
 Taraval,intersection,FAIRFIELD WAY \ LAKEWOOD AVE,8
-Taraval,intersection,FARALLONES ST \ ORIZABA AVE,9
+Taraval,intersection,FARALLONES ST \ ORIZABA AVE,10
 Taraval,intersection,FARALLONES ST \ PLYMOUTH AVE,11
 Taraval,intersection,FAXON AVE \ GRAFTON AVE,5
 Taraval,intersection,FAXON AVE \ HOLLOWAY AVE,9
