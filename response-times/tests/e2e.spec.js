@@ -74,6 +74,8 @@ test('the prototype is labeled and the citywide coverage list stays independent 
   await expect(entries.first()).toBeInViewport();
   const counts = await entries.evaluateAll(rows=>rows.map(row=>row.cells[1].textContent.replaceAll(',','').split(' / ').map(Number)));
   expect(counts.length).toBeGreaterThan(0);
+  await expect(page.locator('#coverage-summary')).toHaveText(
+    new RegExp('^'+counts.length+' of [0-9]+ call types have more than 20% of calls with no location information$'));
   const rates = counts.map(([missing,total])=>missing/total);
   expect(rates.at(-1)).toBeGreaterThan(0.2);
   expect(rates).toEqual([...rates].sort((a,b)=>b-a));
