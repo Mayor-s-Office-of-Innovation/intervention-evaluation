@@ -30,3 +30,5 @@ Only the 311 encampment and unhoused measures can use an estimated location. A u
 ## Contributing
 
 Start with the [design principles](docs/design-principles.md) and [testing and data refresh guide](validation/TESTPLAN.md). The [architecture decision records](docs/adr/README.md) explain how the site gets its data, assigns districts and stores interventions.
+
+Run `npm run test:a11y` for the [accessibility review](validation/ACCESSIBILITY.md). Pull requests run the same checks.

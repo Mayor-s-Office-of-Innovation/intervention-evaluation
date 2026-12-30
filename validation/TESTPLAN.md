@@ -6,6 +6,8 @@ Run commands from the repository root with Node.js 24, Python 3.12 and curl. Aft
 
 For a single page, run its script from [package.json](../package.json), for example `npm run test:drug`. Playwright starts the local server. Use `npm run review:copy` for an optional wording review.
 
+For UI changes, run `npm run test:a11y -- --page drug` with the page you changed. The [accessibility guide](ACCESSIBILITY.md) covers the full pull request check, its baseline and the keyboard and screen reader review.
+
 The [Pages workflow](../.github/workflows/deploy.yml) runs these checks before publishing from `main`.
 
 ```sh

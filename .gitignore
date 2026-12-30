@@ -4,6 +4,7 @@
 .idea/
 playwright-report/
 test-results/
+a11y-report/
 _site/
 
 # Logs
