@@ -182,7 +182,7 @@ export function locationCoverage(service,types) {
   const noun = medical ? 'medical groups' : 'call types';
   $('coverage-title').textContent = (medical?'Medical groups':'Call types')+' with over 20% missing locations';
   $('coverage-type').textContent = medical ? 'Medical group' : service==='police' ? 'Final call type' : 'Call type';
-  $('coverage-period').textContent = services[service].name+' · '+$('range').textContent;
+  $('coverage-period').textContent = services[service].name+' dispatches · '+$('range').textContent;
   $('coverage-summary').textContent = rows.length
     ? rows.length+' of '+types.length+' '+noun+' exceed the threshold.'
     : 'No '+noun+' exceeded 20% in this period.';

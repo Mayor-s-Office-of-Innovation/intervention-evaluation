@@ -66,6 +66,8 @@ test('category and priority work together, and the share link and CSV preserve f
 test('the prototype is labeled and the citywide coverage list stays independent of local filters',async ({page})=>{
   await expect(page.getByRole('note')).toContainText('Experimental prototype in user testing');
   await page.getByRole('link',{name:'See types with over 20% missing',exact:true}).click();
+  const range = await page.locator('#range').innerText();
+  await expect(page.locator('#coverage-period')).toHaveText('Police dispatches · '+range);
   await expect(page.locator('#coverage-table tbody')).toHaveCount(1);
   await expect(page.locator('#coverage-table [scope=rowgroup]')).toHaveCount(0);
   const entries = page.locator('#coverage-table tbody tr');
@@ -80,7 +82,7 @@ test('the prototype is labeled and the citywide coverage list stays independent 
   await page.click('#priorities [value=B]');
   expect(await entries.allTextContents()).toEqual(before);
   await page.click('#service [value=medical]');
-  await expect(page.locator('#coverage-period')).toContainText('Medical');
+  await expect(page.locator('#coverage-period')).toHaveText('Medical dispatches · '+range);
   await expect(page.locator('#coverage-summary')).toContainText('medical groups');
 });
 
@@ -111,6 +113,7 @@ test('change services, time range and stages on a phone',async ({page})=>{
   await page.selectOption('#length','3');
   await page.click('#service [value=fire]');
   await expect(page.locator('#breakdown-title')).toContainText('Other fire / EMS · Priority 3');
+  await expect(page.locator('#coverage-period')).toHaveText('Other fire / EMS dispatches · '+await page.locator('#range').innerText());
   await page.click('#group [value=month]');
   await expect(page.locator('#lines tr')).toHaveCount(3);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
