@@ -4,7 +4,7 @@
 # main (as Aaron), which triggers deploy.yml's full gate + Pages deploy. The homepage reads each
 # dashboard's data/aggregates.json live, so it auto-follows.
 #
-# Design + rationale: docs/plan-data-refresh-automation.md.
+# Design + rationale: docs/adr/0001-dashboard-data.md.
 #   - PR (not commit-to-main): a GITHUB_TOKEN push to main wouldn't trigger deploy.yml, and a human
 #     merge preserves the stop-on-mismatch + Aaron-runs-git conventions.
 #   - Gates fail closed: any red validator fails the job and opens NO PR (nothing to publish).
@@ -61,7 +61,7 @@ jobs:
           max_attempts: 3
           command: python3 theft/build/build.py
 
-      # --- Stops tool (stops/plan.md D12). GTFS is best-effort: gtfs.sfmta.com refuses some clients, and
+      # --- Stops tool. GTFS is best-effort: gtfs.sfmta.com refuses some clients, and
       # routes only change at SFMTA sign-ups, so on failure 03_join carries the committed routes forward and
       # the page shows the older "routes as of" date. Mapillary runs only if the secret is set (new stops
       # only; existing image ids are kept). ---

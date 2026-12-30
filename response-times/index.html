@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>911 response times · San Francisco neighborhood safety</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <div class="prototype-banner" role="note">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6l-6 9q-2 3 2 3h12q4 0 2-3l-6-9V3M8 13h8"/></svg>
+    <strong>Experimental prototype in user testing</strong>
+  </div>
+  <header>
+    <div class="wrap nav">
+      <a href="../" class="brand">
+        <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M2 28h44M11 33V4m5 29V4m16 29V4m5 29V4M11 8h5m-5 7h5m-5 7h5M32 8h5m-5 7h5m-5 7h5M2 23Q8 20 11 7m5 0Q24 34 32 7m5 0q3 13 9 16"/></svg>
+        <span>SF Neighborhood Safety</span>
+      </a>
+      <div class="actions" id="actions">
+        <button id="share" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg><span>Copy link</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="title">
+      <div>
+        <h1>911 response times</h1>
+        <p>Call receipt to first arrival.</p>
+      </div>
+      <div id="service" class="switch" role="group" aria-label="Responding service">
+        <button value="police" aria-pressed="true">Police</button>
+        <button value="medical" aria-pressed="false">Medical</button>
+        <button value="fire" aria-pressed="false">Other fire / EMS</button>
+      </div>
+    </div>
+    <div class="filters" id="filters">
+      <label>Period<select id="length">
+        <option value="1">1 month</option><option value="3">3 months</option>
+        <option value="6">6 months</option><option value="12" selected>12 months</option>
+      </select></label>
+      <label>Through<select id="end"></select></label>
+      <label><span id="category-label">Category</span><select id="category"><option value="">All categories</option></select></label>
+      <label id="kind-label">Call type<select id="kind"><option value="">All call types</option></select></label>
+      <label>Time of call<select id="period"><option value="">All hours</option></select></label>
+    </div>
+    <div class="panels">
+      <section class="panel location" aria-labelledby="location-title">
+        <div class="padded">
+          <div class="heading"><h2 id="location-title">Search area</h2><button class="text" id="example">Use Alice Griffith</button></div>
+          <form id="search" role="search">
+            <label for="place" class="sr-only">San Francisco address or cross streets</label>
+            <div class="field">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+              <input id="place" placeholder="SF address or cross streets" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="suggestions" aria-describedby="search-message">
+              <button type="submit">Find</button>
+            </div>
+            <ul id="suggestions" role="listbox" aria-label="Matching places" hidden></ul>
+            <div id="search-message" role="status"></div>
+          </form>
+          <div class="radius">
+            <label for="radius">Radius</label>
+            <input type="range" id="radius" min="50" max="2000" step="1" value="250">
+            <label class="numeric"><input id="meters" type="number" min="50" max="2000" step="1" value="250" aria-label="Radius in meters"> m</label>
+          </div>
+        </div>
+        <div id="map" aria-label="Choose a point on the map"></div>
+        <div class="under-map">
+          <strong id="chosen"></strong>
+          <span>Search by address or cross streets, click the map, or drag the pin.</span>
+        </div>
+      </section>
+      <section class="panel padded results" aria-labelledby="results-title" id="results">
+        <div class="heading"><h2 id="results-title">Time to first arrival</h2><span class="muted" id="range"></span></div>
+        <div id="progress" role="status">Loading dispatch records…</div>
+        <button id="retry" hidden>Try again</button>
+        <button id="saved" hidden>Use saved data</button>
+        <div id="comparison" hidden>
+          <p class="muted">By priority level</p>
+          <div id="priorities" role="group" aria-label="Compare a priority"></div>
+          <div class="table-scroll">
+            <table class="summary">
+              <caption class="sr-only" id="comparison-title"></caption>
+              <thead><tr><th scope="col">Area</th><th scope="col">Median</th><th scope="col"><abbr title="90th percentile">90th pct.</abbr></th><th scope="col">Timed / total</th></tr></thead>
+              <tbody id="areas"></tbody>
+            </table>
+          </div>
+          <p class="muted explanation">Times in minutes:seconds. 90% of timed calls had a unit arrive within the 90th percentile time. Every area excludes calls with no public location. <a href="#location-coverage">See types with over 20% missing</a></p>
+          <p id="caution"></p>
+        </div>
+        <div class="sr-only" role="status" id="announcer"></div>
+      </section>
+    </div>
+    <section class="panel padded breakdown" hidden id="details" aria-labelledby="breakdown-title">
+      <div class="heading">
+        <h2 id="breakdown-title">Call breakdown</h2>
+        <div class="actions">
+          <button id="browse" class="text">Browse call types</button>
+          <button id="csv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download CSV</button>
+        </div>
+      </div>
+      <div id="group" class="tabs" role="group" aria-label="Break down by">
+        <button value="category" aria-pressed="true">Category</button>
+        <button value="kind">Call type</button>
+        <button value="hours">Time of day</button>
+        <button value="days">Day of week</button>
+        <button value="month">Month</button>
+        <button value="stages">Response stage</button>
+      </div>
+      <p class="muted" id="table-note"></p>
+      <div class="table-scroll" role="region" aria-labelledby="breakdown-title" tabindex="0">
+        <table class="detail-table">
+          <caption class="sr-only" id="breakdown-caption"></caption>
+          <thead><tr id="columns"></tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+      </div>
+      <button id="more" class="text" hidden></button>
+    </section>
+    <section class="panel padded" id="location-coverage" hidden tabindex="-1" aria-labelledby="coverage-title">
+      <div class="heading">
+        <h2 id="coverage-title">Call types with over 20% missing locations</h2>
+        <span class="muted" id="coverage-period"></span>
+      </div>
+      <p id="coverage-summary"></p>
+      <p class="muted">Calls without public coordinates can’t be assigned to an area.</p>
+      <table id="coverage-table" aria-labelledby="coverage-title">
+        <thead><tr>
+          <th scope="col" id="coverage-type">Final call type</th>
+          <th scope="col">Missing / total</th>
+          <th scope="col" aria-sort="descending">% missing</th>
+        </tr></thead>
+        <tbody id="coverage-rows"></tbody>
+      </table>
+      <button class="text" id="missing">Browse missing locations by type</button>
+    </section>
+    <section class="notes">
+      <div class="heading">
+        <div id="freshness"></div>
+        <button class="text" id="refresh" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10A8 8 0 1 0 18 17M20 4v6h-6"/></svg>Refresh from DataSF</button>
+      </div>
+      <p id="method"></p>
+      <p>Public locations are approximate. Police locations are <a href="https://sfdigitalservices.gitbook.io/dataset-explainers/law-enforcement-dispatched-calls-for-service">masked to intersections or withheld for sensitive calls</a>. Small circles can miss nearby calls or include calls from outside the area.</p>
+      <details>
+        <summary>How comparisons work and where the data comes from</summary>
+        <p>The pin selects one <a href="https://data.sf.gov/d/j2bu-swwd">analysis neighborhood</a> and one <a href="https://data.sf.gov/d/d4vc-q76h">October 2026 police district</a>. The circle can cross boundaries. Each comparison covers the full area, including any overlap. Citywide covers all ten mapped police districts.</p>
+        <p id="coverage"></p>
+        <p>Timing requires an arrival after receipt. Missing arrivals stay in the total. They don’t tell us whether anyone responded. Times use San Francisco wall clocks and may be affected by daylight saving changes. The median is the middle time, averaging the middle pair for even counts. The 90th percentile uses nearest rank.</p>
+        <p>Police and fire categories are local groupings of published labels. Medical groups describe dispatch classifications. They cannot identify overdoses or establish causes of death. A disposition is the code recorded when a call closes. We leave it out of comparisons because officers may use these codes differently.</p>
+        <p>Address lookup uses <a href="https://data.sf.gov/d/3mea-di5p">SF addresses</a> and <a href="https://data.sf.gov/d/jfxm-zeee">cross streets</a>. The Alice Griffith example centers on the four <a href="https://data.sf.gov/d/pyxv-n29e">housing portfolio</a> parcels. The radius estimates conditions nearby.</p>
+        <p id="source"></p><div id="queries"></div>
+      </details>
+    </section>
+  </main>
+  <dialog id="directory" aria-labelledby="directory-title">
+    <div class="heading">
+      <h2 id="directory-title">Call types</h2>
+      <form method="dialog"><button>Close</button></form>
+    </div>
+    <p class="muted" id="directory-note"></p>
+    <a href="#location-coverage" id="directory-coverage">See types with over 20% missing locations</a>
+    <p class="muted" id="codebook">The <a href="https://data.sf.gov/d/92ue-2pfu" target="_blank" rel="noopener">police codebook</a> also includes codes that may have no public locations or no calls in this period.</p>
+    <label>Search the list<input id="type-search" type="search" autofocus placeholder="Type or category"></label>
+    <label><input type="checkbox" id="unmapped"> Only labels with no mapped calls</label>
+    <div id="matches" role="status" class="muted"></div>
+    <div class="table-scroll" tabindex="0" role="region" aria-labelledby="directory-title">
+      <table>
+        <thead><tr id="directory-columns"></tr></thead>
+        <tbody id="directory-rows"></tbody>
+      </table>
+    </div>
+  </dialog>
+</body>
+</html>

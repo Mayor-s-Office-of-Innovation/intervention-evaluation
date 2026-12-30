@@ -8,7 +8,7 @@ import { defineConfig } from '@playwright/test';
 //
 // Serial (workers:1, fullyParallel:false): the suites share one server and hypothesis hits the live
 // Socrata API, so running them one at a time removes the port/API contention that made the old
-// per-config chained run flaky. See docs/plan-test-harness-consolidation.md.
+// per-config chained run flaky. See validation/TESTPLAN.md.
 const BASE = 'http://localhost:8090';
 
 export default defineConfig({
@@ -30,6 +30,7 @@ export default defineConfig({
     { name: 'drug',       testDir: './drug/tests' },
     { name: 'unhoused',   testDir: './unhoused/tests' },
     { name: 'stops',      testDir: './stops/tests' },
+    { name: 'response-times', testDir: './response-times/tests' },
     // hypothesis serves at /hypothesis/ and uses goto('./') + query-relative links,
     // so it needs the subpath baseURL; everything else uses absolute /<dash>/… paths.
     { name: 'hypothesis', testDir: './hypothesis/tests', use: { baseURL: `${BASE}/hypothesis/` } },

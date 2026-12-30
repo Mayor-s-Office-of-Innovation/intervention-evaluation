@@ -1,7 +1,7 @@
 // ──────────────────────────────────────────────────────────────────────
 // Compare each block's monthly average with its own earlier average and with
 // the change across its district for the same dates and hours. See
-// docs/hotspot-cooling.md. validation/parity.mjs checks the same calculation
+// docs/design-principles.md. validation/parity.mjs checks the same calculation
 // against both dashboards' 04_transitions.py builds for a fixed pair of periods.
 // ──────────────────────────────────────────────────────────────────────
 

@@ -3,7 +3,7 @@
 The saved categories compare 2023–24 with the last three months for validation.
 The browser applies the same rules to the periods and hours the reader selects.
 Cooling requires both a local decline and a decline relative to the district.
-See shared/classify.js and docs/hotspot-cooling.md.
+See shared/classify.js and docs/design-principles.md.
 """
 import datetime
 import json
@@ -29,7 +29,7 @@ NOW_MONTHS = 3                               # "hot now" = trailing 3 complete m
 # RATE reads slightly low). This was True (2026-06-29) but reverted to False (2026-07-14): dividing a
 # half-elapsed month by NOW_MONTHS biased the "now" rate ~18% low MID-month, false-cooling the map, and
 # the map (unlike the chart) surfaced no partial-month cue. Now matches drug/: analyze only through the
-# last COMPLETE month. See docs/dashboard-refresh-review.md finding #1.
+# last COMPLETE month.
 INCLUDE_PARTIAL_MONTH = False
 
 # ── Tunable classification knobs (D12) ──
@@ -101,7 +101,7 @@ def classify(key, latest, nowset, summary, direct_only=False):
     # per cell: pre & now counts + a full monthly histogram (for the popup sparkline);
     # track district so we can normalize against the district "tide".
     # `m` is the total monthly histogram (the parity oracle, unchanged); `m_day`/`m_night` are the
-    # day/night splits the frontend filter selects (plan-time-of-day.md §3). m == m_day + m_night.
+    # day/night splits the frontend filter selects. m == m_day + m_night.
     # `m_tod` holds the 4 granular buckets (morning/afternoon/evening/night — a finer partition than
     # day/night) the map's "Time of day" chips select; sum of the 4 == m (verified below).
     cells = defaultdict(lambda: {"pre": 0, "now": 0, "lat": 0.0, "lng": 0.0, "n": 0, "dist": None,

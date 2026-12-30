@@ -1,56 +1,39 @@
 # Dashboard design principles
 
+## Comparable counts
+
+Use the same measure, dates, district and [location rules](adr/0002-police-districts.md) on the homepage and the matching dashboard. Show the source, date range and exclusions beside each calculation. Preserve filters when sharing a view.
+
+For year-over-year comparisons, match 14 days with the same weekdays 52 weeks earlier. Compare calendar months with the same months a year earlier. If either count is below 20, show both counts. Always show counts for provisional fraud, dog bite and street robbery figures. A zero baseline has no percentage change. Missing history is different from zero. See the [comparison logic](../shared/report-changes.js).
+
 ## Police incident reports
 
-**Count each SFPD incident report once per headline measure, even when it lists
-several qualifying offenses.** Explain that rule in a footnote beside the measure.
-For example, a report listing both commercial burglary and commercial robbery adds
-one to the combined total. A report can count once in each of two distinct measures.
-Adding those measures can count the same report twice.
+**Count each SFPD incident ID once per headline measure.** Explain in a footnote that an incident can involve several offenses. A report listing commercial burglary and commercial robbery adds one to the combined total. Distinct measures can overlap.
 
-Use the report ID (`incident_id`) to count reports. Several offense rows can share
-that ID. A supplemental report has its own ID and can share a case number
-(`incident_number`) with the original. Explain which reports qualify and whether
-supplements count. The [Theft measures](theft-report-counts.md) include qualifying
-supplements. [Dealer arrests](drug-enforcement-breakdown.md#dealer-arrests-footnote-d2)
-uses initial reports only.
+Use `incident_id` for the report. A supplement has its own ID even if it shares the original case number (`incident_number`). [Theft](../theft/README.md) includes qualifying supplements. The [dealer arrests measure](../drug/README.md) uses initial reports only.
 
-When reviewing a change, add another qualifying offense to a report and verify that
-the headline, comparisons and rating stay the same on both the homepage and the
-dashboard. Check a supplemental report separately against the measure’s definition.
+Check that an additional qualifying offense on a report leaves the headline, comparisons and rating unchanged. Check a supplement separately.
 
-## Drug Activity
+## Drug activity
 
-**An increase in paraphernalia enforcement alone must never raise a headline count,
-improve a performance rating or trigger a favorable indicator.**
+**An increase in paraphernalia enforcement alone must never raise a headline count, improve a performance rating or trigger a favorable indicator.**
 
-The dashboard tracks two goals separately. Fewer community reports of drug activity
-are desirable. More enforcement directed at dealing or distribution is also a goal.
-An increase in enforcement alone cannot establish that street conditions improved.
+Fewer reports of drug activity and more enforcement directed at dealing are separate goals. Enforcement activity alone cannot establish that street conditions improved. The [adult citation or arrest field](../drug/build/signals.py) cannot tell how many people were booked, detained or released.
 
-### What counts toward the enforcement goal
+Keep paraphernalia and other drug offenses as neutral context in **Behind the arrest count**, below the maps. Give them no desired direction, success color or rating. Test a paraphernalia-only incident and an additional paraphernalia charge on a dealing incident. Neither should affect the headline.
 
-On the homepage and the Drug Activity dashboard, count each qualifying incident ID
-once when it includes a dealing or distribution offense. Paraphernalia and simple
-possession alone do not qualify. If the same incident includes dealing and
-paraphernalia, the dealing offense qualifies it and the paraphernalia offense adds
-nothing to the headline count.
+## Dispatch records
 
-The [offense filters](../drug/build/signals.py) use the combined `Cite or Arrest Adult`
-resolution. The count cannot tell readers how many people were booked, detained or released.
+A dispatch can originate at the dispatch center or through a 311 referral to the Healthy Streets Operations Center. The record cannot establish which number someone dialed. A request and a dispatch can describe the same situation. Identify the source and count each record by its own ID. [Drug Activity](../drug/README.md) and [Unhoused](../unhoused/README.md) have different rules for linked duplicates.
 
-### Where the breakdown belongs
+## Hotspot maps
 
-Keep paraphernalia and other drug offenses as neutral context in **Behind the arrest
-count**, below the hotspot, recent activity and SF311 maps. Give those series no desired
-direction, success color or performance rating. Do not present a combined enforcement
-total as evidence of progress.
+The [classifier](../shared/classify.js) compares unrounded monthly rates for the selected dates and hours. A block needs at least six reports across both periods. The monthly thresholds are 2 for drug dispatch records, 3 for 311 encampment and unhoused reports and 1.25 for unhoused dispatch records.
 
-### Review check
+The benchmark multiplies the block’s earlier rate by the district’s change in rate (later divided by earlier). If the earlier district rate is zero, the multiplier is one.
 
-Hold community reports and qualifying dealing incidents fixed. Add a paraphernalia-only
-incident, then add a paraphernalia offense to an existing dealing incident. In both
-cases, the homepage and dashboard headline counts, comparisons and ratings must stay
-unchanged. The breakdown may change.
+- **Cooled** requires a previously hot block, a lower local rate and a rate more than 35% below the benchmark.
+- **Persistently hot** means the block reaches the threshold in both periods and fails the cooling test.
+- **Newly emerged** means the block crosses the threshold from below and exceeds the benchmark by more than 35%.
 
-Recorded December 23, 2026. See [Drug Activity decisions D3 and D9](../drug/plan.md#7-decisions-locked).
+Compare complete periods in the popup. A rise in the last month can coexist with a lower average for the period. The benchmark describes observed district activity and makes no prediction.

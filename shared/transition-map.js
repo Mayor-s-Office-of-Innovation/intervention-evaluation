@@ -50,7 +50,7 @@ export function getTimeBucket(hour) {
   return null;
 }
 
-// ── global Day/Night filter (plan-time-of-day.md §2) — mirrors build/tod.py exactly ──
+// ── global Day/Night filter — mirrors build/tod.py exactly ──
 // DAY = 06:00–19:59, NIGHT = 20:00–05:59. Drives the marker layer + cell-details; the cell
 // classification is filtered upstream by the orchestrator (via classify.js monthlyKey).
 const DAY_START = 6, NIGHT_START = 20;
@@ -90,7 +90,7 @@ let markerKey = null, markerData = null, markerLoader = null, markerLoading = fa
 // queued to re-open on a shared-link load, and the callback that mirrors map state into the URL.
 let selectedCellId = null, pendingCellId = null, onState = null;
 // Cross-street search: cellId→marker registry (to open a rendered hotspot's popup), the temporary
-// result pin, and a cached intersection index (rebuilt when the signal/cells change). See docs/plan-cross-street-search.md.
+// result pin, and a cached intersection index (rebuilt when the signal/cells change).
 const cellMarkers = new Map();
 let searchMarker = null, intersectionIndex = null, intersectionIndexKey = null;
 

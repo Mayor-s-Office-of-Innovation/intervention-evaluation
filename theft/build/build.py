@@ -24,12 +24,12 @@ REPORTED_SETTLE_LAG = 1
 
 # Qualifying supplements can arrive months after the theft. Keep the recent count
 # on the card, but flag the blue line until a full year of follow-up has passed.
-# See ../../docs/theft-reporting-delays.md.
+# See ../README.md for the filing and publication rules.
 ARREST_CONTEXT_LAG = 2
 ARREST_SETTLE_LAG = 12
 
 # Use filing delays only to select a comparison month. Filing and publication
-# can be months apart. See ../../docs/theft-report-revisions.md.
+# can be months apart.
 SOLID_COMPLETENESS = 0.985
 
 

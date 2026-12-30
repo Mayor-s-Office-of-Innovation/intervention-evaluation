@@ -7,8 +7,7 @@ let locations, locate;
 // STATIC concentration only — NOT a "what moved / since Lurie" transition map. Corner-level
 // movement for shoplifting is single-store reporting-regime churn (one retailer's loss-prevention
 // paperwork switching on/off), not crime relocating, so there is no hot/cold/DiD/baseline here —
-// just "where reports concentrated in the selected window" as absolute counts. See
-// theft/plan-property-crime-expansion.md §C and map-hotspot-findings.md.
+// just "where reports concentrated in the selected window" as absolute counts.
 //
 // The scrubber (E) picks the window the map aggregates: preset pills + a brushable month strip.
 // One month (the latest complete-but-still-settling month) is shaded, tuned to theft's fast

@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Self-serve tool: \"Does the data support my hypothesis?\" — check whether an SF neighborhood intervention had its intended effect using live SF OpenData. See PLAN.md.",
+  "description": "San Francisco neighborhood safety dashboards and intervention evaluations using DataSF.",
   "scripts": {
     "dev": "http-server . -p 8090 -c-1",
     "serve": "http-server . -p 8090 -c-1 -o /index.html",
     "review:copy": "node validation/review-copy.mjs",
+    "test:a11y": "node validation/accessibility.mjs",
     "test": "playwright test && python3 validation/validate_build.py && python3 validation/validate_stops.py && node validation/parity.mjs",
     "test:e2e": "playwright test",
     "test:homepage": "playwright test --project=homepage",
@@ -21,6 +22,9 @@
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "http-server": "^14.1.1",
+    "lighthouse": "13.9.1",
+    "puppeteer-core": "26.3.0",
+    "ramp-check": "https://codeload.github.com/Mayor-s-Office-of-Innovation/ramp-check/tar.gz/8070f17598a118c19392f9ce95fbb28238967db8",
     "wrangler": "^4.105.0"
   }
 }

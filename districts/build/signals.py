@@ -1,6 +1,6 @@
 """Signal registry for the district encampment dashboard build.
 
-Each signal is viewed INDIVIDUALLY in the UI (no combined index — see ../plan.md D4).
+Each signal is viewed INDIVIDUALLY in the UI (no combined index).
 Encampment is the default. Filters survive SF311's 2024-06-13 taxonomy migration (D10)
 via lower(...) LIKE and dual service_name spellings.
 
@@ -120,7 +120,7 @@ SIGNALS = {
         "caveat": "SFPD Calls for Service, community-reported homeless-presence calls.",
     },
     # NOTE: '911 Blocked Sidewalk' (cfs_blocked) was DROPPED 2026-06-11 — only ~50% homeless-related
-    # (HSOC routing), and that homeless-routed half is already captured in the HSOC signal. See plan.md §6.
+    # (HSOC routing), and that homeless-routed half is already captured in the HSOC signal.
 
     # ── City-response / context signal (caveat-heavy; not a measure of need) ──
     "hsoc": {

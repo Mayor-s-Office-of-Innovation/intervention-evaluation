@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────────────────────────────
 // Data layer — loads the pre-baked JSON the Python build emits (no live
-// queries; see ../plan.md D1). aggregates.json is small and always loaded;
+// queries). aggregates.json is small and always loaded;
 // each signal's point file is lazy-loaded on first use and cached.
 // ──────────────────────────────────────────────────────────────────────
 

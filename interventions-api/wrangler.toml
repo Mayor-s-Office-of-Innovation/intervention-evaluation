@@ -1,4 +1,4 @@
-# Saved-interventions API — Cloudflare Worker + KV (../docs/plan-saved-interventions.md).
+# Saved-interventions API — Cloudflare Worker + KV.
 # Run locally:   cd interventions-api && npx wrangler dev      (local KV — no account needed)
 # Deploy:        npx wrangler deploy                            (after creating the KV namespace below)
 name = "interventions-api"
@@ -19,7 +19,7 @@ fallthrough = true
 binding = "INTERVENTIONS"
 id = "f5d4e1a36d594b448e2179f85c32f8d2"
 
-# R2 bucket for intervention photos (../docs/plan-photo-uploads.md).
+# R2 bucket for intervention photos.
 # This (public) Worker only READS/serves bytes; the separate Access-gated upload Worker writes them.
 # `wrangler dev` simulates R2 locally — no account needed for local work.
 [[r2_buckets]]

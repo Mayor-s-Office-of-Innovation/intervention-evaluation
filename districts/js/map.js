@@ -1,7 +1,7 @@
 // ──────────────────────────────────────────────────────────────────────
 // Leaflet map — district boundary overlays + a heatmap layer (clusters) and
 // a dot layer (individual reports), toggled. CARTO light/dark tiles follow the
-// OS scheme. Pure consumer: given points + a window, it draws. (../plan.md §8)
+// OS scheme. Pure consumer: given points + a window, it draws.
 // ──────────────────────────────────────────────────────────────────────
 
 const TILE_LIGHT = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_345x_1_c35f447893a720bcee1599fe';

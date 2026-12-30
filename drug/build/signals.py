@@ -1,6 +1,6 @@
 """Drug signal definitions. Aggregate-only signals are also assigned geographically before counting.
 
-THREE datasets, and TWO freshness rules (../plan.md D8):
+THREE datasets, and TWO freshness rules:
   • SFPD CFS 2zdj-bwza   — drug-related dispatch records. Creation-stamped → no settle lag.
                            Coords in intersection_point (geo). Native police_district is UPPERCASE.
   • SFPD incidents wg3w-h783 — drug arrests. Report-approval SETTLES (theft-style buffer).
@@ -9,7 +9,7 @@ THREE datasets, and TWO freshness rules (../plan.md D8):
   • SF 311 vw6y-z8j6     — needle/syringe reports. Creation-stamped. Citywide only (excluded
                            from the trend read; route-shift caveat — D5).
 
-TWO co-headline cards, opposite desired directions (../plan.md D9):
+TWO co-headline cards, opposite desired directions:
   • cfs_drug      ↓ = good  (the problem: community-reported drug activity)
   • dealer_arrests ↑ = good (supply disruption — elevated to a goal given the fentanyl crisis)
 """
@@ -76,7 +76,7 @@ _DEALER_LIKE = "(" + " OR ".join(f"upper(incident_description) LIKE '%{t}%'" for
 _PARA_LIKE = "upper(incident_description) LIKE '%PARAPHERNALIA%'"
 # Shared arrest gate: a Drug-Offense initial report that resolved to an enforcement action
 # (cite/arrest). wg3w-h783 has NO booked-vs-cited split (only 'Cite or Arrest Adult'), so this
-# is the finest arrest gate available (../plan.md §4 Result 1).
+# is the finest arrest gate available.
 _ARREST_GATE = ("incident_category = 'Drug Offense' AND report_type_description = 'Initial' "
                 "AND resolution = 'Cite or Arrest Adult'")
 

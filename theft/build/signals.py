@@ -1,10 +1,10 @@
 """SFPD incident report rows are assigned to the October 2026 districts before aggregation.
 
-Two merchant signals (../plan.md D1):
+Two merchant signals:
   • shoplifting — Larceny Theft - Shoplifting (the enforcement-reflexive core signal)
-  • commercial  — Burglary-Commercial + Robbery-Commercial, lumped (../plan.md §3.2)
+  • commercial  — Burglary-Commercial + Robbery-Commercial, lumped
 
-Each is read on two axes (../plan.md §3.5 / D7):
+Each is read on two axes:
   • reported = reports open at filing   → resolution = 'Open or Active'
   • arrests  = reports of enforcement   → resolution = 'Cite or Arrest Adult'
 """
@@ -16,7 +16,7 @@ DISTRICTS = ["Northern", "Central", "Mission", "Tenderloin",
 DATE_COL = "incident_date"
 # Start in 2021: 2020 (pandemic store closures) distorted both retail theft and the citywide
 # denominators, so it's excluded as an anomalous baseline; 2018–19 dropped with it for a clean,
-# continuous post-pandemic window (../plan.md D13).
+# continuous post-pandemic window.
 HISTORY_START = "2021-01-01"
 
 # Resolution buckets → the two axes. Other resolutions (Exceptional, Unfounded) are
@@ -43,7 +43,7 @@ SIGNALS = {
             "robbery": "incident_subcategory = 'Robbery - Commercial'",
         },
     },
-    # Vehicle theft is CONTEXT, not a committed KR (see ../plan-property-crime-expansion.md decision #1).
+    # Vehicle theft is CONTEXT, not a committed KR.
     # It is a major property-crime driver — Northern volume rivals shoplifting and it is falling city-wide —
     # and, being almost entirely victim-reported, it fits the enforcement-robust axis. Unlike the merchant
     # signals it has no meaningful arrests axis (MVT arrests are near-zero), so the card suppresses arrests.
@@ -59,7 +59,7 @@ SIGNALS = {
         "noun": "motor vehicle theft reports",             # verdict copy: "Fewer vehicles reported stolen…"
         "why": "Vehicle theft provides context for the two goals. A report may list the district "
                "where someone found the vehicle, even if the theft happened elsewhere.",
-        # Powers the Vehicle theft DETAIL section (../plan-property-crime-expansion.md workstream B):
+        # Powers the Vehicle theft DETAIL section:
         # vehicle-type mix, hour-of-day, and all-time top intersections — all over the full 2018→present
         # history (stated on the section) for stable percentages, unlike the 2021-onward card window.
         "detail": {
@@ -78,7 +78,7 @@ SIGNALS = {
     },
 }
 
-# Excluded category — surfaced as a visible dashboard footnote (../plan.md D9).
+# Excluded category — surfaced as a visible dashboard footnote.
 EXCLUDED = [{
     "code": "Theft from Merchant or Library",
     "where": "incident_description = 'Theft from Merchant or Library'",

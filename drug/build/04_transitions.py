@@ -3,7 +3,7 @@
 The saved categories compare 2023–24 with the last three months for validation.
 The browser applies the same rules to the periods and hours the reader selects.
 Cooling requires both a local decline and a decline relative to the district.
-See shared/classify.js and docs/hotspot-cooling.md.
+See shared/classify.js and docs/design-principles.md.
 """
 import datetime
 import json
@@ -92,7 +92,7 @@ def classify(key, latest, nowset, summary):
     # per cell: pre & now counts + a full monthly histogram (for the popup sparkline);
     # track district so we can normalize against the district "tide".
     # `m` is the total monthly histogram (the parity oracle, unchanged); `m_day`/`m_night` are the
-    # day/night splits the frontend filter selects (plan-time-of-day.md §3). m == m_day + m_night.
+    # day/night splits the frontend filter selects. m == m_day + m_night.
     cells = defaultdict(lambda: {"pre": 0, "now": 0, "lat": 0.0, "lng": 0.0, "n": 0, "dist": None,
                                  "m": defaultdict(int), "m_day": defaultdict(int),
                                  "m_night": defaultdict(int), "names": Counter()})

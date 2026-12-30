@@ -588,7 +588,7 @@ test('dashboard arrows reserve their space before the icons load', async ({ page
   expect(await height()).toBeCloseTo(before);
 });
 
-// Regression guard for the layout-shift fix (see docs/plan-layout-shift.md). The districts block is
+// Regression guard for the layout-shift fix. The districts block is
 // JS-rendered above the static tool cards; without a reserved height it collapsed on first paint
 // and the async saved-interventions load shoved the tool cards down. We guard two things:
 //   1. the skeleton is server-delivered (reserves height before any JS runs), and

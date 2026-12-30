@@ -1,4 +1,4 @@
-"""Day/Night cutoff — the single build-side source of truth (plan-time-of-day.md §2).
+"""Day/Night cutoff — the single build-side source of truth.
 
 DAY  = 06:00–19:59   (DAY_START <= hour < NIGHT_START)
 NIGHT = 20:00–05:59  (everything else)

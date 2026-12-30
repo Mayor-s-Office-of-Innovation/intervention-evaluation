@@ -1,5 +1,5 @@
-// Data layer — loads the pre-baked JSON the Python build emits (no live queries;
-// see ../plan.md §7.1 / D1). aggregates.json is small (~5 KB) and always loaded.
+// Data layer — loads the pre-baked JSON the Python build emits (no live queries).
+// aggregates.json is small (~5 KB) and always loaded.
 
 function loadJSON(path) {
   return fetch(path).then(r => {

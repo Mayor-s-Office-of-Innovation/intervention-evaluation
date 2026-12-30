@@ -6,7 +6,7 @@ import { fmtPct, TREND_THRESHOLD, smallComparison, MIN_COMPARISON_COUNT } from '
 let locations;
 // Orchestration: render a per-signal card for reports open at filing
 // (latest full month + three reference comparisons + a 12-mo-trend badge),
-// then the chart, then arrests as secondary context. See ../plan.md §7.1 / D10 / D11.
+// then the chart, then arrests as secondary context.
 // Now supports multiple districts via hash routing (e.g., #central, #mission).
 import { loadAggregates, loadProvenance } from './data.js';
 import {
@@ -338,7 +338,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
 // ── Vehicle-theft DETAIL section (Workstream B). Renders once per signal carrying a baked `detail`
 // node (currently only vehicle). All numbers are pre-baked over the signal's own window (2018→present)
 // for stable percentages; the hour histogram is the honest home for "when" after the Day/Night toggle
-// was dropped (see theft/day-night-findings.md). ──
+// was dropped. ──
 const TYPE_ORDER = [['auto', 'Auto'], ['truck', 'Truck'], ['motorcycle', 'Motorcycle'], ['other', 'Other']];
 const prettyCorner = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replace(/\s*\\\s*/g, ' & ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 const hourLabel = i => ({ 0: '12a', 6: '6a', 12: '12p', 18: '6p' }[i] || '');

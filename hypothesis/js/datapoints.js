@@ -146,7 +146,7 @@ export const DATAPOINTS = [
     select: SELECT_311,
     signalWhere: `${CLEANING} AND (lower(service_details) LIKE '%overflow%')`,
     filterDesc: "SF 311 Street & Sidewalk Cleaning reports whose detail mentions 'overflow' (overflowing public cans, receptacles, or dumpsters). Matches both pre- and post-2024 label spellings.",
-    // Known structural break in the underlying reporting (see PLAN.md §8.5). Surfaced as a
+    // Known structural break in the underlying reporting. Surfaced as a
     // chart marker + verdict warning only when the analysis window crosses the date.
     breaks: [{
       date: '2025-11-01',
@@ -402,7 +402,7 @@ export const getDataPoint = key => DATAPOINTS.find(d => d.key === key) || LEVERS
 
 // Levers (expected changes) offered in the intervention form. Every lever is
 // now a fully-wired DATAPOINTS entry with a live Socrata query — no label-only
-// stubs. History (see levers-audit.md): the no-clean-source options (fraud,
+// stubs. History: the no-clean-source options (fraud,
 // animal_incidents, public_safety, public_space) were removed on 2026-07-13,
 // and `cleanliness` was dropped (composite; overlaps overflow/dumping/hazard and
 // is scoped to the standalone cleanliness project instead).

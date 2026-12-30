@@ -1,54 +1,17 @@
-# Hypothesis testing tool
+# Evaluate an intervention
 
-Aggregate and filter underlying data to allow pod leaders to quickly understand effects of interventions.
+[Open the tool](https://mayor-s-office-of-innovation.github.io/intervention-evaluation/hypothesis/) to see how reports changed near a project. Choose a pin, radius, start date and one or more measures. The [illustrated example](one-pager.md) shows how to read a comparison.
 
-Always show the data sources and queries used so analysis is reproducible.
+## Reading a result
 
-## How to run locally
+- The browser queries DataSF within the circle, including points across district lines. The source links show which records qualify. Live results can change as records are published or revised.
+- The suggested window looks for a recent increase across the selected measures together. If there is insufficient history or no clear increase, it uses up to 90 days before the intervention. A saved window takes precedence.
+- The intervention day starts the after period. Rates per 30 days account for different window lengths. The comparison alone cannot establish cause or whether activity moved elsewhere.
 
-```
-npm install
-npm run dev      # serves this directory on http://localhost:8090
-```
+Check the [measure definitions](js/datapoints.js) before comparing results with a district dashboard. For example, the homelessness presence measure combines 311 encampments with three dispatch types, including Blocked Sidewalk. The separate encampments measure also includes qualifying 311 General Requests.
 
-Or without installing anything:
+## Development
 
-```
-npx http-server . -p 8090 -c-1
-```
+Follow the [local setup](../README.md#run-locally), then open [the local tool](http://localhost:8090/hypothesis/). Run `npm run test:hypothesis` from the repository root. The [data loader](js/soda.js) handles pagination and record IDs. The [analysis](js/analyze.js) sets the comparison window and calculates rates.
 
-The app is fully static — it loads its libraries from CDNs and queries live SF
-OpenData (Socrata) directly from the browser, so there is no build step.
-
-## Tests
-
-```
-npm test         # Playwright e2e suite (hits the live Socrata API)
-```
-
-## Deploy
-
-Pushing to `main` deploys to GitHub Pages via
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
-
-### Adding a new dashboard
-
-Each dashboard is a self-contained subdirectory (`districts/`, `theft/`,
-`unhoused/`, `drug/`, …) with an identical static layout:
-
-- `index.html` + `styles.css` — the page the browser loads
-- `js/*.js` — frontend logic
-- `data/` — pre-baked JSON the browser fetches
-- `build/` — **offline** Python that generates `data/`; intentionally *not* shipped
-
-The deploy workflow loops over the project list and stages each one that has an
-`index.html`, copying its `index.html`, `styles.css`, `js/*.js`, and `data/`. A
-project with no `index.html` yet is skipped, so it's safe to commit a planning
-stub (e.g. `drug/plan.md`) before the dashboard exists.
-
-**To ship a new dashboard:** create `<project>/index.html` and add `<project>`
-to the `for project in …` list in [`deploy.yml`](.github/workflows/deploy.yml).
-
-## Background
-
-See [PLAN.md](PLAN.md) for the design and [`spce-self-hypothesis-test.md`](spce-self-hypothesis-test.md) for the source brief.
+Before testing writes, connect the [interventions API](../interventions-api/README.md#test-the-form-locally) and [photo widget](../photo-upload-worker/README.md#local-dev) to local storage. [ADR 3](../docs/adr/0003-interventions.md) explains why they deploy separately.

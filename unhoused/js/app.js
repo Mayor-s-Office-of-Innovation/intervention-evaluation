@@ -115,7 +115,7 @@ let periods;
 
 // ── series helpers ──
 const lastIdx = () => monthIndex(AGG, AGG.latest_complete_month);
-// Day/Night filter (plan-time-of-day.md §3): 'both' → total series (unchanged); a single bucket →
+// Day/Night filter: 'both' → total series (unchanged); a single bucket →
 // that day/night slice. Falls back to total if a node has no split. Works for signal & group nodes.
 const seriesBlock = node => (todFilter === 'both' ? node.series : (node.series_tod?.[todFilter] || node.series));
 const seriesFor = (sigKey, dist) => seriesBlock(AGG.signals[sigKey])[dist];
@@ -412,7 +412,7 @@ function buildMapTodFilter() {
   });
 }
 
-// ── page-level Day/Night filter (plan-time-of-day.md §5) ──
+// ── page-level Day/Night filter ──
 // Two independent include/exclude chips at the top of the page; ≥1 must stay on. Changing the filter
 // re-renders every viz off the selected day/night slice (cards, citywide, chart, HSOC, map).
 function renderTodControls() {

@@ -1,7 +1,7 @@
 """Theft data-lag study — how late do merchant-theft reports settle, and is that lag stable
 enough to publish more-recent months with a research-backed caveat?
 
-Read-only. Stdlib only. Makes NO dashboard/build changes. See ../plan-data-lag-research.md.
+Read-only. Stdlib only. Makes NO dashboard/build changes.
 
 Method (recap):
   • report_datetime is faithful for all history; data_loaded_at is clobbered on full reloads
