@@ -187,22 +187,11 @@ export function locationCoverage(service,types) {
     ? rows.length+' of '+types.length+' '+noun+' exceed the threshold.'
     : 'No '+noun+' exceeded 20% in this period.';
   $('coverage-table').hidden = !rows.length;
-  function fill(id,title,items) {
-    const body = $(id);
-    body.replaceChildren();
-    if (!items.length) return;
-    const section = el('th',title+' ('+items.length+')');
-    section.scope = 'rowgroup';
-    section.colSpan = 3;
-    body.append(el('tr',section));
-    for (const t of items) {
-      const label = el('th',t.type);
-      label.scope = 'row';
-      body.append(el('tr',label,el('td',number(t.missing)+' / '+number(t.total)),el('td',missingPercent(t))));
-    }
-  }
-  fill('partial-locations','Some calls have a public location',rows.filter(t=>t.missing<t.total));
-  fill('no-locations','No calls have a public location',rows.filter(t=>t.missing===t.total));
+  $('coverage-rows').replaceChildren(...rows.map(t=>{
+    const label = el('th',t.type);
+    label.scope = 'row';
+    return el('tr',label,el('td',number(t.missing)+' / '+number(t.total)),el('td',missingPercent(t)));
+  }));
 }
 
 export function browse(service,types,select,missingOnly=false) {

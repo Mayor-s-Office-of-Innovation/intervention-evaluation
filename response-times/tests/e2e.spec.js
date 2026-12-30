@@ -66,11 +66,15 @@ test('category and priority work together, and the share link and CSV preserve f
 test('the prototype is labeled and the citywide coverage list stays independent of local filters',async ({page})=>{
   await expect(page.getByRole('note')).toContainText('Experimental prototype in user testing');
   await page.getByRole('link',{name:'See types with over 20% missing',exact:true}).click();
-  const entries = page.locator('#coverage-table tbody tr:has([scope=row])');
+  await expect(page.locator('#coverage-table tbody')).toHaveCount(1);
+  await expect(page.locator('#coverage-table [scope=rowgroup]')).toHaveCount(0);
+  const entries = page.locator('#coverage-table tbody tr');
   await expect(entries.first()).toBeInViewport();
   const counts = await entries.evaluateAll(rows=>rows.map(row=>row.cells[1].textContent.replaceAll(',','').split(' / ').map(Number)));
   expect(counts.length).toBeGreaterThan(0);
-  for (const [missing,total] of counts) expect(missing/total).toBeGreaterThan(0.2);
+  const rates = counts.map(([missing,total])=>missing/total);
+  expect(rates.at(-1)).toBeGreaterThan(0.2);
+  expect(rates).toEqual([...rates].sort((a,b)=>b-a));
   const before = await entries.allTextContents();
   await page.selectOption('#category','Traffic & parking');
   await page.click('#priorities [value=B]');

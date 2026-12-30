@@ -123,8 +123,6 @@ tr:first-child .track span{background:var(--accent)}
 #coverage-summary{font-weight:600;margin:12px 0 3px}
 #coverage-table{margin-top:14px}
 #coverage-table tr>:first-child{width:52%}
-#coverage-table tbody tr:has([scope=rowgroup]){background:var(--page)}
-#coverage-table [scope=rowgroup]{padding:8px 10px;font-size:.84rem;font-weight:650;color:var(--muted)}
 #coverage-table [scope=row],#coverage-table td{padding-block:8px}
 #coverage-table td:last-child{font-weight:650;color:var(--warn)}
 #missing{margin-top:10px}
