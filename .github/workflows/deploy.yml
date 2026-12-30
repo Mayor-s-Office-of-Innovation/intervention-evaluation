@@ -66,7 +66,7 @@ jobs:
       - name: e2e suites (V5 + V7 included)
         # One root playwright.config.js with a project per dashboard.
         # Baked suites only here — hypothesis hits the live Socrata API, a poor deploy gate, so it stays out.
-        run: npx playwright test --project=homepage --project=drug --project=unhoused --project=theft --project=stops
+        run: npx playwright test --project=homepage --project=drug --project=unhoused --project=theft --project=stops --project=response-times
 
   deploy:
     needs: [test, browser]
@@ -112,7 +112,7 @@ jobs:
           #   offline Python and is intentionally not shipped). Add a project here
           #   when it gains an index.html. `hypothesis` is the self-serve tool that
           #   used to live at the repo root.
-          for project in theft unhoused drug stops okr-map hypothesis; do
+          for project in theft unhoused drug stops okr-map hypothesis response-times; do
             if [ ! -f "$project/index.html" ]; then
               echo "Skipping $project (no index.html yet)"
               continue
@@ -135,6 +135,7 @@ jobs:
         run: |
           missing=0
           for f in index.html styles.css js/app.js js/tsv.js data/interventions.tsv \
+              response-times/{index.html,js/app.js,data/snapshot.json,data/addresses.json.gz,data/neighborhoods.json.gz} shared/basemap.js \
               shared/{theme.js,locations.js,locations.css,map-counts.js,geography.js,intervention-district.js,sf-calendar.js,data/police_districts.geojson} \
               {drug,theft,unhoused}/data/{locations,aggregates,provenance}.json \
               drug/{data/public-drug-{activity,basemap}.json,js/public-drug-{map,grid,search,sources}.js} \

@@ -5,35 +5,11 @@
 // Both pure consumers: given a {lat,lng} + events, they draw. No fetch.
 // ──────────────────────────────────────────────────────────────────────
 
-const TILE_LIGHT = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_345x_1_c35f447893a720bcee1599fe';
-const TILE_DARK = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=cb1_345x_1_c35f447893a720bcee1599fe';
-const TILE_OPTS = {
-  subdomains: 'abcd',
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-};
-
-const isDark = () => document.documentElement.classList.contains('wa-dark');
-const tileUrl = () => (isDark() ? TILE_DARK : TILE_LIGHT);
+import { baseTiles } from '../../shared/basemap.js';
 
 function esc(str) {
   return String(str ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
-
-const tileLayers = [];
-function baseTiles(map) {
-  const layer = L.tileLayer(tileUrl(), TILE_OPTS);
-  layer.addTo(map);
-  tileLayers.push(layer);
-  return layer;
-}
-
-// Swap basemap tiles when the OS light/dark setting changes (the <head> script
-// has already toggled html.wa-dark by the time this fires).
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  const url = tileUrl();
-  for (const layer of tileLayers) layer.setUrl(url);
-});
 
 /**
  * Location picker. Click or drag to choose a point.
