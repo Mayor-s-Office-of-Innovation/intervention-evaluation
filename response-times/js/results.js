@@ -116,10 +116,9 @@ export function breakdown(result,pin,filters,all) {
   const canSelect = (group==='kind' || group==='category') && !filters[group];
   const first = $('group').querySelector('[aria-pressed=true]').textContent;
   $('breakdown-title').textContent = title+' breakdown';
-  $('table-note').textContent = 'Median (min:sec) and number of timed calls. '+
-    (group==='stages' ? 'Only calls with all stages in order qualify. Intake ends at entry. Stage medians may not add up to the overall median.'
-      : canSelect ? 'Select a row label to filter. '+(group==='category' && service!=='medical' ? 'We grouped DataSF labels by topic.' : '') : '')+
-    ' Interpret small samples with care.';
+  $('table-note').textContent = 'Median (min:sec) and number of timed calls.'+
+    (group==='stages' ? ' Only calls with all stages in order qualify. Intake ends at entry. Stage medians may not add up to the overall median.'
+      : canSelect ? ' Select a row label to filter.'+(group==='category' && service!=='medical' ? ' We grouped DataSF labels by topic.' : '') : '');
   $('breakdown-caption').textContent = title+' by '+first.toLowerCase();
   $('columns').replaceChildren(el('th',first),...labels.map(([name,scope])=>el('th',el('span',name||'Unavailable'),el('small',scope))));
   for (const th of $('columns').children) th.scope = 'col';
