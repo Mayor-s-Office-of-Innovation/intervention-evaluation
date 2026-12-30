@@ -2,7 +2,7 @@
 // Rollup math — pure functions over the monthly series in aggregates.json.
 // The build does the expensive once-only work (point-in-polygon); the cheap
 // seasonal arithmetic (YoY, trailing-12mo trend, share) lives here so the
-// data file stays small and flexible (see ../plan.md §7).
+// data file stays small and flexible.
 // ──────────────────────────────────────────────────────────────────────
 
 export const monthIndex = (agg, ym) => agg.months.indexOf(ym);

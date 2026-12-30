@@ -64,7 +64,7 @@ jobs:
       # --with-deps) as a cheap self-heal if the client ever drifts ahead of the image tag. No apt.
       - run: npx playwright install chromium
       - name: e2e suites (V5 + V7 included)
-        # One root playwright.config.js with a project per dashboard (plan-test-harness-consolidation.md).
+        # One root playwright.config.js with a project per dashboard.
         # Baked suites only here — hypothesis hits the live Socrata API, a poor deploy gate, so it stays out.
         run: npx playwright test --project=homepage --project=drug --project=unhoused --project=theft --project=stops
 

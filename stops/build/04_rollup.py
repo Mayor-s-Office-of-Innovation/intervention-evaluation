@@ -157,7 +157,7 @@ def main(concern_path, detail):
         return sum(_ser(s, key)[i] for i in t12_idx)
 
     # "all"/"active" stop at the last complete month — the stop card does the same, and a
-    # label reading "Since 2023" must mean the same span in both places (stops-review.md F2).
+    # label reading "Since 2023" must mean the same span in both places.
     def _mask(s, key):
         # Bitmask of active (nonzero) months over complete months only ([:-1] drops the partial month,
         # matching how "all"/"active" are counted). The client ORs the checked signals' masks and counts

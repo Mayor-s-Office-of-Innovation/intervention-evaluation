@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────────────────────────────
-// Intervention photo UPLOAD Worker (../docs/plan-photo-uploads.md).
+// Intervention photo UPLOAD Worker.
 //
 // The ONLY writer of intervention photos. Fully behind Cloudflare Access (One-Time PIN,
 // @sfgov.org) on its own hostname — so every request here is already authenticated. We STILL

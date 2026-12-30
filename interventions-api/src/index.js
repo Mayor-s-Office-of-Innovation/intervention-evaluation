@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────────────────────────────
-// Saved-interventions API — Cloudflare Worker + KV (../docs/plan-saved-interventions.md).
+// Saved-interventions API — Cloudflare Worker + KV.
 //
 // Public writes, guarded NOT by auth but by: an origin allowlist and length caps.
 // A city email is collected and RECORDED but not enforced (a deterrent + audit trail).
@@ -23,7 +23,7 @@
 //
 // Supporting documents (Drive, SharePoint, …) are referenced by URL in the record's `links` array.
 // Photos ARE stored here, in the R2 `PHOTOS` bucket: this Worker only reads/serves them; a separate
-// Access-gated upload Worker is the sole writer (../docs/plan-photo-uploads.md).
+// Access-gated upload Worker is the sole writer.
 // ──────────────────────────────────────────────────────────────────────────
 
 import geo from '../../shared/data/police_districts.geojson';

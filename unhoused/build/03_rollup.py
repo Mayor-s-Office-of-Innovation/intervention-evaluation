@@ -63,7 +63,7 @@ def rollup(signal_key, agg, points_out, provenance):
         records = json.load(f)
 
     # citywide + per-district monthly counts. `city`/`by_dist` stay the totals (also used by the
-    # provenance break-audit below); `*_tod` carry the Day/Night split (plan-time-of-day.md §3).
+    # provenance break-audit below); `*_tod` carry the Day/Night split.
     city = defaultdict(int)
     by_dist = {d: defaultdict(int) for d in TARGET_DISTRICTS}
     city_tod = {b: defaultdict(int) for b in BUCKETS}

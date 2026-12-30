@@ -110,7 +110,7 @@ def rollup_assigned(key, agg, points_out, provenance, months, weeks):
     with open(os.path.join(CACHE, f"{key}_assigned.json")) as f:
         records = json.load(f)
 
-    # Day/Night split (plan-time-of-day.md §3): accumulate per bucket; total = day+night.
+    # Day/Night split: accumulate per bucket; total = day+night.
     city = {b: defaultdict(int) for b in BUCKETS}
     by_dist = {d: {b: defaultdict(int) for b in BUCKETS} for d in TARGET_DISTRICTS}
     # Weekly totals (homepage 2wk chip) — re-bucket the same cached events by Monday week, no tod.
@@ -166,7 +166,7 @@ def _store_signal(key, sig, series, agg, series_tod=None, series_weekly=None):
         "excluded_from_trend": sig.get("excluded_from_trend", False),
         "caveat": sig.get("caveat"),
         "series": series,                       # total (day+night) — unchanged shape
-        "series_tod": series_tod or {},         # {day:{...}, night:{...}} (plan-time-of-day.md §3)
+        "series_tod": series_tod or {},         # {day:{...}, night:{...}}
     }
     if series_weekly:
         node["series_weekly"] = series_weekly   # weekly axis for the homepage 2wk YoY chip

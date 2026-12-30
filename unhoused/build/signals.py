@@ -1,8 +1,6 @@
 """Signal registry for the UNHOUSED dashboard build.
 
-A clean re-scope of ../../districts/build/signals.py down to a homeless-specific set
-(see ../plan.md). Dropped vs districts: `needles` (→ drug-use project) and `waste`
-(→ cleanliness project, could not confidently attribute to unhoused — plan §3).
+Only measures specific to unhoused presence belong here.
 
 Five signals remain, organized for the D14 three-tier layout:
   TIER 1 (headline, standalone): encampment  (+ encampment_only as a sub-view)

@@ -21,7 +21,7 @@ export const photoSrc = rel => (rel ? `${API}${rel}` : '');
 // Photo UPLOAD widget — a SEPARATE, Cloudflare-Access-gated Worker on its own domain. Viewing photos
 // is public (served by the API above); uploading/managing them happens in this widget, which we open
 // in a new tab. Local dev: set  localStorage.photoWidget = 'http://localhost:8788'  (and clear it to
-// go back to prod). See docs/plan-photo-uploads.md.
+// go back to prod). See ../photo-upload-worker/README.md.
 const PROD_PHOTO_WIDGET = 'https://photos.sfinterventionassets.org';
 export const PHOTO_WIDGET = (() => {
   try { return localStorage.getItem('photoWidget') || PROD_PHOTO_WIDGET; } catch { return PROD_PHOTO_WIDGET; }

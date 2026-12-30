@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Self-serve tool: \"Does the data support my hypothesis?\" — check whether an SF neighborhood intervention had its intended effect using live SF OpenData. See PLAN.md.",
+  "description": "San Francisco neighborhood safety dashboards and intervention evaluations using DataSF.",
   "scripts": {
     "dev": "http-server . -p 8090 -c-1",
     "serve": "http-server . -p 8090 -c-1 -o /index.html",

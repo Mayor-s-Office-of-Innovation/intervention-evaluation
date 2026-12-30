@@ -1,74 +1,34 @@
-# interventions-api
+# Saved interventions API
 
-Cloudflare Worker + KV backing the homepage's "Saved intervention evaluations" list.
-See [`../docs/plan-saved-interventions.md`](../docs/plan-saved-interventions.md) for the design + decisions.
+This Cloudflare Worker stores interventions in KV and serves public photos from R2. [ADR 3](../docs/adr/0003-interventions.md) explains the split between the public API and the authenticated [photo upload Worker](../photo-upload-worker/README.md).
 
-**Front-end pieces** (the API base URL is set once in [`../js/interventions-client.js`](../js/interventions-client.js)):
-- [Homepage](../js/app.js) lists, edits, archives and restores interventions.
-- [Intervention form](../hypothesis/js/app.js) submits new records to `/interventions/full`. A supplied pin must match its district on the [2026 map](../shared/data/police_districts.geojson).
-- [Legacy save dialog](../hypothesis/js/save.js) submits a URL and email to `/interventions`.
-
-## Where the front-end points
-
-`js/interventions-client.js` targets the **deployed Worker by default — everywhere, including local
-dev** — so the homepage list and Save button work without running `wrangler dev`. (Saves from a local
-site therefore go to **production** KV.) To point the site at a **local** Worker instead, in the
-browser console:
-
-```js
-localStorage.interventionsApi = 'http://localhost:8787'   // clear it (removeItem) to go back to prod
-```
+The [homepage](../js/app.js) lists, edits, archives and restores records. The [form](../hypothesis/js/app.js) posts to `/interventions/full`. A supplied pin must match the selected district on the [2026 map](../shared/data/police_districts.geojson). The [legacy dialog](../hypothesis/js/save.js) posts an evaluation URL and email to `/interventions`.
 
 ## Test the form locally
 
-1. From the repository root, run `cd interventions-api && npx wrangler dev` for local storage.
-2. In another terminal at the repository root, run `npm run dev` and open `http://localhost:8090/`.
-3. Set the browser override above on that origin and reload. Confirm that the list request goes to port 8787 before submitting a test record.
-4. Open the intervention form, place a pin and submit. Check that the homepage lists the record. Archive and restore it from the editor.
-5. When finished, run `localStorage.removeItem('interventionsApi')` in the same browser console and reload to return to production.
+**The [browser client](../js/interventions-client.js) uses production by default, including from localhost.**
 
-## Run locally (no Cloudflare account needed)
+1. From the repository root run `cd interventions-api && npx wrangler dev`. This starts a Worker with simulated local storage.
+2. In a second terminal run `npm run dev` from the root and open [localhost:8090](http://localhost:8090/).
+3. In that page’s console set `localStorage.interventionsApi = 'http://localhost:8787'` and reload. Verify the list request goes to port 8787 before submitting anything.
+4. Place a pin, save an evaluation and check that it appears on the homepage. Test edit, archive and restore.
+5. Run `localStorage.removeItem('interventionsApi')` and reload to return to production.
 
-```bash
-cd interventions-api
-npx wrangler dev          # serves on http://localhost:8787 with a simulated local KV
-```
+For an optional example, run `npx wrangler kv bulk put seed.json --binding INTERVENTIONS --local` from this directory. This overwrites the example’s fixed key in local storage.
 
-The configured bindings use simulated storage with `wrangler dev`. To test the legacy URL endpoint locally, run these commands in a separate terminal.
+## Records and privacy
 
-```bash
-# save (valid: a hypothesis URL from an allowlisted origin + a what param + an email)
-curl -i -X POST http://localhost:8787/interventions \
-  -H 'Content-Type: application/json' \
-  -d '{"url":"http://localhost:8090/hypothesis/?dp=drug&date=2026-05-11&what=plain+clothes+officers","email":"someone@sfgov.org"}'
+The [Worker](src/index.js) checks allowed origins and field lengths. A supplied email is unverified. Keep submitter and uploader emails out of public responses.
 
-# list (active only; note: no email field is ever returned)
-curl -s http://localhost:8787/interventions | jq
-
-# soft-delete (use an id from the list)
-curl -i -X DELETE "http://localhost:8787/interventions/<id>"
-
-# rejected: not a hypothesis URL / wrong origin
-curl -i -X POST http://localhost:8787/interventions \
-  -H 'Content-Type: application/json' \
-  -d '{"url":"https://evil.example.com/spam","email":"a@b.com"}'
-```
-
-## Optional local example
-
-`seed.json` contains the original “Plain clothes officers” example. Loading it overwrites its fixed key. From `interventions-api/`, load it only into local test storage.
-
-```bash
-npx wrangler kv bulk put seed.json --binding INTERVENTIONS --local
-```
+Archiving preserves the record under `intervention:<id>`. The legacy delete operation moves it to `deleted:<id>`. Inspect local keys with `npx wrangler kv key list --binding INTERVENTIONS --local`. Restarting the local Worker preserves its storage.
 
 ## Deploy
 
-The [December 24 release](../docs/dashboard-handoff-2026-12-24.md) is complete. For a future update, deploy the Worker separately from Pages. If a form needs new API behavior, deploy the compatible Worker first. Keep the existing `INTERVENTIONS` namespace, `PHOTOS` bucket and [client URL](../js/interventions-client.js). A code update requires no seeding or migration.
+Deploy separately from Pages. If the form needs new API behavior, deploy the compatible Worker first. Preserve the `INTERVENTIONS` namespace, `PHOTOS` bucket and client URL. A routine code update needs no seeding.
 
-From the repository root with dependencies installed, run these checks. The tests use in-memory storage.
+Run from the repository root after `npm ci`.
 
-```bash
+```sh
 node --test validation/interventions.test.mjs
 cd interventions-api
 npx wrangler whoami
@@ -76,34 +36,6 @@ npx wrangler deployments status
 npx wrangler deploy --dry-run
 ```
 
-If authentication has expired, run `npx wrangler login` and repeat the checks. Confirm the account and bindings in [wrangler.toml](wrangler.toml). Record the previous version ID for rollback.
+If necessary, sign in with `npx wrangler login`. Verify the account and [bindings](wrangler.toml) and record the previous version ID for [rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
 
-**Production change.** From `interventions-api/`, run `npx wrangler deploy`. Check `npx wrangler deployments status` and verify the [public list](https://interventions-api.safestreetssf.workers.dev/interventions) returns HTTP 200 and an `items` array. This checks reads only. If rollback is necessary, use [Wrangler rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) with the recorded version ID and check form compatibility before reverting.
-
-## Operations & data lifecycle
-
-How records come and go. **wrangler v4 KV commands default to local** — add `--remote` to operate on
-production KV. (Commands below show local; append `--remote` for prod.)
-
-| Operation | Command / action | Effect |
-|-----------|------------------|--------|
-| **Seed the example** | `npx wrangler kv bulk put seed.json --binding INTERVENTIONS --local` | Writes the fixed-key record `intervention:seed-plain-clothes-hayes` (active). Idempotent. |
-| **Archive or restore** | Homepage editor | Closes or reopens the intervention and keeps its record. |
-| **Soft-delete** | `DELETE /interventions/<id>` | Moves the record from `intervention:<id>` to `deleted:<id>` and removes the row. |
-| **Restore the seed** | re-run the seed `kv bulk put` | The fixed key is rewritten as active → the item reappears. (The old `deleted:<id>` tombstone lingers, harmless.) |
-| **Restore any item** | `npx wrangler kv key get "deleted:<id>" --binding INTERVENTIONS --local` then `kv key put "intervention:<id>" '<json with deleted:false>'` | Promotes a tombstone back to active. |
-| **Inspect** | `npx wrangler kv key list --binding INTERVENTIONS --local` · `kv key get "intervention:<id>" …` | See all keys / one record (the only place `email` is visible). |
-| **Full reset (local)** | delete the `.wrangler/state` dir, then re-seed | Wipes local KV back to empty. |
-| **Hard-delete (rare)** | `npx wrangler kv key delete "deleted:<id>" --binding INTERVENTIONS` | Permanently removes a tombstone (the soft-delete archive). |
-
-Restarting `wrangler dev` alone never changes data — only the commands above do. **Production behaves
-identically** (drop `--local`; deletes persist in real KV; re-seeding likewise restores).
-
-## Notes
-
-- **Spam defense is the origin allowlist** (`ALLOWED_ORIGINS` in `wrangler.toml`) + length caps — not
-  auth (no per-IP rate limit). The **city email is recorded, not enforced** (`cityEmailGuess` flag) so
-  you can crack down later. Email is **PII: stored server-side only, never in the public list.**
-- `GET /interventions` does one KV read per item (N+1) — fine for a small curated list; revisit only
-  if it grows into the thousands.
-- Soft-deleted records live under `deleted:<id>` (recoverable), never hard-removed.
+To publish from this directory run `npx wrangler deploy`. Check `npx wrangler deployments status` and verify that the [public list](https://interventions-api.safestreetssf.workers.dev/interventions) returns HTTP 200 and an `items` array. This verifies reads only.

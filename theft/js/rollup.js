@@ -1,7 +1,7 @@
 // ──────────────────────────────────────────────────────────────────────
 // Metric math — pure functions over the monthly series in aggregates.json.
 //
-// Primary success metric = theft REPORTED BY BUSINESSES (../plan.md §3.5).
+// Primary success metric = theft REPORTED BY BUSINESSES.
 // The headline is the latest complete month, shown against three references
 // (last month, same month a year earlier, the all-time monthly average) so a
 // single number can't mislead, plus a de-noised 12-month-trend badge.

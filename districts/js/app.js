@@ -2,7 +2,7 @@
 // Orchestration: load pre-baked data → render rollup cards, the seasonal
 // trend chart, and the map — all driven by ONE global time window so they
 // stay in sync. A Play button slides that window forward month by month.
-// (../plan.md §5; signals are data-driven, Encampment is the default.)
+// Signals are data-driven. Encampment is the default.
 // ──────────────────────────────────────────────────────────────────────
 
 import { loadAggregates, loadPoints } from './data.js';

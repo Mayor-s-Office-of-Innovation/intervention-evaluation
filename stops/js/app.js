@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────────────────────────
-// Stops tool — universal stop lookup + concern-list overlay (stops/plan.md D1).
+// Stops tool — universal stop lookup + concern-list overlay.
 // Pre-baked JSON only: data/stops.json (meta), data/series/NN.json (lazy, per shard),
 // data/concern.json, data/citywide.json, data/provenance.json. No live Socrata calls.
 // ──────────────────────────────────────────────────────────────────────
@@ -376,7 +376,7 @@ function sparkline(stop, nb, ring, key) {
   // Two stacked frames, not one. The stop's bars and the neighbour mean share a scale and can be
   // compared by height. The ring (25–250 m) counts a much larger area, so it gets its own strip with
   // its own baseline and its own maximum — separated rather than overlaid, because a second scale
-  // inside the same frame invites a height comparison that isn't valid (stops-review.md F6).
+  // inside the same frame invites a height comparison that isn't valid.
   const W = 320, H = 106, pad = { t: 6, l: 4, r: 4 };
   const AXIS_H = 14, RING_H = 20, GAP = 8;
   const n = stop.length, iw = W - pad.l - pad.r, bw = iw / n;
@@ -426,7 +426,7 @@ function renderConcern() {
 }
 // Citywide concentration: the curve + top-stops table recompute in-browser for any subset of the
 // four signals. CITY.stops carries per-signal [t12, all, active] index-aligned to CITY.signals for
-// every active sheltered stop, so no series-shard load is needed. See plan-citywide-toggle.md.
+// every active sheltered stop, so no series-shard load is needed.
 let citySignals = new Set();     // checked signal keys for the citywide section (default: encampment)
 function buildCitywidePicker() {
   citySignals = new Set(['encampment']);

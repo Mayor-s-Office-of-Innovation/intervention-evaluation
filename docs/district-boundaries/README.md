@@ -1,24 +1,21 @@
-# October 2026 police districts
+# Police district reference data
 
-All years use the [October 2026 district map](https://data.sf.gov/d/d4vc-q76h).
-The figures describe locations within those boundaries. They cannot establish
-which station was responsible at the time. Saved interventions, radius analysis
-and Muni stop metrics are unchanged.
+[ADR 2](../adr/0002-police-districts.md) explains how the dashboards assign locations. The [reference manifest](../../shared/build/reference/manifest.json) pins the map and lookup tables. Routine refreshes reuse them.
 
-Start with the [district assignment and missing-coordinate rules](../../README.md#how-reports-are-assigned-to-police-districts).
-Each included report belongs to one district. Citywide totals sum the ten
-districts. Count records without a reliable location and records outside the
-map separately for each period.
+## Review a boundary change
 
-The [December 22, 2026 migration analysis](analysis-2026-12-22.md) explains
-how to reproduce the comparison from the archived tables. It covers the six
-headline measures, recovery checks and hotspot sensitivity. The tables use
-the definitions in effect for that migration.
+1. Run `node shared/build/pin-geography.mjs` only for an intentional reference update. Review the geometry, district IDs, sources and checksums.
+2. [Rebuild and validate](../../validation/TESTPLAN.md#rebuild-locally) all three district dashboards. With their caches present, `node validation/boundary-comparison.mjs` writes comparison tables here. Use a separate checkout for experiments so the published evidence stays intact.
+3. Review changes in district totals, exclusions, estimated locations and hotspot classifications. Publish the map, code and data together. A rollback must restore the matching set.
 
-## Refresh and rollback
+## Evidence for the October 2026 map
 
-The three build pipelines share [input definitions](../../shared/build/sources.py), [assignment](../../shared/build/assign.mjs) and [reference checksums](../../shared/build/reference/manifest.json). Only missing or invalid source points in the 311 encampment series and its subview can use a unique, exact [address](https://data.sf.gov/d/3mea-di5p) or [intersection](https://data.sf.gov/d/jfxm-zeee). Conflicting ZIPs, ambiguous matches and inferred points under 50 m from an edge are excluded. Source points on shared edges go to the lowest official ID. Raw inputs and row-level decisions stay in ignored build caches. Only repin with `node shared/build/pin-geography.mjs` when deliberately reviewing reference updates.
+These tables capture the December 22, 2026 comparison. They use the definitions at the time, including offense rows for theft. The [current theft measures](../../theft/README.md) count distinct incident IDs.
 
-Run the [refresh steps](../../README.md#refreshing-the-data) and `node validation/replay.mjs` with those caches present. The weekly job checks all complete months exactly. Nightly traces retain the settlement and source revision allowances. Published `locations.json` files include daily coverage counts, dated input filters, snapshot hashes and reference versions. To regenerate these one-time tables using a reviewed set of snapshots, run `node validation/boundary-comparison.mjs`. Review later builds separately before replacing these dated results.
-
-Publish code, homepage, maps, source links and dashboard JSON together after stakeholder review. For rollback restore the pre-migration code and all matching artifacts together. Recheck the deployed links and map windows after either change.
+| Table | Question |
+| --- | --- |
+| [Comparison](comparison.csv) | How do the original district label, previous map and new map differ by year? |
+| [Movements](movements.csv) | Which districts exchanged records? |
+| [Coverage](coverage.csv) | How many locations were supplied, estimated or excluded? |
+| [Controls](controls.csv) | How often did an address or intersection match the district of a known point? |
+| [Hotspots](hotspots.csv) | Which blocks changed classification when estimates were included? |

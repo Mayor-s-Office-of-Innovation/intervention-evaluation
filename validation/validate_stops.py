@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build invariants + filter parity for the stops tool (stops/plan.md §10).
+"""Build invariants + filter parity for the stops tool.
 
   python3 validation/validate_stops.py
 Exit 0 = all checks hold, 1 = violations (each printed).

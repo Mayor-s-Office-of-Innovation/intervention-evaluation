@@ -110,7 +110,7 @@ function onMapStateChange(state) { lastMapState = state; syncUrl(); }
 
 // ── series helpers ──
 const sig = key => AGG.signals[key];
-// Day/Night filter (plan-time-of-day.md §3): 'both' → the total series (unchanged); a single bucket →
+// Day/Night filter: 'both' → the total series (unchanged); a single bucket →
 // that day/night slice. Works for both signal and group nodes; falls back to total if no split exists.
 const seriesBlock = node => (todFilter === 'both' ? node.series : (node.series_tod?.[todFilter] || node.series));
 const seriesFor = (key, dist) => { const s = seriesBlock(sig(key)); return s[dist] || s.Citywide; };
@@ -318,7 +318,7 @@ async function renderMap() {
   }
 }
 
-// ── page-level Day/Night filter (plan-time-of-day.md §5) ──
+// ── page-level Day/Night filter ──
 // Render both restored links and interactive changes from the same selection.
 function renderTodControls() {
   document.querySelectorAll('#tod-controls .tod-toggle').forEach(btn => {

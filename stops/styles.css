@@ -115,7 +115,7 @@ html.wa-dark .leaflet-popup-content-wrapper, html.wa-dark .leaflet-popup-tip { b
 .sig__sw { width: .7rem; height: .7rem; border-radius: 3px; display: inline-block; }
 .sig__nums { display: flex; gap: 1rem; margin: .35rem 0 .2rem; align-items: baseline; }
 .sig__n { font-size: 1.4rem; font-weight: 700; }
-/* The 12-month total is a link to a query that returns exactly it (stops-review.md F10). Keep it
+/* The 12-month total links to its supporting records. Keep it
    reading as a number — inherit the text colour, hint with a dotted underline, confirm on hover. */
 a.sig__n { color: inherit; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; cursor: pointer; }
 a.sig__n:hover, a.sig__n:focus-visible { text-decoration: underline solid currentColor; }

@@ -3,7 +3,7 @@
 Compares the working-tree `*/data/aggregates.json` (freshly rebuilt) against the committed
 version (`git show HEAD:<path>`) and emits a per-dashboard table of citywide headline values at
 the latest settled month and the month before it — the "did late reports settle in / did anything
-cliff?" sanity check a human skims before merging (see docs/plan-data-refresh-automation.md).
+cliff?" sanity check a human skims before merging (see docs/adr/0001-dashboard-data.md).
 
 Stdlib only. **Always exits 0**: this runs *after* the validation gates, so a hiccup here must
 never suppress the PR — any failure is reported inline in the Markdown instead of failing the step.
@@ -51,15 +51,19 @@ def anchor_month(agg):
 
 
 def citywide_at(agg, sig_key, month):
-    """Sum a signal's district series at `month`. Theft series are {reported, arrests} — use reported
-    (the headline axis; arrests are context). Returns None if the month/series isn't present."""
+    """Use the citywide series when present, otherwise sum district reports.
+
+    Drug and Unhoused already include the district sum in Citywide.
+    Theft stores reports and arrests separately for each district.
+    """
     months = agg.get("months") or []
     if month not in months:
         return None
     i = months.index(month)
     series = agg.get("signals", {}).get(sig_key, {}).get("series", {})
+    values = [series["Citywide"]] if "Citywide" in series else series.values()
     total, seen = 0, False
-    for val in series.values():
+    for val in values:
         arr = val.get("reported") if isinstance(val, dict) else val
         if isinstance(arr, list) and i < len(arr) and isinstance(arr[i], (int, float)):
             total += arr[i]

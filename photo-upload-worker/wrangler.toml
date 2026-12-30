@@ -1,4 +1,4 @@
-# Intervention photo UPLOAD Worker — the only writer of photos (../docs/plan-photo-uploads.md).
+# Intervention photo UPLOAD Worker — the only writer of photos.
 # Sits behind Cloudflare Access (One-Time PIN, @sfgov.org) on photos.sfinterventionassets.org.
 # The public interventions-api Worker only READS/serves the bytes it writes.
 #
