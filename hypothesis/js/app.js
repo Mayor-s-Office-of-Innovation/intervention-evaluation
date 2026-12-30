@@ -6,13 +6,15 @@
 // verdict + stats + chart + map all reflect it, before/after split at the date.
 // ──────────────────────────────────────────────────────────────────────
 
-import { DATAPOINTS, LEVERS } from './datapoints.js';
+// Keep this version in sync with the entry script in index.html. Earlier drug
+// queries omitted cad_number, which the paged loader needs to identify calls.
+import { DATAPOINTS, LEVERS } from './datapoints.js?v=20261224';
 import { sfDate as todayISO, interventionDate } from '../../shared/sf-calendar.js';
 import { DISTRICTS } from '../../shared/districts.js';
 import { pinDistrictLookup } from '../../shared/intervention-district.js';
-import { fetchEvents, datasetLabel, countQuery } from './soda.js';
-import { bucketSeries, chooseGranularity, analyzeWindow, detectWindowStart, addDays, daysBetween } from './analyze.js';
-import { renderChart } from './chart.js';
+import { fetchEvents, datasetLabel, countQuery } from './soda.js?v=20261224';
+import { bucketSeries, chooseGranularity, analyzeWindow, detectWindowStart, addDays, daysBetween } from './analyze.js?v=20261224';
+import { renderChart } from './chart.js?v=20261224';
 import { initPicker, renderEvents } from './map.js';
 import { wireSearch as wireCrossStreetSearch, resolveIntersection } from '../../shared/cross-street-search.js';
 import { createFullIntervention, updateIntervention, getIntervention, photoSrc, openPhotoWidget, onPhotosUpdated } from '../../js/interventions-client.js';

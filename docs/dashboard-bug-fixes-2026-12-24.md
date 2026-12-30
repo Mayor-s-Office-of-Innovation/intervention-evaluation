@@ -1,6 +1,18 @@
 # Dashboard corrections, December 24, 2026
 
-Local changes against `8b94211`. The finding numbers refer to the December 24 dashboard reviews. The examples below use the December 22 dashboard snapshot or the live source check dated December 24, as indicated.
+The [release handoff](dashboard-handoff-2026-12-24.md) distinguishes the deployed changes from the local follow-up and decisions still on hold. This log tracks corrections since `8b94211`. The finding numbers refer to the December 24 dashboard reviews. The examples below use the December 22 dashboard snapshot or the live source check dated December 24, as indicated.
+
+## Report loading after deployment
+
+**Local follow-up after the Pages release at `5a72dc5`.** The 24th Street BART lighting evaluation showed “Comparison unavailable. A report lacks a date or identifier.” The saved record loaded. In clean browser sessions, production and local copies issued the same ten DataSF queries and displayed nine charts.
+
+Serving the prior [query definitions](../hypothesis/js/datapoints.js) from `2db475c` alongside the new loader reproduced the exact error. The old drug query omitted `cad_number`, the identifier required to deduplicate dispatch records. This demonstrates a plausible cache mismatch. The original browser cache was unavailable for inspection.
+
+The [report page](../hypothesis/index.html) and [module imports](../hypothesis/js/app.js) now request matching versions. The same replay bypassed the stale file and displayed all nine charts and 36 statistics. Keep these version tags together when changing the expected fields or chart inputs. The [browser test](../hypothesis/tests/e2e.spec.js) checks the tags and dispatch ID. Run `npx playwright test --project=hypothesis` separately from the Pages checks.
+
+If the error returns, reload without cache. If it persists, check the failing query's selected fields and returned dates and identifiers. Keep rejecting incomplete results. No filters, baselines, saved records or Worker code changed in this follow-up.
+
+**Local verification.** Six intervention unit tests and 14 of 15 browser tests passed on the first run. The 1 km radius test timed out while waiting for live data. It passed in about 66 seconds with `npx playwright test --project=hypothesis -g 'radius slider enlarges' --timeout=180000`. The timeout did not produce the missing-identifier error.
 
 ## Hotspots
 
@@ -19,7 +31,7 @@ Local changes against `8b94211`. The finding numbers refer to the December 24 da
 
 **Local pin checks.** The browser and the packaged Worker agreed on one example in each of the ten districts. A browser set to New York time at 1 am on December 25 still defaulted to December 24 in San Francisco and stopped the evaluation on December 23. The Cloudflare emulator created and closed one temporary record per district in memory. The Worker kept the existing CEN, NOR, MIS and TEN prefixes and used SOU, BAY, PAR, RIC, ING and TAR for the other six.
 
-**Release.** Deploy the Worker with the shared boundary file before publishing the updated form. The former Worker rejects the six additional district names. The Worker tests use in-memory storage and the packaging check uses Wrangler dry-run. Neither writes to the live service.
+**Released December 24.** The [Worker](../interventions-api/README.md#deploy) shipped with the shared boundary file before the updated form went live. The former Worker rejected the six additional district names. Save tests used in-memory storage and the packaging check used Wrangler dry-run. No production test record was created.
 
 ## Monthly charts
 

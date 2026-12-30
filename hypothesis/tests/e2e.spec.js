@@ -68,6 +68,34 @@ test('runs the default data point and reveals chart, map, stats, one query link'
   expect(errors).toEqual([]);
 });
 
+test('a report requests matching script versions and includes the dispatch ID', async ({ page }) => {
+  // A previously cached, unversioned datapoints.js omitted cad_number. A single
+  // unidentified drug call made every chart in a multi-measure report unavailable.
+  const versions = new Map();
+  page.on('request', request => {
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname.includes('/hypothesis/js/')) versions.set(pathname.split('/').pop(), searchParams.get('v'));
+  });
+  let drugSelect;
+  await page.route('https://data.sf.gov/resource/**', route => {
+    const q = new URL(route.request().url()).searchParams;
+    if (!q.get('$where').includes('SUSPICIOUS PERSON')) return route.fulfill({ json: [] });
+    drugSelect = q.get('$select').split(',').map(s => s.trim());
+    const row = { received_datetime: '2026-05-14T08:00:00' };
+    if (drugSelect.includes('cad_number')) row.cad_number = '1';
+    return route.fulfill({ json: [row] });
+  });
+  await page.goto(`./?dp=drug,encampments&date=2026-05-13&${PIN}`);
+  const version = versions.get('app.js');
+  expect(version).toBeTruthy();
+  for (const name of ['datapoints.js', 'soda.js', 'analyze.js', 'chart.js']) {
+    expect(versions.get(name), name).toBe(version);
+  }
+  await expect(page.locator('#panels .lever-panel')).toHaveCount(2);
+  expect(drugSelect).toContain('cad_number');
+  await expect(page.locator('#panels .stat')).toHaveCount(8);
+});
+
 test('homelessness aggregate is multi-source (911 + 311)', async ({ page }) => {
   await gotoReport(page, `dp=homeless_presence&date=2026-05-13&${PIN}`);
   await page.waitForFunction(() => document.querySelectorAll('#methodology-body .method-src__link a').length === 2);

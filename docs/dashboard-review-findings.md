@@ -1,4 +1,6 @@
-# Dashboard-review findings — SF civic OKR constellation
+# Dashboard review findings · July 28, 2026
+
+**Historical review.** Start with the [December 24 handoff](dashboard-handoff-2026-12-24.md) for the current release and outstanding decisions. The priorities and branch notes below describe the July review.
 
 **Scope:** homepage launcher (`index.html` + `js/app.js`) + the drug / unhoused / theft dashboards.
 **Pass run:** 2026-07-28, on branch `refresh-data-plus-search-intersections`, before this PR lands.
@@ -40,7 +42,7 @@ Drug numbers tie out exactly (cfs_drug 986, dealer_arrests 69, needles −19% Yo
 
 ---
 
-## ▶ Session handoff — remaining MEDIUM items (start here in a fresh session)
+## July handoff · remaining medium-priority items at the time
 
 Everything HIGH is Done or Deferred. The `refresh-data-plus-search-intersections` branch has uncommitted edits from this pass across `js/app.js`, `styles.css`, `drug/js/app.js`, `drug/index.html`, `unhoused/build/{signals,03_rollup}.py`, `unhoused/data/{aggregates,provenance}.json`, `unhoused/js/app.js`, `shared/recent-activity.js`, `unhoused/tests/e2e.spec.js`, plus the docs. **Not committed** (user runs all git himself).
 

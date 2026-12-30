@@ -7,8 +7,10 @@ interventions are actually moving the numbers that matter, using public SF OpenD
 Reader-facing links connect eligible [DataSF](https://data.sf.gov) inputs to mapped totals, estimated
 locations and exclusions. The separate recent-activity maps query DataSF at view time.
 
-See [Dashboard design principles](docs/design-principles.md) for the distinction between
-performance measures and supporting context on the Drug Activity dashboard.
+Start with the [December 24 release and handoff](docs/dashboard-handoff-2026-12-24.md)
+for the deployed changes, pending decisions and links to the review. The
+[dashboard design principles](docs/design-principles.md) explain the distinction between
+performance measures and supporting context.
 
 ## How reports are assigned to police districts
 
@@ -93,9 +95,10 @@ The dashboards ship **pre-baked JSON** rebuilt offline from Socrata (Python 3.12
 read-only GETs — no token, no `pip install`). To bring everything current:
 
 1. **Rebuild each dashboard** using its own pipeline (see the "Refresh the data" section in each
-   README): [`drug/`](drug/README.md) and [`unhoused/`](unhoused/README.md) are 5-stage
-   (`01_pull → 02_assign → 03_rollup → 04_transitions → 05_markers`, run from `<dash>/build/`);
-   [`theft/`](theft/README.md) is a single `python3 theft/build/build.py`.
+   README). [Drug](drug/README.md) and [Unhoused](unhoused/README.md) share the first five stages
+   (`01_pull → 02_assign → 03_rollup → 04_transitions → 05_markers`, run from `<dash>/build/`).
+   Drug also runs `node 06_public_drug_activity.mjs` from `drug/build/` for the SF311 map.
+   [Theft](theft/README.md) runs `python3 theft/build/build.py`.
 2. **The homepage auto-follows — no separate step.** [`index.html`](index.html) / [`js/app.js`](js/app.js)
    read the three sets of aggregates and location summaries. Fraud, street robbery and dog bites
    follow the weekly theft refresh. Raw extracts stay in ignored build caches.
@@ -126,17 +129,23 @@ The check reads the default view in Chromium, including descriptions generated b
 data build. It suggests passages for a human to review. It cannot identify who wrote
 them or verify claims, and it does not block deployment.
 
+On push to `main`, the [Pages workflow](.github/workflows/deploy.yml) runs data validation on
+Ubuntu and browser tests in the pinned Playwright image. Both jobs must pass before publishing.
+To repeat the checks locally after `npm ci`, run from the repository root.
+
 ```bash
-python3 validation/validate_build.py        # data invariants + transitions↔aggregates axis alignment
-node validation/parity.mjs drug             # client classifier == baked Python oracle (also: unhoused)
-python3 validation/trace.py drug            # check eligible counts before geographic exclusions
-npx playwright test --project=drug          # e2e for one dashboard (also: unhoused, theft, homepage, hypothesis)
-npm test                                     # everything: all e2e projects + build invariants + parity
+node --test validation/*.test.mjs
+python3 -m unittest discover -s validation -p "test_*.py"
+python3 validation/validate_build.py
+python3 validation/validate_stops.py
+node validation/parity.mjs drug
+node validation/parity.mjs unhoused
+npx playwright test --project=homepage --project=drug --project=unhoused --project=theft --project=stops
 ```
 
-On push to `main`, the [deploy workflow](.github/workflows/deploy.yml) runs these (build invariants +
-parity + e2e suites) and **gates the GitHub Pages deploy**; the source↔data
-[trace](.github/workflows/trace.yml) runs nightly.
+`npm test` also exercises the live hypothesis tool and runs a subset of the validation commands.
+The [nightly trace](.github/workflows/trace.yml) checks live sources separately. The
+[interventions Worker](interventions-api/README.md#deploy) has its own deployment process.
 
 ## Built with
 
