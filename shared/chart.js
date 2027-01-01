@@ -63,7 +63,7 @@ export function citywideOverlay(district, values, counts) {
       Across the full chart for the selected hours, the highest monthly count was ${fmt(districtPeak)} in ${district}
       and ${fmt(cityPeak)} citywide. ${zeroPeak ? 'The scale uses 1 for a peak of zero.' : ''}
       Each point on the dotted line is the citywide count for that month multiplied by
-      <strong>${fmt(numerator)} ÷ ${fmt(denominator)}</strong>. Hover over a month to see the actual counts.</p>`,
+      <strong>${fmt(numerator)} ÷ ${fmt(denominator)}</strong>. Open Monthly data for the actual counts.</p>`,
   };
 }
 
@@ -79,8 +79,47 @@ function monthLabelStep(count, innerW) {
   return [1, 2, 3, 4, 6, 12].find(n => n >= step) ?? 12 * Math.ceil(step / 12);
 }
 
+// Use unscaled values and the same cutoff as the plotted lines. Keep the
+// disclosure and its scroll container mounted across filter and width changes.
+export function monthlyTable(table, caption, months, columns, status) {
+  table.replaceChildren();
+  table.createCaption().textContent = caption;
+  const heading = (row, label, scope) => {
+    const th = document.createElement('th');
+    th.scope = scope;
+    th.textContent = label;
+    row.append(th);
+  };
+  const head = table.createTHead().insertRow();
+  heading(head, 'Month', 'col');
+  for (const { label } of columns) heading(head, label, 'col');
+  const body = table.createTBody();
+  months.forEach((month, i) => {
+    const row = body.insertRow();
+    heading(row, labelLong(month, true) + status(i), 'row');
+    for (const { values } of columns) {
+      row.insertCell().textContent = values[i] == null ? 'N/A' : fmt(values[i]);
+    }
+  });
+}
+
+function settledEnd({ months, partialIdx, unsettledFromIdx }) {
+  return Math.min(months.length, ...[partialIdx, unsettledFromIdx]
+    .filter(i => Number.isInteger(i) && i >= 0));
+}
+
 export function renderChart(host, model) {
   if (host._chartRO) host._chartRO.disconnect();
+  if (model.table) {
+    const { months, values, overlays: { trend, priorYear, citywide }, partialIdx, chartLabel } = model;
+    const end = settledEnd(model);
+    const columns = [{ label: citywide?.district || 'Monthly count', values }];
+    if (priorYear) columns.push({ label: 'A year earlier', values: priorYear.slice(0, end) });
+    if (trend) columns.push({ label: '12-month average', values: trend.slice(0, end) });
+    if (citywide) columns.push({ label: 'Citywide', values: citywide.counts });
+    monthlyTable(model.table, chartLabel, months, columns,
+      i => i === partialIdx ? ' (partial)' : i >= end ? ' (still settling)' : '');
+  }
   // ResizeObserver fires on first observation and on height-only changes.
   // Replacing the SVG on those callbacks discards the user's active hover.
   let width = host.clientWidth;
@@ -112,10 +151,12 @@ function paint(host, model) {
           window: win, onBrush, minSel = 0, maxSel, minWin = 3 } = model;
   // Small multiples share a scale and use a caption in place of a repeated legend.
   const { compact = false, scaleMax = 0, chartLabel } = model;
+  const scale = Math.max(1, parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);
   const W = Math.max(compact ? 220 : 320, host.clientWidth || 900);
-  const H = compact ? 128 : 340;
+  const H = (compact ? 128 : 340) + 48 * (scale - 1);
   const M = compact ? { top: 9, right: 14, bottom: 24, left: 36 }
                     : { top: 18, right: 16, bottom: 42, left: 44 };
+  for (const side in M) M[side] *= scale;
   const innerW = W - M.left - M.right;
   const innerH = H - M.top - M.bottom;
   if (!months.length) { host.innerHTML = ''; return; }
@@ -124,8 +165,7 @@ function paint(host, model) {
   const { citywide } = overlays;
   // Keep provisional counts visible as bars. All comparison lines end at
   // the same full, settled month so the last point has a comparable base.
-  const end = Math.min(months.length, ...[partialIdx, unsettledFromIdx]
-    .filter(i => Number.isInteger(i) && i >= 0));
+  const end = settledEnd(model);
   const lines = [
     ['line-prioryear', overlays.priorYear],
     ['line-citywide', citywide?.scaled],
@@ -140,7 +180,7 @@ function paint(host, model) {
 
   const band = innerW / months.length;
   const barW = Math.max(1, Math.min(band * 0.7, 40));
-  const labelStep = monthLabelStep(months.length, innerW);
+  const labelStep = monthLabelStep(months.length, innerW / scale);
   const x = i => M.left + i * band;
   const y = v => M.top + innerH - (v / yMax) * innerH;
   const idxOfMonth = ym => months.indexOf(ym);
@@ -162,7 +202,7 @@ function paint(host, model) {
   parts.push('</g><g class="chart-axis">');
   for (const v of yTicks) parts.push(`<text x="${M.left - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
   months.forEach((ym, i) => {
-    if (i % labelStep === 0) parts.push(`<text x="${x(i) + band / 2}" y="${M.top + innerH + 16}" text-anchor="middle">${labelFor(ym)}</text>`);
+    if (i % labelStep === 0) parts.push(`<text x="${x(i) + band / 2}" y="${M.top + innerH + 16 * scale}" text-anchor="middle">${labelFor(ym)}</text>`);
   });
   parts.push('</g>');
 

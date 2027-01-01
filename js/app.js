@@ -173,7 +173,8 @@ function renderDistrictTabs() {
     <div class="district-tabs" role="tablist" aria-label="Select district">
       ${PICKER.map(d => `
         <button class="district-tab${isCitywide(d) ? ' district-tab--citywide' : ''}${d === currentDistrict ? ' is-active' : ''}"
-                role="tab"
+                role="tab" id="district-${d}" aria-controls="district-panel"
+                tabindex="${d === currentDistrict ? 0 : -1}"
                 aria-selected="${d === currentDistrict}"
                 data-district="${d}">
           <span class="district-tab__dot"></span>
@@ -243,7 +244,7 @@ const INTERVENTION_COLUMNS = [
   { header: 'Started', cls: 'start', has: i => i.start_date, cell: i => formatDate(i.start_date) },
   { header: 'Submitted by', cls: 'submitted', always: true, cell: i => esc(i.person_submitted || '—') },
   { header: 'Last edited', cls: 'edited', always: true, cell: i => formatDate(i.last_edited) },
-  { header: '', cls: 'actions', always: true, cell: renderActions },
+  { header: 'Actions', cls: 'actions', always: true, cell: renderActions },
 ];
 
 function renderLeverBadges(levers, targetKr) {
@@ -463,7 +464,7 @@ function renderInterventions(container) {
   const cols = INTERVENTION_COLUMNS.filter(c => c.always || rows.some(r => c.has(r)));
 
   // A second source may arrive while a saved row is being edited. Keep the draft and its listeners.
-  const draft = list.querySelector('.intervention-editor');
+  const draft = editingId && list.querySelector(`.intervention-editor[data-id="${CSS.escape(editingId)}"]`);
   const focused = draft?.contains(document.activeElement) ? document.activeElement : null;
   list.innerHTML = `
     <div class="intervention-table-wrap">
@@ -509,25 +510,37 @@ function renderOKRs(container) {
 function render(container) {
   container.innerHTML = `
     ${renderDistrictTabs()}
-    <section class="section-okrs"></section>
-    <div class="section-divider"></div>
-    <section class="section-interventions">
-      <h2 class="section-label">Interventions</h2>
-      ${interventionScope()}
-      <p class="intervention-notice" role="status"></p>
-      <div class="intervention-list"></div>
-    </section>
+    <div id="district-panel" role="tabpanel" aria-labelledby="district-${currentDistrict}">
+      <section class="section-okrs"></section>
+      <div class="section-divider"></div>
+      <section class="section-interventions">
+        <h2 class="section-label">Interventions</h2>
+        ${interventionScope()}
+        <p class="intervention-notice" role="status"></p>
+        <div class="intervention-list"></div>
+      </section>
+    </div>
   `;
   renderOKRs(container);
   renderInterventions(container);
   container.removeAttribute('aria-busy');   // real content is in; drop the skeleton's busy flag
   updateAddLink();
 
-  container.querySelectorAll('.district-tab').forEach(btn => {
+  const tabs = container.querySelectorAll('.district-tab');
+  tabs.forEach((btn, i) => {
+    btn.addEventListener('keydown', e => {
+      const index = { ArrowLeft: (i + tabs.length - 1) % tabs.length, ArrowRight: (i + 1) % tabs.length,
+        Home: 0, End: tabs.length - 1 }[e.key];
+      if (index == null || e.altKey || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      tabs[index].click();
+    });
     btn.addEventListener('click', () => {
+      if (btn.dataset.district === currentDistrict) return;
       currentDistrict = btn.dataset.district;
       syncUrlHash();
       render(container);
+      container.querySelector('.district-tab.is-active').focus();
     });
   });
 }
@@ -546,12 +559,22 @@ function wireInterventions(container, list, draft) {
 
   // Enter inline edit mode for a row
   list.querySelectorAll('.action-edit').forEach(btn => {
-    btn.addEventListener('click', () => { editingId = btn.dataset.id; render(container); });
+    btn.addEventListener('click', () => {
+      editingId = btn.dataset.id;
+      renderInterventions(container);
+    });
   });
 
   // If a row is expanded into its editor, populate + wire it
   const editor = list.querySelector('.intervention-editor');
   if (editor && editor !== draft) wireEditor(container, editor);
+}
+
+function closeEditor(container, id) {
+  editingId = null;
+  renderInterventions(container);
+  const trigger = container.querySelector(`.action-edit[data-id="${CSS.escape(id)}"]`);
+  (trigger || container.querySelector('.district-tab.is-active')).focus();
 }
 
 // Populate + wire the inline editor for the currently-edited row.
@@ -561,7 +584,7 @@ async function wireEditor(container, editor) {
   if (!rec) { editingId = null; return; }
 
   // Wire actions first so Cancel/Archive/Restore work even before web components finish upgrading.
-  editor.querySelector('.editor-cancel')?.addEventListener('click', () => { editingId = null; render(container); });
+  editor.querySelector('.editor-cancel')?.addEventListener('click', () => closeEditor(container, id));
   editor.querySelector('.editor-save')?.addEventListener('click', () => saveEditor(container, editor, rec));
   editor.querySelector('.editor-archive')?.addEventListener('click', () => {
     if (!confirm(`Archive "${rec.intervention}"? It will be removed from this list.`)) return;
@@ -575,7 +598,9 @@ async function wireEditor(container, editor) {
   editor.querySelector('.editor-photos-btn')?.addEventListener('click', () => openPhotoWidget(id));
 
   await populateEditor(editor, rec);
-  editor.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const title = editor.querySelector('[data-ed="intervention"]');
+  await title.updateComplete;
+  if (editor.isConnected && document.activeElement === document.body) title.focus();
 }
 
 // Fill editor fields from a record. Awaits component upgrade so `.value` assignments stick.
@@ -647,8 +672,7 @@ async function saveEditor(container, editor, rec) {
     const { item } = await updateIntervention(id, data);
     const idx = savedInterventions.findIndex(s => s.id === id);
     if (idx >= 0) savedInterventions[idx] = item;
-    editingId = null;
-    render(container);
+    closeEditor(container, id);
   } catch (e) {
     saveBtn.loading = false; saveBtn.disabled = false;
     showErr('Could not save — ' + e.message);
@@ -661,8 +685,7 @@ async function mutateAndRefresh(container, id, fn, errMsg) {
     const { item } = await fn();
     const idx = savedInterventions.findIndex(s => s.id === id);
     if (idx >= 0) savedInterventions[idx] = item;
-    editingId = null;
-    render(container);
+    closeEditor(container, id);
   } catch (e) {
     alert(errMsg);
   }
@@ -866,7 +889,7 @@ async function init() {
 
     // Esc cancels inline edit mode, wherever focus is.
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && editingId) { editingId = null; render(container); }
+      if (e.key === 'Escape' && editingId && !e.defaultPrevented) closeEditor(container, editingId);
     });
 
     // Photo widget pings back after every upload/delete. Refresh the cached record, and — if that

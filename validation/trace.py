@@ -5,6 +5,7 @@ Usage: python3 validation/trace.py <drug|unhoused|theft> [metric]
 Nightly comparisons retain settlement buffers. Weekly refresh uses --fresh for exact counts.
 """
 from collections import Counter
+from datetime import datetime, timezone
 import urllib.parse
 import json
 import os
@@ -49,6 +50,37 @@ def live_monthly(query_url):
     return out
 
 
+def verified_additions(metric, candidates):
+    """Recheck all disputed months for one Theft measure in one aggregate query.
+
+    Count distinct IDs in the full and pre-extract populations. A new offense
+    row on an existing ID cannot explain a higher report count.
+    """
+    if not metric.get('retrieved') or metric['count'] != 'count(distinct incident_id)':
+        return set()
+    retrieved = datetime.fromisoformat(metric['retrieved'])
+    if retrieved.tzinfo is None:
+        raise ValueError('Snapshot time has no time zone')
+    cutoff = retrieved.astimezone(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    date, count = metric['date'], metric['count']
+    sql = (f"SELECT date_trunc_ym({date}) AS month, {count} AS reports, "
+           f"{count} FILTER (WHERE :created_at <= '{cutoff}') AS prior, "
+           f"{count} FILTER (WHERE :updated_at <= '{cutoff}') AS unchanged "
+           f"WHERE ({metric['where']}) AND {date} >= '{min(candidates)}-01' AND {date} < '{metric['end']}' "
+           f"GROUP BY month ORDER BY month")
+    url = f"https://data.sf.gov/resource/{metric['dataset']}.json?" + urllib.parse.urlencode({'$query': sql})
+    verified = set()
+    for row in fetch_json(url):
+        month = row['month'][:7]
+        if month in candidates:
+            baked, live = candidates[month]
+            # A replacement upload, edits to older reports or a moving live
+            # total cannot establish a clean addition since the snapshot.
+            if int(row['prior']) == int(row['unchanged']) == baked and int(row['reports']) == live:
+                verified.add(month)
+    return verified
+
+
 def trace_signal(dash, key, agg, prov, metric, fresh):
     sig = prov['signals'].get(key, {})
     ceiling = agg['latest_complete_month']
@@ -82,34 +114,49 @@ def trace_signal(dash, key, agg, prov, metric, fresh):
     for row in metric['history']:
         expected[row[0][:7]] += sum(row[1:11]) + sum(row[12].values())
     months = sorted(set(live) | expected.keys())
-    series = [expected[m] for m in months]
     dsid = metric['dataset']
-    rows, additions, worst = [], [], 0.0
+    nightly_theft = not fresh and dash == 'theft' and dsid == 'wg3w-h783'
+    failures, candidates, singles = {}, {}, []
+    worst = 0.0
     for i, m in enumerate(months):
         if m > ceiling:
             continue                       # skip partial / unsettled tail
-        baked, src = series[i], live.get(m, 0)
+        baked, src = expected[m], live.get(m, 0)
         diff = src - baked
         pct = abs(diff) / src if src else (0.0 if baked == 0 else 1.0)
         # historic months should be exact; allow a hair on the most-recent settled month
         eff_tol = 0 if fresh else max(tol, RECENT_TAIL_TOLERANCE if i >= len(months) - 4 else 0.0)
         ok = pct <= eff_tol
         worst = max(worst, pct)
-        # An isolated addition to an older police snapshot is a diagnostic.
-        # Keep the normal gate for removals and larger shifts. Never relax --fresh.
-        if not fresh and dash == 'theft' and dsid == 'wg3w-h783' and diff == 1 and baked > 0:
-            additions.append(f"{m} ({baked} → {src})")
+        # Keep the existing single-report warning. Larger out-of-tolerance
+        # additions must reconcile against the extract time before downgrading.
+        if nightly_theft and diff == 1 and baked > 0:
+            singles.append(f"{m} ({baked} → {src})")
         elif not ok:
-            rows.append(f"    {m}: baked {baked} vs source {src}  (Δ {diff:+d}, {pct*100:.1f}%)")
+            failures[m] = f"    {m}: baked {baked} vs source {src}  (Δ {diff:+d}, {pct*100:.1f}%)"
+            if nightly_theft and diff > 1 and baked > 0:
+                candidates[m] = (baked, src)
 
     n = sum(1 for m in months if m <= ceiling)
-    if additions:
-        print(f"::warning::{key}: source now has one more report in " + ", ".join(additions))
-    if rows:
-        return ("fail", f"{key}: {len(rows)}/{n} months diverge (worst {worst*100:.1f}%) "
-                        f"[dataset {dsid}, ≤{ceiling}]\n" + "\n".join(rows))
-    if additions:
-        return ("revised", f"{key}: {len(additions)} of {n} months gained one report since the snapshot")
+    if singles:
+        print(f"::warning::{key}: source now has one more report in " + ", ".join(singles))
+    verified = set()
+    if candidates:
+        try:
+            verified = verified_additions(metric, candidates)
+        except Exception as e:
+            return 'error', f'{key}: could not verify source additions — {e}\n' + '\n'.join(failures.values())
+        for m in sorted(verified):
+            del failures[m]
+            baked, src = candidates[m]
+            print(f"::warning::{key}: {m} gained {src-baked} reports since the snapshot "
+                  f"({baked} → {src}). Earlier counts verified against DataSF timestamps.")
+    if failures:
+        return ("fail", f"{key}: {len(failures)}/{n} months diverge (worst {worst*100:.1f}%) "
+                        f"[dataset {dsid}, ≤{ceiling}]\n" + "\n".join(failures.values()))
+    revised = len(singles) + len(verified)
+    if revised:
+        return ("revised", f"{key}: {revised} of {n} months gained reports since the snapshot")
     return ("ok", f"{key}: {n} months reconcile (worst Δ {worst*100:.2f}%) "
                   f"[dataset {dsid}, ≤{ceiling}]")
 

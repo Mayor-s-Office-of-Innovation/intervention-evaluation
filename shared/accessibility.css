@@ -1,0 +1,83 @@
+/* Native controls need a cue separate from the selected state. */
+:where(a, button, summary, input, select, textarea):focus-visible {
+  outline: 3px solid var(--c-blue, currentColor);
+  outline-offset: 2px;
+}
+.theme-toggle:focus-visible { opacity: 1; }
+.scard:focus-visible, #sf311-tilt:focus-visible {
+  outline: 3px solid var(--c-blue);
+  outline-offset: 3px;
+}
+.leaflet-container .leaflet-control-attribution { background: #fff; color: #1f2937; }
+.leaflet-container .leaflet-control-attribution a { color: #1547ae; text-decoration: underline; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .theme-toggle, .tool-card, .okr-card, .tool-card__arrow, .okr-card__arrow,
+  .district-tab, .scard, .ra-bar { transition: none; }
+  .theme-toggle:hover, .tool-card:hover, .okr-card:hover,
+  .tool-card:hover .tool-card__arrow, .okr-card:hover .okr-card__arrow { transform: none; }
+  .search-marker__pin { animation: none; }
+}
+
+/* Keep the 24 touch targets on a single axis when they fit. On small cards,
+   label individual hours and break at noon or six-hour boundaries. */
+.ra-hours { container-type: inline-size; }
+@container (width < 624px) {
+  .ra-hours__bars {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    height: auto;
+    row-gap: 1.8rem;
+    margin-bottom: 1.6rem;
+  }
+  .ra-hours__axis { display: none; }
+  .ra-bar { position: relative; height: 3rem; color: var(--text); background: var(--bg); }
+  .ra-bar::after {
+    content: attr(data-label);
+    position: absolute;
+    inset: 100% 0 auto;
+    font-size: .75rem;
+    line-height: 1.8;
+  }
+  .ra-bar--off { opacity: 1; }
+  .ra-bar--off .ra-bar__fill { opacity: .3; }
+  .ra-bar[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--c-blue); }
+}
+@container (width < 384px) {
+  .ra-hours__bars { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+.leaflet-container:focus-visible, .leaflet-marker-icon:focus-visible, .leaflet-popup-content:focus-visible {
+  outline: 3px solid var(--c-blue, #1d4ed8);
+  outline-offset: 2px;
+}
+.leaflet-container .leaflet-control-zoom a {
+  font-size: 1.375rem;
+  width: 1.875rem;
+  height: 1.875rem;
+  line-height: 1.875rem;
+}
+.monthly-data { margin-block: .75rem; font-size: .875rem; }
+.monthly-data summary { cursor: pointer; font-weight: 600; }
+.monthly-scroll { overflow: auto; max-height: 22rem; margin-top: .5rem; }
+.monthly-data table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.monthly-data caption { padding: .5rem; text-align: left; }
+.monthly-data :is(th, td) {
+  padding: .45rem;
+  text-align: right;
+  border-bottom: 1px solid var(--c-line, #94a3b8);
+}
+.monthly-data th:first-child { text-align: left; }
+.monthly-data thead { position: sticky; top: 0; background: var(--surface, var(--wa-color-surface-default)); }
+.hotspot-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .75rem; font-size: .875rem; }
+.hotspot-picker select { flex: 1 1 18rem; min-width: 0; }
+.hotspot-picker :is(select, button) {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  padding: .45rem;
+  border-radius: .4rem;
+}
+.hotspot-picker button { cursor: pointer; font-weight: 600; }

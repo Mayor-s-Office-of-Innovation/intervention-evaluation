@@ -3,7 +3,7 @@ import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import { defaultConfig, desktopConfig, navigation, generateReport } from 'lighthouse';
 import puppeteer from 'puppeteer-core';
 import { evaluateLighthouse } from './a11y/lighthouse-results.mjs';
@@ -80,9 +80,15 @@ async function rampPage(browser, name, colorScheme) {
     });
     const tab = await context.newPage();
     await load(tab, name);
-    const nav = tab.locator(ramp.PRIMARY_NAV_SELECTOR).first();
-    snapshots.push({ path: name, cell: colorScheme, title: await tab.title(),
-      nav: await nav.count() ? await nav.ariaSnapshot() : null });
+    // Older pinned releases expose the selector only. Use the runner's
+    // landmark ranking when testing a checkout that exports it.
+    let nav;
+    if (ramp.primaryNavigationSnapshot) nav = await ramp.primaryNavigationSnapshot(tab);
+    else {
+      const first = tab.locator(ramp.PRIMARY_NAV_SELECTOR).first();
+      nav = await first.count() ? await first.ariaSnapshot() : null;
+    }
+    snapshots.push({ path: name, cell: colorScheme, title: await tab.title(), nav });
     const label = name + '-' + colorScheme;
     const result = await ramp.runChecks(tab, { policy: 'wcag22-aa', bestPractice: 'warn' },
       { label, reducedMotion: true });
@@ -92,10 +98,43 @@ async function rampPage(browser, name, colorScheme) {
     // A hidden file input can disappear from both scanners' keyboard inventories.
     if (name === 'photos') {
       const choose = tab.getByRole('button', { name: /choose photos/i });
-      const picker = tab.locator('input[type=file]').or(choose);
-      const reachable = await picker.evaluateAll(nodes => nodes.some(el =>
-        el.tabIndex >= 0 && el.checkVisibility() && !el.matches(':disabled')));
-      report(label + '-picker', 'Choose photos', {}, reachable ? 'Focusable' : 'Review missing keyboard control');
+      await tab.locator('#caption').focus();
+      await tab.keyboard.press('Shift+Tab');
+      await expect(choose).toBeFocused();
+      for (const key of ['Enter', 'Space']) {
+        const [chooser] = await Promise.all([tab.waitForEvent('filechooser', { timeout: 5000 }), tab.keyboard.press(key)]);
+        await chooser.setFiles([]);
+        await expect(choose).toBeFocused();
+      }
+      report(label + '-picker', 'Choose photos', {}, 'Enter and Space opened the chooser');
+    }
+    if (name === 'hypothesis') {
+      // Chromium keeps focus on the same date input while moving through
+      // its fields. Check that Tab eventually reaches the next control.
+      await tab.locator('#in-district input.display-input').press('Tab');
+      await expect(tab.locator('#in-when input[type=date]')).toBeFocused();
+      const levers = tab.locator('#in-expect');
+      for (let i = 0; i < 6 && await tab.locator('#in-when:focus-within').count(); i++) {
+        await tab.keyboard.press('Tab');
+      }
+      await expect(levers.getByRole('combobox')).toBeFocused();
+      // The tag's remove icon is outside the Tab order. The same selection
+      // must be removable from the list without a pointer or a form submit.
+      await tab.keyboard.press('Space');
+      await expect(levers.getByRole('option', { selected: true })).toHaveCount(1);
+      await tab.keyboard.press('Enter');
+      await expect(levers).toHaveJSProperty('value', []);
+      await tab.keyboard.press('Escape');
+      report(label + '-levers', 'Date and lever selection', {}, 'Exited date and removed selection');
+    }
+    if (name === 'drug' || name === 'unhoused') {
+      const open = tab.locator('#open-hotspot');
+      await open.press('Enter');
+      await expect(tab.locator('#map .leaflet-popup-content')).toBeFocused();
+      await tab.keyboard.press('Escape');
+      await expect(open).toBeFocused();
+      await expect(tab.locator('#map .leaflet-popup')).toHaveCount(0);
+      report(label + '-hotspot', 'Hotspot details', {}, 'Opened and returned focus');
     }
 
     // Check controls that are absent until a user takes action.
@@ -104,22 +143,34 @@ async function rampPage(browser, name, colorScheme) {
         const search = tab.locator('#stop-search');
         await search.fill('Turk Jones');
         await search.press('ArrowDown');
-        await tab.locator('#search-results [aria-selected=true]').waitFor();
+        await expect(search).toBeFocused();
+        await expect(search).toHaveAttribute('aria-expanded', 'true');
+        const active = tab.getByRole('option', { selected: true });
+        await expect(active).toBeVisible();
+        await expect(search).toHaveAttribute('aria-activedescendant', await active.getAttribute('id'));
       } else {
-        await tab.getByRole('tab', { name: 'Mission' }).press('Enter');
         const northern = tab.getByRole('tab', { name: 'Northern' });
-        await northern.press('Enter');
-        const districtFocused = await northern.evaluate(el => el === document.activeElement);
+        await northern.press('ArrowRight');
+        await expect(tab.getByRole('tab', { name: 'Central', selected: true })).toBeFocused();
+        await tab.keyboard.press('ArrowLeft');
+        await expect(northern).toBeFocused();
+        await expect(tab.getByRole('tablist').locator('[tabindex="0"]')).toHaveCount(1);
         await tab.locator('.action-edit[data-id=sample]').press('Enter');
-        await tab.locator('.intervention-editor wa-input:defined').first().waitFor();
-        const editorFocused = await tab.locator('.intervention-editor:focus-within').count();
-        const lost = [!districtFocused && 'district change', !editorFocused && 'open editor'].filter(Boolean);
-        report(label + '-focus', 'Keyboard focus', {}, lost.length ? 'Review ' + lost.join(', ') : 'Preserved');
+        await expect(tab.locator('.intervention-editor [data-ed=intervention] input')).toBeFocused();
       }
       const state = label + (name === 'stops' ? '-suggestions' : '-editor');
       const { findings } = await ramp.axeScan(tab);
       await save(state, findings);
       advisory(state, findings);
+      await tab.keyboard.press('Escape');
+      if (name === 'home') {
+        await expect(tab.locator('.action-edit[data-id=sample]')).toBeFocused();
+      } else {
+        await expect(tab.locator('#stop-search')).toHaveAttribute('aria-expanded', 'false');
+        await expect(tab.locator('#stop-search')).not.toHaveAttribute('aria-activedescendant');
+        await expect(tab.locator('#search-results')).toBeHidden();
+      }
+      report(label + '-focus', 'Keyboard interaction', {}, 'Passed');
     }
   } finally {
     await context.close();

@@ -306,7 +306,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
       const c = byHour[h], avg = c / weeks;
       const label = `${hourLabel(h)} — ${c} ${units(sig, c)} (avg ${avg.toFixed(1)}/wk)`;
       bars.push(
-        `<button type="button" class="ra-bar" data-hour="${h}" title="${label}" aria-label="${label}">` +
+        `<button type="button" class="ra-bar" data-label="${hourLabel(h)}" data-hour="${h}" title="${label}" aria-label="${label}">` +
         (c ? `<span class="ra-bar__fill" style="height:${Math.round((c / max) * 100)}%"></span>` : '') +
         '</button>'
       );
@@ -459,7 +459,7 @@ export function initRecentActivity({ geography, districtName, districtFeature, s
     // = the baked SF corner index, gated to this district so a hit outside it is rejected, not panned to.
     const inDistrict = (lat, lng) => inFeature(lng, lat);
     wireSearchBox({
-      container: el.search,
+      container: el.search, landmark: 'Most recent activity',
       placeholder: 'e.g. 16th & Mission',
       onClear: clearSearchPin,
       onSearch: async (query, { setStatus }) => {

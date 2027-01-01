@@ -61,7 +61,7 @@ export function refreshSplitToggle() {
 export function wireSearch({ containerSel = '#map-search' } = {}) {
   wireSearchBox({
     containerSel,
-    label: 'Find cross streets',
+    label: 'Find cross streets', landmark: 'Hotspots',
     placeholder: 'e.g. 16th & Mission',
     onClear: () => clearSearchResult(),
     onSearch: async (query, { setStatus }) => {

@@ -143,7 +143,7 @@ function focusInfo() {
 
 function summaryCard(focusKey, label, series, accent) {
   const idx = lastIdx(), cur = series[idx];
-  return `<button class="scard ${focus === focusKey ? 'is-focused' : ''}" data-focus="${focusKey}" style="--accent:${accent}">
+  return `<button class="scard ${focus === focusKey ? 'is-focused' : ''}" aria-pressed="${focus === focusKey}" data-focus="${focusKey}" style="--accent:${accent}">
     <span class="scard__label">${label}</span>
     <span class="scard__num">${cur.toLocaleString()}<small>${prettyMonth(AGG.latest_complete_month)}</small></span>
     ${trendBadge(series, AGG.months, idx)}
@@ -164,8 +164,12 @@ function renderSummary() {
   $('#summary-cards').innerHTML =
     summaryCard('encampment', '311 encampment and unhoused reports', seriesFor('encampment', active), 'var(--c-red)') +
     summaryCard('cfs_presence', AGG.groups.cfs_presence.label, groupSeries('cfs_presence', active), 'var(--c-orange)');
-  $('#summary-cards').querySelectorAll('.scard').forEach(b =>
-    b.onclick = () => setFocus(b.dataset.focus));
+  $('#summary-cards').querySelectorAll('.scard').forEach(b => {
+    b.onclick = () => {
+      setFocus(b.dataset.focus);
+      $('#summary-cards .scard.is-focused')?.focus({ preventScroll: true });
+    };
+  });
   updateEncBreakdown();
 }
 
@@ -221,6 +225,7 @@ function renderFocusChart() {
   const shares = citywide && districtShares(months, series, city, lastIdx());
   chartCoverage($('#chart-note'), locations, chartKey(), active, periods, todFilter, fi.label, citywide, shares);
   renderChart($('#chart'), {
+    table: $('#monthly-counts'),
     months, values: series, partialIdx,
     overlays: {
       trend: trailing12Line(series),
@@ -365,7 +370,9 @@ async function renderMap() {
       <span class="legend-blurb">${m.blurb}</span>
     </button>`).join('');
   $('#map-legend').querySelectorAll('.legend-item').forEach(b =>
-    b.onclick = () => { const c = b.dataset.cat; visibleCats.has(c) ? visibleCats.delete(c) : visibleCats.add(c); renderMap(); });
+    b.onclick = () => { const c = b.dataset.cat; visibleCats.has(c) ? visibleCats.delete(c) : visibleCats.add(c); renderMap();
+      $(`#map-legend [data-cat="${c}"]`).focus({ preventScroll: true });
+    });
   $('#map-note').innerHTML = hotspotNote(periods, mapSignal, knobs.hot, isCitywide(active) ? null : dm[active]);
 
   if (pendingRestore) {

@@ -5,10 +5,10 @@
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
 
-  --c-blue:   #3b82f6;
+  --c-blue:   #1d4ed8;
   --c-green:  #22c55e;
   --c-slate:  #1f2937;
-  --c-gray:   #6b7280;
+  --c-gray:   #535e70;
   --c-line:   #e5e7eb;
 
   --bg:       #f4f4f6;
@@ -20,10 +20,11 @@
   --shadow:   0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.10);
   --shadow-lift: 0 4px 10px rgba(16,24,40,.10), 0 12px 24px rgba(16,24,40,.10);
 
-  --wa-color-brand-fill-loud: var(--c-blue);
+  --wa-color-brand-fill-loud: #1d4ed8;
   --wa-color-brand-fill-normal: var(--c-blue);
 }
 html.wa-dark {
+  --c-blue: #93c5fd;
   --text: #e2e8f0; --muted: #94a3b8; --c-gray: #94a3b8; --c-line: #334155;
   --bg: #0f172a; --surface: #1e293b;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.5);
@@ -39,7 +40,7 @@ a { color: var(--c-blue); }
 /* ───────────── Header ───────────── */
 .app-header { background: var(--c-slate); color: #fff; padding: 2.25rem 0; }
 .app-header__inner { max-width: 1040px; margin: 0 auto; padding-inline: 1.25rem; }
-.app-header__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 600; color: var(--c-blue); }
+.app-header__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 600; color: #93c5fd; }
 .app-header h1 { margin: .35rem 0 .35rem; font-size: 1.75rem; font-weight: 700; }
 .app-header__sub { margin: 0; color: #cbd5e1; max-width: 72ch; }
 
@@ -194,7 +195,7 @@ html.wa-dark .kr-ticker--bad {
 .okr-kr-label { text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; font-weight: 700; color: var(--muted); margin: 0 0 .5rem; }
 .okr-krs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .45rem; }
 .okr-kr { display: flex; align-items: baseline; gap: .55rem; color: var(--text); font-size: .92rem; }
-.okr-kr__dir { flex: none; width: 1.3rem; height: 1.3rem; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .82rem; line-height: 1; color: #fff; background: var(--c-green); }
+.okr-kr__dir { flex: none; width: 1.3rem; height: 1.3rem; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .82rem; line-height: 1; color: #fff; background: #137140; }
 .okr-kr__text strong { font-weight: 700; }
 
 /* ───────────── Loading skeletons ─────────────
@@ -295,7 +296,7 @@ html.wa-dark .skeleton::after {
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
-  transition: all .15s ease;
+  transition: background-color .15s, border-color .15s, color .15s;
 }
 .district-tab:hover {
   border-color: var(--c-blue);
@@ -351,7 +352,7 @@ html.wa-dark .district-tab.is-active {
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
-  transition: all .15s ease;
+  transition: background-color .15s, border-color .15s, color .15s;
 }
 .content-tab:hover {
   color: var(--text);
@@ -446,7 +447,7 @@ html.wa-dark .intervention-row:hover td {
   padding: 2px 4px;
   border-radius: 999px;
   color: #fff;
-  background: var(--c-blue, #2563eb);
+  background: #1d4ed8;
   box-shadow: 0 0 0 1.5px var(--card-bg, #fff);
 }
 
@@ -561,10 +562,10 @@ html.wa-dark .stale-flag {
   padding: .25rem .5rem;
   border-radius: 4px;
   border: 1px solid var(--c-blue);
-  transition: all .15s ease;
+  transition: background-color .15s, border-color .15s, color .15s;
 }
 .eval-link:hover {
-  background: var(--c-blue);
+  background: #1d4ed8;
   color: #fff;
 }
 
@@ -624,7 +625,7 @@ html.wa-dark .stale-flag {
   border: 1px solid currentColor;
   background: transparent;
   cursor: pointer;
-  transition: all .15s ease;
+  transition: background-color .15s, border-color .15s, color .15s;
 }
 .action-close {
   color: #b45309;
@@ -719,6 +720,7 @@ html.wa-dark .editor-photos-btn:hover { background: #1e3a5f; }
 .editor-restore:hover { background: #dbeafe; }
 .editor-cancel { color: var(--muted); }
 .editor-cancel:hover { background: var(--c-line); }
+html.wa-dark .editor-archive { color: #fcd34d; }
 html.wa-dark .editor-archive:hover { background: #451a03; }
 html.wa-dark .editor-restore:hover { background: #1e3a5f; }
 html.wa-dark .editor-cancel:hover { background: rgba(255, 255, 255, .08); }

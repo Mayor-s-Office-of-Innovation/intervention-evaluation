@@ -38,6 +38,13 @@ The [weekly workflow](../.github/workflows/refresh-data.yml) runs on Mondays and
 3. Check [Muni stop](../stops/README.md) coverage, routes and ridership. Keep private inputs and raw build caches out of the pull request.
 4. Resolve unexplained differences before merging. The [nightly check](../.github/workflows/trace.yml) also monitors later changes at DataSF.
 
+For a Theft month with existing reports, the nightly check warns on a single addition.
+If a larger increase exceeds the usual tolerance, the check uses [DataSF row timestamps](https://dev.socrata.com/docs/system-fields.html)
+to verify that the distinct counts for rows created and last updated by the extract time
+both match the snapshot. The live count must also repeat. A match produces a warning.
+Unexplained differences outside tolerance still fail. A fresh build requires exact counts
+for every complete month.
+
 ## Rebuild locally
 
 Follow the refresh instructions for [Drug Activity](../drug/README.md#refresh-the-data), [Unhoused](../unhoused/README.md#refresh-the-data), [Theft](../theft/README.md#refresh-the-data) or [Muni stops](../stops/README.md#refresh-the-data). For a full refresh, run the checks above and the following commands with all three district build caches present.

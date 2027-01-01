@@ -131,7 +131,7 @@ function focusInfo() {
 function summaryCard(key, label, accent) {
   const idx = evalIdx(key), series = seriesFor(key, active), cur = series[idx];
   const arrow = sig(key).goal === 'up' ? '↑ want up' : '↓ want down';
-  return `<button class="scard ${focus === key ? 'is-focused' : ''}" data-focus="${key}" style="--accent:${accent}">
+  return `<button class="scard ${focus === key ? 'is-focused' : ''}" aria-pressed="${focus === key}" data-focus="${key}" style="--accent:${accent}">
     <span class="scard__label">${label} <small class="scard__goal">${arrow}</small></span>
     <span class="scard__num">${cur.toLocaleString()}<small>${prettyMonth(AGG.months[idx])}</small></span>
     ${trendBadge(series, AGG.months, idx, sig(key).goal === 'up')}
@@ -154,7 +154,12 @@ function renderSummary() {
   $('#summary-cards').innerHTML =
     summaryCard('cfs_drug', sig('cfs_drug').label, 'var(--c-orange, #e08a3c)') +
     summaryCard('dealer_arrests', 'Dealer arrests', 'var(--c-green, #2e9e6b)');
-  $('#summary-cards').querySelectorAll('.scard').forEach(b => b.onclick = () => setFocus(b.dataset.focus));
+  $('#summary-cards').querySelectorAll('.scard').forEach(b => {
+    b.onclick = () => {
+      setFocus(b.dataset.focus);
+      $('#summary-cards .scard.is-focused')?.focus({ preventScroll: true });
+    };
+  });
 }
 
 // ── citywide context card (above the chart) ──
@@ -188,6 +193,7 @@ function renderFocusChart() {
   chartCoverage($('#chart-note'), locations, key, active, periods, todFilter, fi.label, citywide, shares);
   const unsettledFromIdx = sig(fi.key).settles ? monthIndex(AGG, AGG.latest_settled_month) + 1 : undefined;
   renderChart($('#chart'), {
+    table: $('#monthly-counts'),
     months, values: series, partialIdx, unsettledFromIdx,
     overlays: {
       trend: trailing12Line(series),
@@ -309,7 +315,9 @@ async function renderMap() {
       <span class="legend-blurb">${m.blurb}</span>
     </button>`).join('');
   $('#map-legend').querySelectorAll('.legend-item').forEach(b =>
-    b.onclick = () => { const c = b.dataset.cat; visibleCats.has(c) ? visibleCats.delete(c) : visibleCats.add(c); renderMap(); });
+    b.onclick = () => { const c = b.dataset.cat; visibleCats.has(c) ? visibleCats.delete(c) : visibleCats.add(c); renderMap();
+      $(`#map-legend [data-cat="${c}"]`).focus({ preventScroll: true });
+    });
   $('#map-note').innerHTML = hotspotNote(periods, mapSignal, knobs.hot, isCitywide(active) ? null : dm[active]);
 
   if (pendingRestore) {

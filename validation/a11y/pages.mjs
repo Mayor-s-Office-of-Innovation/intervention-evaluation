@@ -8,7 +8,7 @@ export const pages = {
   theft: '#cards wa-card:defined .chart-host svg',
   stops: '#citywide-table tbody tr',
   hypothesis: '#picker-map.leaflet-container',
-  'okr-map': '#draft-col .node',
+  'response-times': '#lines tr',
   photos: '#list .ph',
 };
 
@@ -68,7 +68,7 @@ export async function load(tab, name) {
   if (name === 'home') await wait('#coverage-metrics[data-district]');
   if (name === 'hypothesis') await wait('#run-btn:defined');
   if (name === 'drug' || name === 'unhoused') await wait('#chart > svg');
-  if (name !== 'okr-map' && name !== 'photos') {
+  if (name !== 'response-times' && name !== 'photos') {
     await wait('wa-icon:defined, wa-card:defined');
     if (!await tab.evaluate(() => [...document.styleSheets].some(s => s.href?.endsWith('/webawesome.css')))) {
       throw Error('Web Awesome stylesheet failed to load');

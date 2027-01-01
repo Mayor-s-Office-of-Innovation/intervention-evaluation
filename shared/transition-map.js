@@ -109,6 +109,26 @@ function ensureMap(el) {
   map = L.map(el, { scrollWheelZoom: true }).setView([37.785, -122.42], 13);
   tile = L.tileLayer(isDark() ? TILE_DARK : TILE_LIGHT, TILE_OPTS).addTo(map);
   cellLayer = L.layerGroup().addTo(map);
+  const picker = document.getElementById('hotspot-list');
+  const open = document.getElementById('open-hotspot');
+  open.addEventListener('click', () => {
+    if (!focusCellById(picker.value)) return;
+    const marker = cellMarkers.get(picker.value);
+    const popup = marker.getPopup().getElement();
+    const content = popup.querySelector('.leaflet-popup-content');
+    content.tabIndex = -1;
+    content.setAttribute('role', 'region');
+    content.setAttribute('aria-label', picker.selectedOptions[0].text);
+    content.focus();
+    popup.onkeydown = event => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      marker.closePopup();
+    };
+    marker.once('popupclose', () => {
+      if (popup.contains(document.activeElement) || document.activeElement === document.body) open.focus();
+    });
+  });
   map.on('moveend', emitState);   // while a cell is pinned, keep its zoom/center fresh in the URL
   window.__map = map;   // exposed for e2e tests to drive zoom/center deterministically
   window.addEventListener('themechange', () => {
@@ -146,7 +166,7 @@ export function queueRestore(cellId) { pendingCellId = cellId || null; }
 export function restoreMapView({ center, zoom, cell }) {
   // renderCells opens matching pins (including legacy IDs) before this runs.
   if (!map || (cell && !selectedCellId)) return;
-  map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'center' });
+  map.getContainer().scrollIntoView({ block: 'center' });
   map.setView([center.lat, center.lng], zoom);
 }
 
@@ -192,6 +212,7 @@ export function renderCells(cells, districtName, visible, periods, showCompariso
   cellMarkers.clear();
   clearSearchResult();   // drop any stale search pin on district/window change (fixes lingering marker)
   const counts = { persistent: 0, cooled: 0, emerged: 0 };
+  const options = [];
   const cw = isCitywide(districtName);   // Citywide renders every cell, not just one district's
   for (const c of cells) {
     if (!cw && c.district !== districtName) continue;
@@ -201,12 +222,16 @@ export function renderCells(cells, districtName, visible, periods, showCompariso
     const r = 5 + Math.sqrt(Math.min(DOT_SIZE_CAP, c.total));
     // The grid key includes the district. Honor old centroid links too.
     const cellId = c.grid;
+    const location = c.name || `${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}`;
+    const label = `${location} · ${titleCase(c.district)} · ${meta.label} · ${c.total} ${c.total === 1 ? 'report' : 'reports'}`;
+    options.push(new Option(label, cellId));
     let cm;
     if (splitView && c.nightPct != null) {
       // Day/Night pie via a divIcon conic-gradient: sized by volume, split by real day/night share.
       const size = Math.round(r * 2);
       const nightPct = Math.round(c.nightPct);
       cm = L.marker([c.lat, c.lng], {
+        title: label,
         icon: L.divIcon({
           className: 'split-marker',
           html: `<span class="split-marker__pie" style="width:${size}px;height:${size}px;` +
@@ -266,6 +291,12 @@ export function renderCells(cells, districtName, visible, periods, showCompariso
     cellMarkers.set(cellId, cm);   // registry for cross-street search to open this hotspot
     if (cellId === restore || `${c.lat.toFixed(4)}_${c.lng.toFixed(4)}` === restore) cm.openPopup();   // deep-link target
   }
+  const picker = document.getElementById('hotspot-list');
+  const previous = selectedCellId || picker.value;
+  picker.replaceChildren(...options.sort((a, b) => a.text.localeCompare(b.text)));
+  if (cellMarkers.has(previous)) picker.value = previous;
+  if (!options.length) picker.add(new Option('No matching hotspots', ''));
+  picker.disabled = document.getElementById('open-hotspot').disabled = !options.length;
   return counts;
 }
 

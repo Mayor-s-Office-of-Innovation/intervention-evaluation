@@ -18,6 +18,15 @@ export async function expectCitywideLine(page, district, series, index, noun = '
   const count = n => `${fmt(n)} ${noun}${n === 1 ? '' : 's'}`;
   const chart = page.locator('wa-card:defined #chart');
   await expect(chart.locator('.chart-scale-note')).toContainText('highest monthly count');
+  const data = page.locator('.monthly-data summary');
+  await data.press('Enter');
+  const rows = page.locator('#monthly-counts tbody tr');
+  await expect(rows).toHaveCount(local.length);
+  const cells = rows.nth(index).locator('td');
+  await expect(cells.first()).toHaveText(fmt(local[index]));
+  await expect(cells.nth(1)).toHaveText(fmt(local[index - 12]));
+  await expect(cells.last()).toHaveText(fmt(city[index]));
+  await data.press('Space');
   const ends = await chart.evaluate((node, idx) => {
     const bar = node.querySelector(`rect[data-i="${idx}"]`);
     const lastX = Number(bar.getAttribute('x')) + Number(bar.getAttribute('width')) / 2;

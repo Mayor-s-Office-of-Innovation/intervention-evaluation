@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="../shared/map-search.css" />
   <link rel="stylesheet" href="../shared/locations.css">
   <link rel="stylesheet" href="../shared/report-changes.css">
+  <link rel="stylesheet" href="../shared/accessibility.css">
 </head>
 <body>
   <header class="app-header">
@@ -76,6 +77,12 @@
         <div class="scrubber__label" id="scrubber-label"></div>
       </div>
       <div id="chart" class="chart-host"></div>
+      <details class="monthly-data">
+        <summary>Monthly data</summary>
+        <div class="monthly-scroll" role="region" aria-label="Monthly counts" tabindex="0">
+          <table id="monthly-counts"></table>
+        </div>
+      </details>
       <small id="chart-hint" class="scrubber__hint">Drag across at least three complete months to set the hotspot map dates. Choose the comparison period on the map below.</small>
       <small id="chart-note" class="repro-note"></small>
     </wa-card>
@@ -98,6 +105,11 @@
         <span class="k"><span class="sw sw--day"></span>☀ Day 6am–8pm</span>
         <span class="k"><span class="sw sw--night"></span>☾ Night 8pm–6am</span>
         <span class="split-legend__note">The colors show the share of reports during the day and at night.</span>
+      </div>
+      <div class="hotspot-picker">
+        <label for="hotspot-list">Browse hotspots</label>
+        <select id="hotspot-list"></select>
+        <button id="open-hotspot" type="button">View on map</button>
       </div>
       <div id="map" class="events-map"></div>
       <small id="map-note" class="repro-note"></small>
