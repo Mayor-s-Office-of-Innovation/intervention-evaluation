@@ -98,11 +98,20 @@ async function rampPage(browser, name, colorScheme) {
     // A hidden file input can disappear from both scanners' keyboard inventories.
     if (name === 'photos') {
       const choose = tab.getByRole('button', { name: /choose photos/i });
+      // Keep Chromium's chooser interception enabled across both activations.
+      // Two one-shot listeners switch it off and back on between keystrokes.
+      const choosers = [];
+      tab.on('filechooser', chooser => choosers.push(chooser));
       await tab.locator('#caption').focus();
       await tab.keyboard.press('Shift+Tab');
       await expect(choose).toBeFocused();
       for (const key of ['Enter', 'Space']) {
-        const [chooser] = await Promise.all([tab.waitForEvent('filechooser', { timeout: 5000 }), tab.keyboard.press(key)]);
+        await tab.keyboard.press(key);
+        await expect.poll(() => choosers.length, {
+          message: `${label} · ${key} should open one photo chooser`, timeout: 5000,
+        }).toBe(1);
+        const chooser = choosers.shift();
+        expect(await chooser.element().getAttribute('id')).toBe('file');
         await chooser.setFiles([]);
         await expect(choose).toBeFocused();
       }
