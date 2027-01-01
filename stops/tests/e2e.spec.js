@@ -33,6 +33,23 @@ test('missing boardings stay distinct from a reported zero and annotated counts'
   await expect(fact).not.toHaveClass(/fact--na/);
 });
 
+test('a missing accessibility flag is distinct from both Yes and No', async ({ page }) => {
+  await stubMapillary(page);
+  const fact = page.locator('#stop-card .fact').filter({ hasText: 'Accessible' });
+  // Exercise each state even when the next stop inventory has no missing flags.
+  const flags = new Map([['8165', null], ['3522', false], ['7301', true]]);
+  await page.route('**/data/stops.json', async route => {
+    const data = await (await route.fetch()).json();
+    for (const stop of data.stops) if (flags.has(stop.id)) stop.accessible = flags.get(stop.id);
+    await route.fulfill({ json: data });
+  });
+  for (const [id, label] of [['8165', 'Not available'], ['3522', 'No'], ['7301', 'Yes']]) {
+    await page.goto('/stops/?stop=' + id);
+    await expect(fact.locator('.fact__v')).toHaveText(label);
+    expect(await fact.evaluate(el => el.classList.contains('fact--na'))).toBe(flags.get(id) == null);
+  }
+});
+
 test('landing: map, concern table, citywide table render (no console errors)', async ({ page }) => {
   const errors = trackErrors(page);
   await stubMapillary(page);

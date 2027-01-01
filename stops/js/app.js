@@ -226,12 +226,25 @@ function wireSearch() {
   const inp = $('#stop-search'), list = $('#search-results');
   let sel = -1, hits = [];
   const render = () => {
-    list.innerHTML = hits.map((s, i) => `<li role="option" data-id="${s.id}" aria-selected="${i === sel}">
+    list.innerHTML = hits.map((s, i) => `<li role="option" id="stop-option-${i}" data-id="${s.id}" aria-selected="${i === sel}">
       <span class="rid">${s.code}</span><span>${esc(s.name)}</span>
       <span class="rtag">${s.shelter ? 'shelter' : ''}${pinned.has(s.id) ? ' · on list' : ''}${s.routes.length ? ' · ' + esc(s.routes.join(' ')) : ''}</span></li>`).join('');
     list.hidden = !hits.length;
+    inp.setAttribute('aria-expanded', String(!list.hidden));
+    highlight(-1);
   };
-  inp.addEventListener('input', () => {
+  function highlight(index) {
+    sel = index;
+    list.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false');
+    const option = list.children[sel];
+    if (!option) return inp.removeAttribute('aria-activedescendant');
+    option.setAttribute('aria-selected', 'true');
+    inp.setAttribute('aria-activedescendant', option.id);
+    option.scrollIntoView({ block: 'nearest' });
+  }
+  function close() { hits = []; render(); }
+  inp.addEventListener('input', findMatches);
+  function findMatches() {
     const q = inp.value.trim(); sel = -1;
     if (!q) { hits = []; render(); return; }
     if (/^\d{4,5}$/.test(q)) {
@@ -246,16 +259,21 @@ function wireSearch() {
       }).filter(Boolean).sort((a, b) => b[0] - a[0]).slice(0, 12).map(x => x[1]);
     }
     render();
-  });
+  }
   inp.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown') { sel = Math.min(hits.length - 1, sel + 1); render(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); render(); e.preventDefault(); }
-    else if (e.key === 'Enter' && hits.length) { pick(hits[Math.max(0, sel)].id); }
-    else if (e.key === 'Escape') { list.hidden = true; }
+    if (list.hidden && ['ArrowDown', 'ArrowUp'].includes(e.key)) findMatches();
+    if (!hits.length) return;
+    if (e.key === 'ArrowDown') highlight(Math.min(hits.length - 1, sel + 1));
+    else if (e.key === 'ArrowUp') highlight(sel < 0 ? hits.length - 1 : Math.max(0, sel - 1));
+    else if (e.key === 'Enter') pick(hits[Math.max(0, sel)].id);
+    else if (e.key === 'Escape') close();
+    else return;
+    e.preventDefault();
   });
+  inp.addEventListener('blur', close);
+  list.addEventListener('mousedown', e => e.preventDefault()); // Keep focus through the option click.
   list.addEventListener('click', e => { const li = e.target.closest('li'); if (li) pick(li.dataset.id); });
-  document.addEventListener('click', e => { if (!e.target.closest('.finder')) list.hidden = true; });
-  function pick(id) { list.hidden = true; inp.value = ''; showStop(id, { pan: true }); }
+  function pick(id) { close(); inp.value = ''; showStop(id, { pan: true }); }
 }
 
 // ── stop card ──
@@ -346,7 +364,7 @@ async function showStop(id, { pan = true, push = true } = {}) {
     <div class="facts">
       <div class="fact"><div class="fact__k">Routes</div><div class="fact__v">${s.routes.length ? esc(s.routes.join(' · ')) : '—'}</div>${s.in_gtfs ? '' : '<div class="fact__s">not in current GTFS</div>'}</div>
       <div class="fact ${boardings ? '' : 'fact--na'}"><div class="fact__k">Boardings / day</div><div class="fact__v">${boardings ? esc(boardings) : 'not available'}</div><div class="fact__s">${boardings ? 'Average daily, from the leadership list — no published source to link yet' : c ? 'The concern list gives no boarding count for this stop.' : 'only available for concern-list stops'}</div></div>
-      <div class="fact"><div class="fact__k">Accessible</div><div class="fact__v">${s.accessible ? 'Yes' : 'No'}</div><div class="fact__s">DataSF accessibility flag</div></div>
+      <div class="fact ${s.accessible == null ? 'fact--na' : ''}"><div class="fact__k">Accessible</div><div class="fact__v">${s.accessible == null ? 'Not available' : s.accessible ? 'Yes' : 'No'}</div><div class="fact__s">DataSF accessibility flag</div></div>
       <div class="fact"><div class="fact__k">Nearest alternative stop, by route</div>${alts ? `<ul class="alts">${alts}</ul>` : '<div class="fact__v fact--na">—</div>'}<div class="fact__s">straight-line; the walk is a little longer</div></div>
       ${CONCERN.detail ? `<div class="fact fact--na"><div class="fact__k">Contractor missed-servicing</div><div class="fact__v">${c?.missed_servicing_rank ? `rank ${esc(c.missed_servicing_rank)} (Jan–Jun)` : 'not available'}</div><div class="fact__s">per-stop monthly log requested from SFMTA</div></div>` : ''}
     </div>
@@ -369,7 +387,7 @@ async function showStop(id, { pan = true, push = true } = {}) {
     </div>`;
   card.querySelectorAll('a[data-stop]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showStop(a.dataset.stop, { pan: true }); }));
   card.querySelector('a[data-copy]').addEventListener('click', e => { e.preventDefault(); navigator.clipboard?.writeText(location.origin + location.pathname + `?stop=${id}`); e.target.textContent = 'Link copied'; });
-  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  card.scrollIntoView({ block: 'start' });
 }
 
 function sparkline(stop, nb, ring, key) {
@@ -518,7 +536,7 @@ function renderRanking(block, keys, dispatch) {
     ['#', (r, i) => i + 1, (r, i) => i],
     ...(dispatch ? [['Intersection', r => esc(r.name), r => r.name], ['Stops', stopLinks, r => r.members.length]]
       : [['Stop', stopLinks, r => r.name], ['Supervisor district', r => r.members[0].supe ? 'D' + r.members[0].supe : '—', r => +r.members[0].supe || 0]]),
-    ['12 mo', r => fmt(r.t12), r => r.t12, 'num'],
+    ['12 months', r => fmt(r.t12), r => r.t12, 'num'],
     ['Since 2023', r => fmt(r.all), r => r.all, 'num'],
     ['Months active', r => r.active, r => r.active, 'num'],
   ];
@@ -527,7 +545,7 @@ function renderRanking(block, keys, dispatch) {
 function sortableTable(tbl, cols, rows, defaultCol) {
   let sortCol = defaultCol, desc = true;
   // Keep the buttons mounted so keyboard focus stays on the column after a sort.
-  const labels = { '#': 'rank', '12 mo': 'count in the last 12 months', 'Since 2023': 'count since 2023' };
+  const labels = { '#': 'rank', '12 months': 'count in the last 12 months', 'Since 2023': 'count since 2023' };
   const label = i => labels[cols[i][0]] || cols[i][0];
   tbl.innerHTML = `<thead><tr>${cols.map((c, i) =>
     `<th scope="col" class="${c[3] || ''}"><button type="button" aria-label="Sort by ${esc(label(i))}">${esc(c[0])}<span aria-hidden="true"></span></button></th>`

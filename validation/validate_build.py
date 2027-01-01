@@ -88,7 +88,7 @@ def check_aggregates(dash, errs):
                     f"{sorted(js_districts())}")
     for sk, sig in agg.get("signals", {}).items():
         if not isinstance(sig, dict) or "series" not in sig:
-            continue   # non-standard aggregate schema (e.g. the hypothesis/okr-map tools) — out of scope
+            continue   # non-standard aggregate schema (e.g. the hypothesis tool) — out of scope
         series = sig["series"]
         for dist, val in series.items():
             if dist == "citywide":

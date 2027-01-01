@@ -17,8 +17,9 @@ const el = (name, attrs = {}) => {
  */
 export function drawChart(host, months, lines, opts = {}) {
   host.replaceChildren();
-  const W = host.clientWidth || 680, H = 240;
-  const m = { t: 18, r: 12, b: 26, l: 34 };
+  const scale = Math.max(1, parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);
+  const W = host.clientWidth || 680, H = 240 + 44 * (scale - 1);
+  const m = { t: 18 * scale, r: 12 * scale, b: 26 * scale, l: 34 * scale };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const n = months.length;
 
@@ -52,8 +53,10 @@ export function drawChart(host, months, lines, opts = {}) {
   });
 
   // x year labels (January of each year)
+  let lastLabel = -Infinity;
   months.forEach((ym, i) => {
-    if (ym.endsWith('-01')) {
+    if (ym.endsWith('-01') && x(i) - lastLabel >= 32 * scale) {
+      lastLabel = x(i);
       const t = el('text', { x: x(i), y: H - 8, 'text-anchor': 'middle', class: 'chart-axis' });
       t.textContent = ym.slice(0, 4);
       svg.appendChild(t);

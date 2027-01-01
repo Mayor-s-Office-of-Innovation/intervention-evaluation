@@ -63,6 +63,63 @@ test('category and priority work together, and the share link and CSV preserve f
   expect(csv.trim().split('\n')).toHaveLength(1+4+7*4);
 });
 
+test('both location notes preserve a shared comparison through reload and history',async ({page,context})=>{
+  await context.grantPermissions(['clipboard-write','clipboard-read']);
+  await page.selectOption('#kind','SUSPICIOUS PERSON');
+  await page.click('#priorities [value=all]');
+  await page.click('#group [value=month]');
+  await page.click('#share');
+  await expect(page.locator('#share')).toContainText('Copied');
+  const shared = await page.evaluate(()=>navigator.clipboard.readText());
+  const areas = page.locator('#areas');
+  const heading = page.locator('#coverage-title');
+  const original = await areas.innerText();
+  await page.goto('about:blank');
+  await page.goto(shared);
+  await expect(page.locator('#kind')).toHaveValue('SUSPICIOUS PERSON');
+  const note = page.getByRole('link',{name:'See types with over 20% missing',exact:true});
+  const destination = await note.evaluate(link=>link.href);
+  await note.click();
+  await expect(heading).toBeFocused();
+  await expect(page).toHaveURL(destination);
+  await page.reload();
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  expect(await areas.innerText()).toBe(original);
+  await expect(page.locator('#group [value=month]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#priorities [value=all]')).toHaveAttribute('aria-pressed','true');
+  await page.goBack();
+  await expect(page).toHaveURL(shared);
+  expect(await areas.innerText()).toBe(original);
+  await page.goForward();
+  await expect(heading).toBeFocused();
+
+  // The second link must use the current selection, even after edits.
+  await page.selectOption('#length','3');
+  await expect(page.locator('#lines tr')).toHaveCount(3);
+  await page.selectOption('#period','1');
+  await page.fill('#meters','500');
+  await expect(areas).toContainText('500 m radius');
+  const changed = await areas.innerText();
+  await page.click('#browse');
+  await page.locator('#directory-coverage').press('Enter');
+  await expect(page.locator('#directory')).toBeHidden();
+  await expect(heading).toBeFocused();
+  await page.reload();
+  await expect(heading).toBeFocused();
+  await expect(page.locator('#period')).toHaveValue('1');
+  await expect(page.locator('#length')).toHaveValue('3');
+  await expect(page.locator('#meters')).toHaveValue('500');
+  expect(await areas.innerText()).toBe(changed);
+});
+
+test('legacy location links still reach the coverage section and directory',async ({page})=>{
+  await page.goto('/response-times/#location-coverage');
+  await expect(page.locator('#coverage-title')).toBeFocused();
+  await page.goto('/response-times/#missing');
+  await expect(page.locator('#directory')).toBeVisible();
+});
+
 test('the prototype is labeled and the citywide coverage list stays independent of local filters',async ({page})=>{
   await expect(page.getByRole('note')).toContainText('Experimental prototype in user testing');
   await page.getByRole('link',{name:'See types with over 20% missing',exact:true}).click();

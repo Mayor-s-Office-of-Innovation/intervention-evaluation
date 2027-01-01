@@ -16,6 +16,7 @@
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="../shared/accessibility.css">
 </head>
 <body>
   <header class="app-header">
@@ -36,7 +37,8 @@
     <section class="finder" aria-label="Find a stop">
       <div class="finder__row">
         <label class="finder__label" for="stop-search">Find a stop</label>
-        <input id="stop-search" type="search" autocomplete="off" spellcheck="false"
+        <input id="stop-search" type="search" autocomplete="off" spellcheck="false" role="combobox"
+               aria-autocomplete="list" aria-controls="search-results" aria-expanded="false"
                placeholder="Stop ID (4 or 5 digits) or street names, e.g. Turk Jones" />
         <fieldset class="finder__colour" id="colour-by">
           <legend>Color dots by</legend>
@@ -46,7 +48,7 @@
           <label class="finder__pin"><input type="checkbox" id="streets-first" /><span class="street-sw"></span>Streets first</label>
         </div>
       </div>
-      <ul id="search-results" class="finder__results" hidden></ul>
+      <ul id="search-results" role="listbox" aria-label="Matching stops" class="finder__results" hidden></ul>
     </section>
 
     <section class="map-block" aria-label="Map of stops">

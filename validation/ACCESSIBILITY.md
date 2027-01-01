@@ -13,69 +13,56 @@ npm run test:a11y -- --tool lighthouse
 npm run test:a11y -- --tool ramp --rampDir ../ramp-check
 ```
 
-The first command matches the [pull request workflow](../.github/workflows/accessibility.yml). Use the other commands for focused checks. The last command uses an existing, installed local checkout. By default the lockfile pins [ramp-check at 8070f17](https://github.com/Mayor-s-Office-of-Innovation/ramp-check/tree/8070f17598a118c19392f9ce95fbb28238967db8). An experimental checkout can also have a different axe version.
+The first command matches the [pull request workflow](../.github/workflows/accessibility.yml). Use the other commands for focused checks. The last command uses an existing, installed local checkout. By default the lockfile pins [ramp-check at 455b72e](https://github.com/Mayor-s-Office-of-Innovation/ramp-check/tree/455b72e58d4a80ec73302e3dc202b788ddf4c501). An experimental checkout can also have a different axe version.
 
 - Read the GitHub job summary or `a11y-report/summary.md` locally. Single-tool runs write `lighthouse.md` or `ramp.md`. Each run updates only the requested pages. Check for incomplete rows before using older files in that folder.
 - Open the local Lighthouse HTML for a page, device and theme. In the matching JSON, `audits[rule].details.items` includes the failing nodes, including rules hidden in the HTML. In ramp-check JSON, look at the finding's target, message and evidence. Keep raw reports local because they can contain page content and URLs.
 - **Lighthouse** runs the entire accessibility category in mobile and desktop Chromium, in light and dark mode. Version 13.9.1 returns 67 automated checks plus 10 manual prompts per navigation. A rule can pass, fail or be inapplicable. [The score omits some checks](https://developer.chrome.com/docs/lighthouse/accessibility/scoring).
-- **ramp-check** uses WCAG 2.2 AA for triage. It runs axe, keyboard, reduced motion, 320 px reflow, text spacing, text resizing and reading level in both themes. A full run also compares page titles and navigation. Extra checks exercise the district picker, inline editor, stop suggestions and photo picker. Findings are advisory, including findings marked blocking inside ramp-check. Reproduce them before filing issues.
+- **ramp-check** uses WCAG 2.2 AA for triage. It runs axe, keyboard, reduced motion, 320 px reflow, text spacing, text resizing and reading level in both themes. A full run also compares page titles and navigation. Findings are advisory, including findings marked blocking inside ramp-check. Reproduce them before filing issues.
 
 ### What fails the pull request check
 
-A missing audit, scanner error, failed page load, newly failing Lighthouse rule or increase in affected elements for a rule fails the job. The [baseline](a11y/lighthouse-baseline.json) records observed counts per page, device and theme. Missing entries mean zero. Lower counts after verifying a fix. Explain any proposed increase with the affected control, evidence and follow-up in the PR. A fix and a new defect in the same rule can cancel out in a count, so inspect changed controls too. The job runs separately from publishing.
+The [baseline](a11y/lighthouse-baseline.json) is empty. Missing entries allow zero failures. The job fails on a failed page load, an incomplete audit, a scanner error or a failing Lighthouse rule, including unscored rules. The Web Awesome assets and Leaflet must load for an accurate run.
 
-### Scope
+The Playwright assertions in [the review script](accessibility.mjs) also fail the job when a tested interaction breaks. They check focus through the district picker and editor, the stop suggestion state, opening and closing hotspot details, leaving a native date field, removing a selected lever, and opening the photo chooser with Enter and Space. The deployment browser suites compare monthly data tables with the source series. The accessibility job runs separately from publishing.
+
+### Scope and latest results
 
 The [page list and fixtures](a11y/pages.mjs) start a temporary server on a free loopback port. The browser loads local data, Web Awesome, Font Awesome and Leaflet. It blocks writes, map tiles and other remote requests, and supplies synthetic Worker and recent-activity responses. The tests scroll to lazy maps before scanning. Use a network connection for the static dependencies.
 
-The dashboard sample uses Northern. The homepage editor and Muni stop suggestion list get extra axe scans. The photo widget uses the Worker’s HTML with a local example. The [districts prototype](../districts/README.md) is outside the published site and the routine check. The OKR diagram still ships even though it has no incoming dashboard link.
+The local review covered the homepage, Drug Activity, Unhoused, Theft, Muni stops, the intervention form, 911 response times and the photo widget. All 32 Lighthouse runs scored 100 with no failing automated rules. Inapplicable checks and manual prompts remain separate. The default district is Northern. The photo fixture uses the Worker's actual HTML with a sample record. No real file is selected.
 
 Other districts, live analysis results, the authenticated upload flow, imagery and external sites such as Power BI need separate review. Before testing any actual save or upload, [connect both Workers to local storage](../photo-upload-worker/README.md#local-dev).
 
-## Initial findings
+## Reproducing ramp-check findings
 
-These are the final local Chromium scores with a populated recent activity chart. Both themes gave the same scores, though the affected elements differed. An earlier pass with an empty chart also flagged a Leaflet attribution link, bringing mobile scores down to 90 for Drug Activity and 89 for Unhoused.
+The original review used ramp-check `8070f17`. The current pin includes the scanner fixes below. To compare versions, point `--rampDir` at an installed checkout of the version under review. Use the same browser and fixtures and run the entire set for navigation comparisons. Each scan replaces the corresponding JSON files. Keep the first report separately if needed. These results are from Chromium 148.0.7778.96 in both themes.
 
-| Page argument | Mobile | Desktop | What to check first |
-| --- | ---: | ---: | --- |
-| home | 96 | 96 | District and editor focus, contrast, empty actions header |
-| drug | 93 | 97 | Hour buttons, map and chart details, contrast and keyboard focus |
-| unhoused | 93 | 96 | Hour buttons, map and chart details, contrast |
-| theft | 95 | 95 | Heading order, badges and clipped street names |
-| stops | 92 | 96 | Search suggestions, sort button name, checkbox spacing |
-| hypothesis | 96 | 96 | Search and submit contrast, validation and date entry |
-| okr-map | 96 | 96 | Goal labels and connecting lines |
-| photos | 100 | 100 | Keyboard access to the file picker |
+```sh
+npm run test:a11y -- --tool ramp
+npm run test:a11y -- --tool ramp --rampDir ../ramp-check
+```
 
-### Fix first
+- **Start date**. Inspect `keyboard-trap` in `a11y-report/hypothesis-light.json` or `hypothesis-dark.json`. On `/hypothesis/`, Tab from District. The month, day, year and calendar button all expose `wa-input#in-when >>> input#input` to the scanner. The next Tab reaches Levers. Shift+Tab returns through the four positions to District. The original scanner stopped after two repeated observations of the same focused input. The newer scanner gives segmented controls time to exit and extends the overall budget for forms with many dates. A field that actually swallows Tab must still fail.
+- **Local navigation**. Inspect `a11y-report/consistency.json`. The original `inconsistent-navigation` compared the first navigation landmark on `/drug/` with the first one on `/unhoused/`. Both are named “Report counts and sources” inside main content. Drug links to `#counts-dispatch` and `#counts-dealer`. Unhoused links to `#counts-311` and `#counts-911`. Verify each link opens its matching section. These are page-specific tables of contents. The updated scanner skips them when choosing a site menu. Keep checking the relative order of any shared navigation.
+- **Text resizing**. An immediate measurement during a CSS transition can report `text-resize-locked`. At 200% root font size the Unhoused time filters grew from 11.52 to 23.04 px and the Theft presets from 12.48 to 24.96 px after the transition. In contrast, Drug's map scale and north label remained at 11 px until their styles changed. The updated scanner finishes the font-size transitions it triggers. The controls now transition colors only.
+- **Focus visibility**. Tab to Levers and Submit intervention. Check the entire visible outline in each theme. In the Web Awesome select, an invisible input delegates the visible indicator to the widget. The Submit button renders its own label through a slot. The updated scanner follows the slot and checks the visible host when it has evidence of a delegated focus indicator. A separate overlay covering a control still warrants a finding.
+- **Remove a lever**. The updated scanner still reports `keyboard-unreachable` for `wa-select#in-expect >>> wa-tag >>> wa-button.remove >>> button.button.has-label`. Tab skips this icon. On the default form, focus Levers, press Space to open the list, then Enter to deselect the checked option and Escape to close. The browser test verifies the selection is empty. Confirm with a screen reader that the selected state and removal are announced. Keep this warning available for review.
+- **Enhanced contrast**. `color-contrast-enhanced` tests the stricter AAA threshold. The AA contrast audit and these advisory findings are separate. Review the specific foreground and background colors before changing a token.
 
-1. **Photo upload**. Tab skips the visible label and reaches the caption. The [file input](../photo-upload-worker/src/widget.js) is hidden. Use a keyboard-focusable native file control with a visible focus indicator or a real button. Verify Enter and Space open the chooser, Escape returns focus and no photo is sent on cancel.
-2. **Homepage**. In [the district picker and editor](../js/app.js), choose Mission with Enter, then return to Northern and open Edit on a saved record. Each re-render sends focus to the body. Arrow keys do not move between the declared tabs. Preserve focus, move into the editor on open and return to Edit on cancel. Use the [tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/) or a labeled group of ordinary filter buttons. Give the blank table header an accessible name.
-3. **Stop search**. Type “Turk Jones” and press Down. [The options](../stops/js/app.js) change visually but have no listbox parent. The input does not expose its expanded state or active option. Follow the [combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/). Verify announcements, Enter to select and Escape to close. Include the visible “12 mo” in the accessible sort button name. Lighthouse reported this even though it carries zero weight.
-4. **Data access**. [Monthly chart values](../shared/chart.js) appear on pointer hover. The [default hotspot circles](../shared/transition-map.js) open details on click and are outside the Tab order. Cross-street search helps when you already know the intersection. Provide a keyboard-operable list or table so readers can discover the locations and compare exact monthly counts. Retain the custom date controls as an alternative to dragging.
+## Manual review checklist
 
-### Shared visual issues
+Repeat the relevant tasks at 200% zoom and at 320 CSS pixels with VoiceOver in Safari or NVDA in Firefox. Record browser, assistive technology, steps and outcome in the PR. Automated checks cannot confirm announcements or complete these ten Lighthouse prompts.
 
-- Contrast failed on every Pages route. The small blue homepage header text measured 3.99 to 1 and the white [Search text on blue](../shared/map-search.css) measured 3.67 to 1 on Drug Activity. Both needed 4.5 to 1. Review muted text, metric badges and links in each theme. Underline Leaflet attribution links where they blend into nearby text.
-- All 24 [hour buttons](../shared/recent-activity.js) on each recent-activity chart measured about 12 px wide on mobile. Provide larger or sufficiently separated targets, or an equivalent time selector. Lighthouse also flagged six Muni checkboxes. Check the whole clickable label before classifying those. See [WCAG target sizing and exceptions](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html).
-- In [Theft](../theft/js/app.js), the first scorecard skips from H1 to H3. Ramp-check also flagged a street name clipped with increased text spacing. Verify the full name stays available at zoom.
-- The selected [Drug Activity metric](../drug/styles.css) has the same orange outline before and after Tab. Add a distinct focus indicator. Check the map tilt slider visually. Homepage arrow transitions still run under reduced motion.
-
-### Lighthouse manual review
-
-These observations come from keyboard input, narrow viewport screenshots, markup and the Chromium accessibility tree. Screen reader testing remains open. Repeat the relevant tasks in both themes at 200% zoom and at 320 CSS pixels, with VoiceOver in Safari or NVDA in Firefox. Record the browser, assistive technology, steps and outcome in the PR.
-
-| Manual prompt | Evidence and retest |
+| Manual prompt | Retest |
 | --- | --- |
-| Focusable controls | The photo picker was skipped. Check every visible action from the keyboard. |
-| Interactive affordances | The selected metric lacked a distinct focus cue. Check map dots and chart controls without relying on hover. |
-| Logical Tab order | The homepage visits all eleven tabs. Verify one predictable route through the district picker and editor. |
-| Visual and DOM order | The narrow homepage presented the picker before the cards. All eight samples fit 320 px without page-level overflow. Review the two columns of the OKR diagram and table scrolling at zoom. |
-| Focus traps | Ramp-check stopped on Start date. Four successive positions inside that date control were followed by Levers. Shift+Tab also exited. Treat this as a false positive for this Chromium run. |
-| Managed focus | Opening the editor lost focus. The custom period editor focused From and Escape returned to Custom. Submitting an empty intervention focused the title after the alert. |
-| Landmarks | Each page exposed one main element. Give the multiple search landmarks on Drug Activity and Unhoused distinct names. |
-| Hidden content | Escape removed stop options from the accessible tree. Verify collapsed details and inactive form sections stay out of the reading order. |
-| Custom labels | Check the Muni sort label and the names and states of chart filters. Confirm a screen reader announces the selected value. |
-| Custom roles | The stop options lacked a listbox parent. Check the district tabs and stop suggestions with arrow keys and a screen reader. |
-
-Ramp-check also compared the two dashboards’ “Report counts and sources” links as global navigation. They are page-specific source links. Their different destinations are expected. Keep this separate from a change to shared navigation.
+| Focusable controls | Reach Choose photos, open the picker with Enter and Space, cancel and verify focus returns without an upload. |
+| Interactive affordances | Check visible focus on the selected metric, map, tilt slider and hour buttons. Open Monthly data and compare actual district and citywide values. |
+| Logical Tab order | Tab once into the district list. Try Left, Right, Home and End. Tab should continue into the active district. |
+| Visual and DOM order | At narrow widths, read the hour rows in time order. Check chart labels, street names and table scrolling at zoom. |
+| Focus traps | Leave the date field in both directions. Open a hotspot using Browse hotspots and View on map, inspect its report details and close it with Escape. |
+| Managed focus | Open Edit, check the title receives focus, and return to Edit with Cancel or Escape. Test Custom dates without dragging. |
+| Landmarks | Locate main content and distinguish the Hotspots and Most recent activity search regions. |
+| Hidden content | Collapse Monthly data and dismiss stop suggestions. Check that their contents leave the reading order. |
+| Custom labels | Check that the 12 months sort button and direction are announced and chart filter selections are clear. |
+| Custom roles | Type “Turk Jones” into Find a stop. Check Down, Up, Enter and Escape, including the active option announcement. |

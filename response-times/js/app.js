@@ -7,6 +7,8 @@ import { areaPicker } from './map.js';
 import { selectButton, serviceLabels, sources, comparison, breakdown, exportResults, browse, locationCoverage } from './results.js';
 
 const $ = id => document.getElementById(id);
+const coverageLinks = document.querySelectorAll('a[href="#location-coverage"]');
+const coverageSuffix = '&section=location-coverage';
 const params = new URLSearchParams(location.hash.slice(1));
 const choice = (key,values) => values.includes(params.get(key)) ? params.get(key) : values[0];
 let service = choice('service',Object.keys(services));
@@ -20,6 +22,17 @@ let months = [], result, expanded = false;
 const cache = new Map();
 function filters() {
   return {service,priority,category,kind,period:$('period').value,radius,group};
+}
+
+function comparisonHash() {
+  return '#'+new URLSearchParams({...filters(),end:$('end').value,length:$('length').value,
+    lat:pin.lat,lng:pin.lng,name:pin.name});
+}
+
+function showCoverage() {
+  $('directory').close();
+  $('coverage-title').focus({preventScroll:true});
+  $('location-coverage').scrollIntoView();
 }
 
 function typeOptions() {
@@ -48,6 +61,9 @@ function render() {
   result = analyze(months,pin,options);
   comparison(result,pin,options,types);
   breakdown(result,pin,options,expanded);
+  // Keep the comparison in the link for new tabs and copied link addresses too.
+  const target = comparisonHash()+coverageSuffix;
+  for (const link of coverageLinks) link.hash = target;
 }
 
 function place(point) {
@@ -178,7 +194,19 @@ function controls() {
   $('period').onchange = render;
   $('browse').onclick = ()=>browse(service,types,filterType);
   $('missing').onclick = ()=>browse(service,types,filterType,types.some(t=>!t.mapped));
-  $('directory-coverage').onclick = ()=>$('directory').close();
+  for (const link of coverageLinks) link.onclick = event=>{
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const view = comparisonHash();
+    const target = view+coverageSuffix;
+    if (location.hash!==target) {
+      // Back returns to the selection just used, even if the original link
+      // had different filters. A footnote jump needs no new DataSF request.
+      history.replaceState(null,'',view);
+      history.pushState(null,'',target);
+    }
+    showCoverage();
+  };
   $('refresh').onclick = ()=>load(true);
   $('saved').onclick = ()=>{
     cache.clear();
@@ -207,8 +235,7 @@ function controls() {
   setRadius(radius);
   $('share').onclick = async ()=>{
     const url = new URL(location.href);
-    url.hash = new URLSearchParams({...filters(),end:$('end').value,length:$('length').value,
-      lat:pin.lat,lng:pin.lng,name:pin.name}).toString();
+    url.hash = comparisonHash();
     try {
       await navigator.clipboard.writeText(url.href);
       const label = $('share').querySelector('span');
@@ -244,10 +271,12 @@ async function start() {
   controls();
   await load();
   if (months.length && location.hash==='#missing') $('missing').click();
-  if (months.length && location.hash==='#location-coverage') $('location-coverage').scrollIntoView();
+  if (months.length && (location.hash==='#location-coverage' || params.get('section')==='location-coverage')) showCoverage();
   window.addEventListener('hashchange',()=>{
+    const view = comparisonHash();
     if (location.hash==='#missing' && months.length) $('missing').click();
-    else if (location.hash.includes('=')) location.reload();
+    else if (months.length && (location.hash==='#location-coverage' || location.hash===view+coverageSuffix)) showCoverage();
+    else if (location.hash.includes('=') && location.hash!==view) location.reload();
   });
 }
 document.addEventListener('DOMContentLoaded',()=>{

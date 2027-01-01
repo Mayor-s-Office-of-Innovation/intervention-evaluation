@@ -24,6 +24,12 @@ CACHE = os.path.join(HERE, "cache")
 TODAY = datetime.date.today()
 
 
+def accessibility_flag(value):
+    # Keep the existing interpretation of the two populated DataSF codes.
+    # An absent or unrecognized mask gives no accessibility information.
+    return {"1": True, "2": False}.get(str(value).strip())
+
+
 def month_axis(start_ym, end_ym):
     sy, sm = int(start_ym[:4]), int(start_ym[5:7])
     ey, em = int(end_ym[:4]), int(end_ym[5:7])
@@ -118,7 +124,7 @@ def main():
             "id": sid, "code": g.get("code") or f"1{sid}", "name": r["stopname"],
             "lat": float(r["latitude"]), "lng": float(r["longitude"]),
             "shelter": r.get("shelter") == "1", "shelter_as_of": (r.get("data_as_of") or "")[:10],
-            "accessible": r.get("accessibilitymask") == "1", "wheelchair_gtfs": g.get("wheelchair"),
+            "accessible": accessibility_flag(r.get("accessibilitymask")), "wheelchair_gtfs": g.get("wheelchair"),
             "on": r.get("onstreet"), "at": r.get("atstreet"), "position": r.get("position"),
             "supe": r.get("supervisor_district"),
             "routes": g.get("routes", []), "alts": g.get("alts", []),

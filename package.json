@@ -24,7 +24,7 @@
     "http-server": "^14.1.1",
     "lighthouse": "13.9.1",
     "puppeteer-core": "26.3.0",
-    "ramp-check": "https://codeload.github.com/Mayor-s-Office-of-Innovation/ramp-check/tar.gz/8070f17598a118c19392f9ce95fbb28238967db8",
+    "ramp-check": "https://codeload.github.com/Mayor-s-Office-of-Innovation/ramp-check/tar.gz/455b72e58d4a80ec73302e3dc202b788ddf4c501",
     "wrangler": "^4.105.0"
   }
 }

@@ -160,6 +160,7 @@ export async function resolveIntersection(query, { localIndex = [], inDistrict =
  * @param {string} [opts.containerSel]  selector for the host element (or pass `container`)
  * @param {Element}[opts.container]     the host element itself
  * @param {string} [opts.label]         visible field label
+ * @param {string} [opts.landmark]      name of the search region when multiple maps share a page
  * @param {string} [opts.placeholder]   input placeholder
  * @param {(query:string, api:{setStatus:Function})=>void|Promise} opts.onSearch  runs on submit; wrap
  *        errors are caught here and surfaced as "Search failed".
@@ -167,16 +168,16 @@ export async function resolveIntersection(query, { localIndex = [], inDistrict =
  * @param {()=>any}  [opts.prefetch]    fire-and-forget warm-up on first focus (default: load the SF
  *        corner index so it's ready by submit). Pass a no-op to disable.
  */
-export function wireSearch({ containerSel, container, label = 'Find cross streets',
+export function wireSearch({ containerSel, container, label = 'Find cross streets', landmark = label,
   placeholder = 'e.g. 16th & Mission', onSearch, onClear,
   prefetch = ensureCityIntersections } = {}) {
   const host = container || (containerSel && document.querySelector(containerSel));
   if (!host || typeof onSearch !== 'function') return;
 
   // A stable-but-unique id so the label's `for` works even with multiple boxes on one page.
-  const uid = 'map-search-' + Math.abs(hashStr(label + placeholder + (containerSel || ''))).toString(36);
+  const uid = 'map-search-' + Math.abs(hashStr(label + placeholder + (containerSel || host.id))).toString(36);
   host.innerHTML =
-    `<form class="map-search-wrap" role="search">` +
+    `<form class="map-search-wrap" role="search" aria-label="${escAttr(landmark)}">` +
     `<label class="map-search-label" for="${uid}">${escAttr(label)}</label>` +
     `<span class="map-search-controls">` +
     `<input type="text" class="map-search-input" id="${uid}" ` +

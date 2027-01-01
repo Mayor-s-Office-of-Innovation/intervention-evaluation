@@ -14,6 +14,7 @@ import {
   compareMonth, compareToAverage, reportTone, annualRating,
 } from './rollup.js';
 import { drawChart } from './chart.js';
+import { monthlyTable } from '../../shared/chart.js';
 import { initShopliftingMap, setShopliftingDistrict } from './shoplifting-map.js';
 import { CITYWIDE, fromHash, isCitywide } from '../../shared/districts.js';
 
@@ -77,7 +78,7 @@ function renderDistrict() {
   const extra = DISTRICT_KR3[active];
   const local = document.getElementById('district-measure');
   local.hidden = !extra;
-  local.innerHTML = extra ? `<h3>${extra.label} · ${active} district</h3>
+  local.innerHTML = extra ? `<h2>${extra.label} · ${active} district</h2>
     ${yearTags(AGG, locations, extra.signal, active)}
     ${revisionNote(extra.signal)}
     ${coverage(locations, extra.signal, active, yearRanges(AGG, extra.signal), null, extra.label,
@@ -210,7 +211,7 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   // the title becomes a quiet in-band kicker (below) and the loud verdict tone-badge is dropped.
   const header = `
     <div slot="header" class="scorecard__header">
-      <h3 class="scorecard__title">${sig.label}</h3>
+      <h2 class="scorecard__title">${sig.label}</h2>
       <span class="scorecard__badges">
         <span class="badge badge--${v.tone}">${v.label}</span>
       </span>
@@ -263,7 +264,13 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
         <span class="legend__item"><i style="background:var(--chart-arrests)"></i>Reports with a citation or arrest</span>
         <span class="legend__item"><i class="legend__dashed"></i>Provisional from ${provisionalLabel}</span>
       </span>`}
-    </div>`;
+    </div>
+    <details class="monthly-data">
+      <summary>Monthly data</summary>
+      <div class="monthly-scroll" role="region" aria-label="${sig.label} monthly counts" tabindex="0">
+        <table></table>
+      </div>
+    </details>`;
   const sfContext = cw ? '' : `
     <div class="sf-context">
       <div class="sf-context__head">Across San Francisco</div>
@@ -320,13 +327,15 @@ function renderCard(key, sig, agg, idx, host = cardsHost) {
   const avg = trailing12Line(reported.slice(0, idx + 1)).map(x => (x == null ? null : x / 12));
   const fullMonths = agg.months.slice(0, completeIdx + 1);
   const lines = [
-    { values: avg, color: chartColor('--chart-trend'), width: 2.5, label: 'Reported 12mo' },
+    { values: avg, color: chartColor('--chart-trend'), width: 2.5, label: '12-month average' },
     { values: reported.slice(0, fullMonths.length), color: chartColor('--chart-monthly'), width: 2.25, label: 'Reported monthly' },
   ];
   // Arrests line only where an arrests axis is meaningful (not vehicle theft).
   if (!noArrests) lines.splice(1, 0,
     { values: arrests.slice(0, fullMonths.length), color: chartColor('--chart-arrests'), width: 1.5, opacity: 0.85,
       dashTailFrom: provisionalIdx, label: 'Reports involving a citation or arrest' });
+  monthlyTable(card.querySelector('.monthly-data table'), `${sig.label} · ${active}`, fullMonths, lines,
+    i => (i > idx ? ' (still settling)' : '') + (!noArrests && i >= provisionalIdx ? ' (provisional citations and arrests)' : ''));
   charts.push(() => drawChart(
     card.querySelector(`#chart-${key}`), fullMonths, lines,
     { unsettledFromIdx: idx + 1,

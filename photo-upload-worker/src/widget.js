@@ -16,10 +16,12 @@ export function widgetHtml(cfg) {
     "<p class=\"sub\">Adding to: <strong id=\"title\">…</strong></p>" +
     "<div id=\"drop\" class=\"drop\">" +
     "<p class=\"drop__hint\">Drag photos here, or</p>" +
-    "<label class=\"btn\"><input id=\"file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\" multiple hidden> Choose photos…</label>" +
+    "<input id=\"file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\" multiple hidden>" +
+    "<button class=\"btn\" id=\"choose\" type=\"button\">Choose photos…</button>" +
     "<p class=\"hint\">JPEG, PNG or WebP · up to " + conf.max + " photos · resized in your browser before upload (removes EXIF/GPS)</p>" +
     "</div>" +
-    "<input id=\"caption\" class=\"caption\" type=\"text\" maxlength=\"200\" placeholder=\"Optional caption for the next upload\">" +
+    "<label for=\"caption\">Optional caption for the next upload</label>" +
+    "<input id=\"caption\" class=\"caption\" type=\"text\" maxlength=\"200\">" +
     "<p id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\"></p>" +
     "<div id=\"list\" class=\"list\"></div>" +
     "<p class=\"done\">Uploads save immediately. You can close this tab when you're finished.</p>" +
@@ -37,9 +39,10 @@ const WIDGET_CSS =
   "h1{font-size:1.35rem;margin:.25rem 0 .35rem}.sub{margin:0 0 1.25rem;color:var(--muted)}" +
   ".drop{border:2px dashed var(--line);border-radius:12px;background:#fff;padding:1.5rem;text-align:center;transition:border-color .15s,background .15s}" +
   ".drop.over{border-color:var(--blue);background:#eff4ff}.drop__hint{margin:.25rem 0 .75rem;color:var(--muted)}" +
-  ".btn{display:inline-block;background:var(--blue);color:#fff;font-weight:600;padding:.55rem .9rem;border-radius:8px;cursor:pointer}" +
+  ".btn{font:inherit;border:none;background:var(--blue);color:#fff;font-weight:600;padding:.55rem .9rem;border-radius:8px;cursor:pointer}" +
+  ":focus-visible{outline:3px solid var(--blue);outline-offset:3px}label{display:block;margin-top:1rem}" +
   ".btn:hover{filter:brightness(1.05)}.hint{font-size:.8rem;color:var(--muted);margin:.75rem 0 0}" +
-  ".caption{width:100%;margin:1rem 0 .25rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:8px;font:inherit}" +
+  ".caption{width:100%;margin:.25rem 0;padding:.55rem .7rem;border:1px solid var(--muted);border-radius:8px;font:inherit}" +
   ".status{min-height:1.25rem;margin:.5rem 0;font-size:.9rem;color:var(--muted)}.status.err{color:var(--err)}" +
   ".list{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:.5rem}" +
   ".ph{margin:0;width:150px;display:flex;flex-direction:column;gap:.35rem;background:#fff;border:1px solid var(--line);border-radius:10px;padding:.5rem}" +
@@ -60,11 +63,12 @@ const WIDGET_JS =
 "function setStatus(m,err){statusEl.textContent=m||'';statusEl.className='status'+(err?' err':'');}" +
 "function api(path,opts){return fetch(path,opts).then(function(r){return r.json().catch(function(){return {};}).then(function(b){if(!r.ok)throw new Error(b.error||('HTTP '+r.status));return b;});});}" +
 "function notifyOpener(){try{if(window.opener){window.opener.postMessage({type:'photos-updated',intervention:id},CFG.openerOrigin||'*');}}catch(e){}}" +
-"function render(photos){listEl.innerHTML='';(photos||[]).forEach(function(p){" +
+"function render(photos){listEl.innerHTML='';(photos||[]).forEach(function(p,i){" +
 "var fig=document.createElement('figure');fig.className='ph';" +
 "var img=document.createElement('img');img.src=p.thumb;img.alt=p.caption||'Intervention photo';img.loading='lazy';fig.appendChild(img);" +
 "if(p.caption){var cap=document.createElement('figcaption');cap.textContent=p.caption;fig.appendChild(cap);}" +
 "var del=document.createElement('button');del.type='button';del.className='del';del.textContent='Delete';" +
+"del.setAttribute('aria-label','Delete photo '+(i+1)+(p.caption?' '+p.caption:''));" +
 "del.addEventListener('click',function(){removePhoto(p.id);});fig.appendChild(del);listEl.appendChild(fig);});" +
 "left=MAX-((photos&&photos.length)||0);}" +
 "function load(){api('/'+encodeURIComponent(id)).then(function(ctx){titleEl.textContent=(ctx.intervention_id?ctx.intervention_id+' · ':'')+(ctx.intervention||id);render(ctx.photos);}).catch(function(e){setStatus('Could not load this intervention: '+e.message,true);});}" +
@@ -82,6 +86,7 @@ const WIDGET_JS =
 "function removePhoto(pid){if(!confirm('Delete this photo? This cannot be undone.'))return;" +
 "api('/'+encodeURIComponent(id)+'/photos/'+encodeURIComponent(pid),{method:'DELETE'}).then(function(){setStatus('Deleted.');notifyOpener();load();}).catch(function(e){setStatus('Delete failed: '+e.message,true);});}" +
 "if(!id){setStatus('No intervention id in the URL (expected ?intervention=…).',true);return;}" +
+"$('#choose').addEventListener('click',function(){fileInput.click();});" +
 "fileInput.addEventListener('change',function(){handleFiles(fileInput.files);fileInput.value='';});" +
 "['dragover','dragenter'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.add('over');});});" +
 "['dragleave','drop'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.remove('over');});});" +

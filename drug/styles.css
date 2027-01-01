@@ -6,13 +6,13 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --c-blue:   #3b82f6;
+  --c-blue:   #1d4ed8;
   --c-amber:  #f59e0b;
   --c-orange: #f97316;
   --c-green:  #22c55e;
   --c-red:    #ef4444;
   --c-slate:  #1f2937;
-  --c-gray:   #6b7280;
+  --c-gray:   #535e70;
   --c-line:   #e5e7eb;
   --c-ink:    #0f172a;
 
@@ -31,10 +31,11 @@
   --c-day:    #e08a1e;   /* day/night split view — saturated enough to read on light + dark */
   --c-night:  #4f46e5;
 
-  --wa-color-brand-fill-loud: var(--c-blue);
+  --wa-color-brand-fill-loud: #1d4ed8;
   --wa-color-brand-fill-normal: var(--c-blue);
 }
 html.wa-dark {
+  --c-blue: #93c5fd;
   --text: #e2e8f0; --muted: #94a3b8; --c-gray: #94a3b8; --c-line: #334155;
   --c-ink: #f1f5f9; --bg: #0f172a; --surface: #1e293b;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.5);
@@ -49,7 +50,7 @@ a { color: var(--c-blue); }
 /* ───────────── Header + district nav ───────────── */
 .app-header { background: var(--c-slate); color: #fff; padding: 2rem 0 0; }
 .app-header__inner { max-width: 1040px; margin: 0 auto; padding-inline: 1.25rem; padding-bottom: 1.5rem; }
-.app-header__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 600; line-height: 1.5rem; color: var(--c-blue); }
+.app-header__eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 600; line-height: 1.5rem; color: #93c5fd; }
 .app-header h1 { margin: .35rem 0 .25rem; font-size: 1.6rem; font-weight: 700; }
 .app-header__sub { margin: 0 0 1rem; color: #cbd5e1; max-width: 72ch; }
 /* Light/dark QA toggle — subtle, fixed bottom-right */
@@ -94,8 +95,8 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .subview-toggle { display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; color: var(--muted); margin-bottom: .6rem; }
 
 .verdict { font-weight: 700; font-size: .82rem; padding: .3rem .65rem; border-radius: 999px; white-space: nowrap; align-self: flex-start; }
-.verdict-bad   { color: #fff; background: var(--c-red); }
-.verdict-good  { color: #fff; background: var(--c-green); }
+.verdict-bad   { color: #fff; background: #b91c1c; }
+.verdict-good  { color: #fff; background: #137140; }
 .verdict-flat  { color: var(--text); background: var(--c-line); }
 .verdict-context { color: var(--c-amber); background: transparent; border: 1px dashed var(--c-amber); font-weight: 600; }
 
@@ -146,8 +147,10 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .chip { font-size: .74rem; font-weight: 700; padding: .18rem .5rem; border-radius: 999px;
         background: var(--bg); border: 1px solid var(--c-line); white-space: nowrap; }
 .chip .chip__h { font-weight: 600; color: var(--muted); margin-right: .15rem; }
-.chip.delta-good { color: var(--c-green); }
-.chip.delta-bad  { color: var(--c-red); }
+.chip.delta-good { color: #116537; }
+.wa-dark .chip.delta-good { color: #6ee7a2; }
+.chip.delta-bad  { color: #b91c1c; }
+.wa-dark .chip.delta-bad { color: #fca5a5; }
 .chip.delta-flat { color: var(--muted); }
 .ctx-line { font-size: .82rem; color: var(--muted); }
 .ctx-line span { font-weight: 600; color: var(--text); }
@@ -167,10 +170,11 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .rb__note { margin: 0; font-size: .85rem; color: var(--muted); max-width: 80ch; }
 
 /* ───────────── Chart ───────────── */
-.chart-host { position: relative; width: 100%; touch-action: none; }
+.chart-host { position: relative; width: 100%; }
+.chart-host > svg { touch-action: none; }
 .chart-host svg { display: block; width: 100%; }
 .chart-grid line { stroke: var(--c-line); stroke-dasharray: 3 3; }
-.chart-axis text { fill: var(--c-gray); font-size: 11px; }
+.chart-axis text { fill: var(--c-gray); font-size: .6875rem; }
 .chart-window { fill: var(--c-blue); opacity: .08; }
 .chart-window-edge { stroke: var(--c-blue); stroke-width: 1; opacity: .45; }
 /* brush handles on the chart-as-scrubber */
@@ -193,7 +197,7 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .line-prioryear { fill: none; stroke: #0d9488; stroke-width: 2.25; stroke-dasharray: 6 4; }
 .line-citywide { fill: none; stroke: #2563eb; stroke-width: 2.25; stroke-dasharray: 2 4; }
 .chart-break { stroke: var(--c-amber); stroke-width: 1.5; stroke-dasharray: 4 3; }
-.chart-break-label { fill: var(--c-amber); font-size: 11px; font-weight: 600; }
+.chart-break-label { fill: var(--c-amber); font-size: .6875rem; font-weight: 600; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; margin-top: .55rem; padding-left: 2px; }
 .cl-item { display: inline-flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--muted); }
 .chart-host svg.cl-sw { width: 22px; flex: none; }
@@ -242,7 +246,7 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 .tod-toggle.is-active {
   background: var(--c-slate); border-color: var(--c-slate); color: #fff;
 }
-.tod-toggle:not(.is-active) { opacity: .55; }
+.tod-toggle:not(.is-active) { color: var(--muted); }
 .tod-toggle:not(.is-active) .tod-toggle__check { display: none; }
 .tod-toggle__check { font-size: .9em; line-height: 1; }
 .tod-toggle:focus-visible { outline: 2px solid var(--c-blue); outline-offset: 1px; }
@@ -299,9 +303,9 @@ html:not(.wa-dark) .district-nav a.is-active { color: var(--c-slate); }
 }
 .legend-top { display: flex; align-items: center; gap: .5rem; width: 100%; }
 .legend-label { font-weight: 700; font-size: .92rem; }
-.legend-count { font-size: 2.4rem; font-weight: 800; line-height: 1; color: var(--cat, var(--text)); font-variant-numeric: tabular-nums; }
+.legend-count { font-size: 2.4rem; font-weight: 800; line-height: 1; color: color-mix(in srgb, var(--cat) 62%, var(--text)); font-variant-numeric: tabular-nums; }
 .legend-blurb { width: 100%; color: var(--muted); font-size: .8rem; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
-.legend-item.is-off { opacity: .5; }
+.legend-item.is-off .legend-dot { opacity: .5; }
 .legend-item.is-off .legend-count { color: var(--muted); }
 .legend-dot { width: .9rem; height: .9rem; border-radius: 999px; display: inline-block; flex: none; background: var(--cat, var(--c-gray)); }
 .leaflet-popup-content { font-size: .82rem; }
@@ -330,10 +334,10 @@ html.wa-dark .leaflet-popup-close-button:hover { color: var(--text); }
 .tod-chip {
   padding: .15rem .45rem; border: 1px solid var(--c-line); border-radius: 999px;
   background: transparent; color: var(--muted); font: inherit; font-size: .68rem;
-  cursor: pointer; transition: all .12s;
+  cursor: pointer; transition: background-color .12s, border-color .12s, color .12s;
 }
 .tod-chip:hover { color: var(--text); }
-.tod-chip.is-active { background: var(--c-blue); color: #fff; border-color: var(--c-blue); }
+.tod-chip.is-active { background: #1d4ed8; color: #fff; border-color: var(--c-blue); }
 
 /* ───────────── Methodology (D7) ───────────── */
 .methodology { margin-top: 1rem; padding-top: 1.25rem; border-top: 1px solid var(--c-line); font-size: .9375rem; line-height: 1.55; }
@@ -353,7 +357,7 @@ html.wa-dark .leaflet-popup-close-button:hover { color: var(--text); }
 .app-footer { margin-top: 1rem; color: var(--muted); }
 
 /* ── drug dashboard additions ── */
-.scard__goal { font-weight: 600; opacity: .7; font-size: .72em; white-space: nowrap; }
+.scard__goal { font-weight: 600; font-size: .72em; white-space: nowrap; }
 .composition-lead { margin: 0; font-size: .93rem; }
 #composition-period { margin: .55rem 0 1rem; font-size: .85rem; color: var(--muted); }
 .offense-row {
@@ -363,7 +367,7 @@ html.wa-dark .leaflet-popup-close-button:hover { color: var(--text); }
 .offense-row figcaption { display: grid; gap: .15rem; font-size: .94rem; font-variant-numeric: tabular-nums; }
 .offense-current, .offense-prior { color: var(--muted); font-size: .85rem; }
 .offense-current b { color: var(--text); font-size: 1.45rem; font-weight: 650; }
-.offense-row .chart-host { touch-action: pan-y; }
+.offense-row .chart-host > svg { touch-action: pan-y; }
 .offense-row .chart-bar { fill: #71849a; }
 .offense-row[data-offense="dealer_arrests"] .chart-bar { fill: #3175bc; }
 .wa-dark .offense-row .chart-bar { fill: #94a3b8; }
@@ -517,14 +521,14 @@ html.wa-dark .ra-bar__fill { background: #2ba98a; }   /* brighter teal for the d
 #sf311-map .sf-angle output { font-size: 0.88em; min-width: 4.9em; white-space: nowrap; }
 #sf311-map .sf-spin { position: absolute; right: 10px; top: 10px; display: flex; align-items: center; gap: 4px; }
 #sf311-map .sf-north {
-  width: 27px;
-  height: 43px;
+  min-width: 1.6875rem;
+  min-height: 2.6875rem;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   color: var(--pin);
-  font-size: 11px;
+  font-size: .6875rem;
   font-weight: 650;
 }
 #sf311-map .sf-north svg { width: 18px; height: 23px; transform-origin: 50% 50%; }
@@ -552,9 +556,9 @@ html.wa-dark .ra-bar__fill { background: #2ba98a; }   /* brighter teal for the d
   left: 11px;
   border-bottom: 2px solid currentColor;
   text-align: center;
-  font-size: 11px;
+  font-size: .6875rem;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
-  line-height: 17px;
+  line-height: 1.55;
   pointer-events: none;
 }
 #sf311-map .sf-key { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 0.82rem; line-height: 1.4; }

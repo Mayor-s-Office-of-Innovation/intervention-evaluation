@@ -112,7 +112,7 @@ jobs:
           #   offline Python and is intentionally not shipped). Add a project here
           #   when it gains an index.html. `hypothesis` is the self-serve tool that
           #   used to live at the repo root.
-          for project in theft unhoused drug stops okr-map hypothesis response-times; do
+          for project in theft unhoused drug stops hypothesis response-times; do
             if [ ! -f "$project/index.html" ]; then
               echo "Skipping $project (no index.html yet)"
               continue
@@ -121,7 +121,7 @@ jobs:
             mkdir -p "_site/$project/js"
             cp "$project/index.html" "$project/styles.css" "_site/$project/"
             cp "$project"/js/*.js "_site/$project/js/"
-            # Not every project ships pre-baked data (e.g. okr-map). Guard with an
+            # Not every project ships pre-baked data. Guard with an
             # if-block: a bare `[ -d ] && cp` returns 1 when absent, which is fatal
             # under `set -e` (bash -e) on the runner.
             if [ -d "$project/data" ]; then
@@ -136,7 +136,7 @@ jobs:
           missing=0
           for f in index.html styles.css js/app.js js/tsv.js data/interventions.tsv \
               response-times/{index.html,js/app.js,data/snapshot.json,data/addresses.json.gz,data/neighborhoods.json.gz} shared/basemap.js \
-              shared/{theme.js,locations.js,locations.css,map-counts.js,geography.js,intervention-district.js,sf-calendar.js,data/police_districts.geojson} \
+              shared/{theme.js,accessibility.css,locations.js,locations.css,map-counts.js,geography.js,intervention-district.js,sf-calendar.js,data/police_districts.geojson} \
               {drug,theft,unhoused}/data/{locations,aggregates,provenance}.json \
               drug/{data/public-drug-{activity,basemap}.json,js/public-drug-{map,grid,search,sources}.js} \
               {drug,unhoused}/data/{police_districts.geojson,transitions/_meta.json} theft/data/{shoplifting-map.json,vehicle-counts.csv,filing-delays.csv}; do

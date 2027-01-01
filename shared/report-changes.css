@@ -29,7 +29,7 @@
 .wa-dark .year-tag--bad { background: #450a0a; color: #fca5a5; }
 .scorecard__comparisons .year-changes { margin-bottom: .85rem; }
 #district-measure { margin: 1.25rem 0; }
-#district-measure h3 { font-size: 1rem; margin: 0 0 .4rem; }
+#district-measure h2 { font-size: 1rem; margin: 0 0 .4rem; }
 #district-measure .year-changes { max-width: 28rem; }
 @media (max-width: 400px), (min-width: 561px) and (max-width: 720px) {
   .year-tag, .scard__comparisons .chip { flex-direction: column; align-items: center; gap: 0; border-radius: .55rem; }

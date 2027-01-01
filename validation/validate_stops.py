@@ -66,6 +66,8 @@ def main():
     ids = set()
     for s in S["stops"]:
         ids.add(s["id"])
+        if "accessible" not in s or (s["accessible"] is not None and not isinstance(s["accessible"], bool)):
+            errs.append(f"stop {s['id']} needs a boolean or null accessibility flag")
         if not (SF_BBOX[0] <= s["lat"] <= SF_BBOX[1] and SF_BBOX[2] <= s["lng"] <= SF_BBOX[3]):
             errs.append(f"stop {s['id']} outside SF bbox")
         for nb in s["neighbours"]:
@@ -135,6 +137,9 @@ def main():
 
     # Exercise matching independently of the changing intersection inventory.
     join = load_module(os.path.join(ROOT, "stops", "build", "03_join.py"), "stops_join")
+    for source, expected in [(None, None), ("", None), ("1", True), ("2", False), ("unknown", None)]:
+        if join.accessibility_flag(source) is not expected:
+            errs.append(f"incorrect accessibility flag for {source!r}")
     sample = {"on":"3rd St", "at":"Brannan St"}
     candidates = [(70, "13TH ST \\ BRANNAN ST"), (133, "03RD ST \\ BRANNAN ST")]
     if join.match_corner(sample, candidates)[0] != 133 or join.match_corner(sample, candidates[:1])[0] is not None:
